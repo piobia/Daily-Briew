@@ -3,3 +3,7 @@ app_domain             = "dailybriew.certisec.net"
 allowed_emails         = ["pbiadun@gmail.com", "biuro@certisec.net"]
 github_repo            = "piobia/Daily-Briew"
 google_oauth_client_id = "1234567890-abc.apps.googleusercontent.com"
+# Etap 7 (opcjonalnie): alerty błędów i budżetu.
+alert_email        = "ty@example.com"
+billing_account_id = "000000-000000-000000"
+monthly_budget     = 30

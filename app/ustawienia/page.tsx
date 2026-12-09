@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageTitle, SettingsLink } from "@/components/Ui";
+import { WipeAll } from "@/components/WipeAll";
 import { requireFullSession } from "@/lib/page-session";
 
 export const metadata: Metadata = { title: "Ustawienia · DailyBrief" };
@@ -21,6 +22,7 @@ export default async function SettingsPage() {
         <SettingsLink href="/podglad" title="Podgląd danych" text="Co aplikacja czyta z poczty i kalendarza" icon={i("M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z")} />
         <SettingsLink href="/harmonogram" title="Harmonogram i powiadomienia" text="Godziny briefów i powiadomienia na telefon" icon={i("M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-16v6l4 2")} />
       </nav>
+      <WipeAll />
       <p className="text-center text-sm">
         <a href="/prywatnosc" className="text-slate-500 underline">Polityka prywatności</a>
       </p>

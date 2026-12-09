@@ -33,3 +33,27 @@ variable "add_custom_domain" {
   default     = true
   description = "Czy Terraform ma dodać subdomenę do Firebase Hosting."
 }
+
+variable "alert_email" {
+  type        = string
+  default     = ""
+  description = "Adres na alerty (błędy aplikacji, budżet). Pusty = bez alertów."
+}
+
+variable "billing_account_id" {
+  type        = string
+  default     = ""
+  description = "Konto rozliczeniowe (np. 016E38-1E3DC0-3ACE25) dla alertu budżetu. Puste = bez budżetu."
+}
+
+variable "monthly_budget" {
+  type        = number
+  default     = 30
+  description = "Miesięczny budżet w walucie konta rozliczeniowego (powiadomienia przy 50%, 90% i 100%)."
+}
+
+variable "budget_currency" {
+  type        = string
+  default     = "PLN"
+  description = "Waluta konta rozliczeniowego (musi się zgadzać z kontem)."
+}
