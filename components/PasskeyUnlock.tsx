@@ -1,6 +1,7 @@
 "use client";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { useEffect, useState } from "react";
+import { alertBox, FingerprintIcon, primaryBtn } from "@/components/AuthCard";
 
 /** Znacznik w tym urządzeniu: „tu jest passkey Brief” (sam znacznik, bez żadnych danych). */
 export const PASSKEY_FLAG = "brief.passkey";
@@ -59,20 +60,22 @@ export function PasskeyUnlock() {
     }
   }
 
-  if (known === null) return null;
-  return known ? (
+  // Przed odczytem znacznika: miejsce na przycisk, żeby układ nie skakał.
+  if (known === null) return <div className="h-[3.25rem]" aria-hidden />;
+  return (
     <div className="space-y-3">
-      <button onClick={unlock} disabled={busy} className="rounded-xl bg-indigo-700 px-5 py-3 font-medium text-white hover:bg-indigo-800 disabled:opacity-50">
-        {busy ? "Sprawdzam…" : "Odblokuj odciskiem palca lub PIN-em"}
-      </button>
-      {error && <p className="rounded-lg bg-amber-100 p-3 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">{error}</p>}
-    </div>
-  ) : (
-    <div className="space-y-2 text-sm">
-      <button onClick={unlock} disabled={busy} className="text-slate-600 underline disabled:opacity-50 dark:text-slate-400">
-        To urządzenie ma już passkey Brief? Odblokuj odciskiem lub PIN-em
-      </button>
-      {error && <p className="rounded-lg bg-amber-100 p-3 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">{error}</p>}
+      {known ? (
+        <button onClick={unlock} disabled={busy} className={primaryBtn}>
+          <FingerprintIcon />
+          {busy ? "Sprawdzam…" : "Zaloguj odciskiem palca"}
+        </button>
+      ) : (
+        <button onClick={unlock} disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50">
+          <FingerprintIcon />
+          {busy ? "Sprawdzam…" : "Masz tu passkey? Odblokuj"}
+        </button>
+      )}
+      {error && <p className={alertBox}>{error}</p>}
     </div>
   );
 }

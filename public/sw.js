@@ -19,7 +19,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title, {
       body: data.body,
       tag: data.tag,
-      icon: "/icons/icon-192.png",
+      icon: "/icons/icon-192-v2.png",
       badge: "/icons/badge-96.png",
       data: { url },
       actions: data.actions

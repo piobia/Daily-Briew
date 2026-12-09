@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   applicationName: "DailyBrief",
   description: "Prywatny brief dnia",
   robots: { index: false, follow: false, nocache: true },
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+  icons: { icon: "/icons/icon-192-v2.png", apple: "/icons/apple-touch-icon-v2.png" },
 };
 
 export const viewport: Viewport = {

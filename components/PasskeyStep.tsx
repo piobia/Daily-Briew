@@ -1,4 +1,5 @@
 "use client";
+import { alertBox, primaryBtn } from "@/components/AuthCard";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { useEffect, useState } from "react";
 import { markPasskeyDevice } from "@/components/PasskeyUnlock";
@@ -55,11 +56,11 @@ export function PasskeyStep() {
           ? `Zalogowano jako ${session.email}. Potwierdź logowanie passkeyem.`
           : `Zalogowano jako ${session.email}. To pierwsze logowanie: utwórz passkey na tym urządzeniu (odcisk palca, twarz albo PIN).`}
       </p>
-      {error && <p className="rounded-lg bg-amber-100 p-3 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">{error}</p>}
+      {error && <p className={alertBox}>{error}</p>}
       <button
         onClick={run}
         disabled={busy}
-        className="rounded-xl bg-indigo-700 px-5 py-3 font-medium text-white hover:bg-indigo-800 disabled:opacity-50"
+        className={primaryBtn}
       >
         {session.hasPasskey ? "Użyj passkeya" : "Utwórz passkey"}
       </button>

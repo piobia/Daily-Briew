@@ -15,6 +15,8 @@ export function AppHeader() {
   const path = usePathname();
   const isPublic = PUBLIC.some((p) => path.startsWith(p));
   const back = !isPublic && path !== "/" ? (path.startsWith("/ustawienia") ? "/" : SETTINGS_CHILDREN.includes(path) ? "/ustawienia" : "/") : null;
+  // Ekrany logowania mają własne, większe logo.
+  if (path.startsWith("/login") || path.startsWith("/passkey")) return null;
   return (
     <header className="relative mb-8 flex h-12 items-center justify-between">
       <div className="flex items-center gap-1">
