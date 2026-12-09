@@ -12,7 +12,7 @@ const body = z.object({ ref: z.string().regex(/^m\d{1,4}$/), conversationId: z.s
 
 /** Przegląd maili: propozycje wpisów do kalendarza z pokazanego maila (oczekujące akcje). */
 export async function POST(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "ai" });
   if (!g.ok) return g.response;
   const call = suggestCall(g.cfg);
   if (!call) return NextResponse.json({ actions: [] });

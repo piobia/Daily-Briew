@@ -12,8 +12,8 @@ export const LIMITS = {
   auth: { max: 30, windowSec: 600 },
   /** Każdy endpoint z sesją. */
   api: { max: 600, windowSec: 600 },
-  /** Wywołania kosztowne (Claude, Speechify, Speech-to-Text). */
-  ai: { max: 120, windowSec: 3600 },
+  /** Wywołania kosztowne (Claude, Speechify, Speech-to-Text). Przegląd maili zużywa kilka na mail. */
+  ai: { max: 600, windowSec: 3600 },
   /** Generowanie briefu i nagrania. */
   generate: { max: 20, windowSec: 3600 },
 } as const;
