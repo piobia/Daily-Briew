@@ -20,7 +20,7 @@ const SCOPE_NAMES: Record<string, string> = {
 };
 
 const btn = "rounded-xl border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700";
-const card = "rounded-2xl border border-slate-200 p-5 dark:border-slate-800";
+const card = "rounded-3xl border border-slate-200/80 bg-white/80 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/70";
 
 export function AccountsManager({ result }: { result?: string }) {
   const [csrf, setCsrf] = useState("");

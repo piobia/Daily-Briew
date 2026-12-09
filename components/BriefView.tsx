@@ -38,7 +38,7 @@ const FALLBACK: Record<string, string> = {
   "api-rate-limit": "przekroczony limit zapytań Claude",
 };
 
-const card = "rounded-2xl border border-slate-200 p-5 dark:border-slate-800";
+const card = "rounded-3xl border border-slate-200/80 bg-white/80 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/70";
 
 export function BriefView({ id, autoPlay = false }: { id: string; autoPlay?: boolean }) {
   const [brief, setBrief] = useState<Brief | null>(null);

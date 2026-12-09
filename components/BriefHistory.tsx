@@ -20,7 +20,8 @@ const when = (iso: string) =>
 
 const STATUS: Record<Item["status"], string> = { queued: "w kolejce", generating: "w trakcie", done: "", failed: "nieudany" };
 
-export function BriefHistory() {
+/** Lista briefów. Z `limit`: tylko najnowsze i link „Pokaż więcej” do pełnej historii. */
+export function BriefHistory({ limit }: { limit?: number } = {}) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
 
@@ -40,11 +41,13 @@ export function BriefHistory() {
   }
 
   if (!items) return <p className="text-slate-500">Wczytuję…</p>;
-  if (!items.length) return <p>Historia jest pusta. Kliknij „Brief teraz” na stronie głównej.</p>;
+  if (!items.length) return <p className="text-slate-600 dark:text-slate-400">Jeszcze nie ma briefu. Kliknij „Brief teraz”.</p>;
+  const shown = limit ? items.slice(0, limit) : items;
+  const hasMore = limit ? items.length > limit || !!next : !!next;
   return (
     <div className="space-y-3">
       <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-        {items.map((b) => (
+        {shown.map((b) => (
           <li key={b.id} className="py-3">
             <Link href={`/brief/${b.id}`} className="block">
               <p className="text-sm text-slate-500">
@@ -63,11 +66,16 @@ export function BriefHistory() {
           </li>
         ))}
       </ul>
-      {next && (
-        <button onClick={more} className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">
-          Starsze
-        </button>
-      )}
+      {hasMore &&
+        (limit ? (
+          <Link href="/historia" className="inline-block text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+            Pokaż więcej briefów →
+          </Link>
+        ) : (
+          <button onClick={more} className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">
+            Starsze
+          </button>
+        ))}
     </div>
   );
 }

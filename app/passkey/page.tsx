@@ -8,7 +8,7 @@ export default async function PasskeyPage() {
   if (s.record.stage === "full") redirect("/");
   if (s.record.stage !== "google") redirect("/login");
   return (
-    <div className="mt-[15vh] space-y-6">
+    <div className="mt-[8vh] space-y-6">
       <h1 className="text-2xl font-semibold">Drugi składnik</h1>
       <PasskeyStep />
     </div>

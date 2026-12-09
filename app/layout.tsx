@@ -1,13 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+import { AppHeader } from "@/components/AppHeader";
+import { Watermark } from "@/components/Logo";
 import { SwRegister } from "@/components/SwRegister";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Brief",
+  title: "DailyBrief",
+  applicationName: "DailyBrief",
   description: "Prywatny brief dnia",
   robots: { index: false, follow: false, nocache: true },
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/icon-192.png" },
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {
@@ -21,9 +24,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await headers();
   return (
     <html lang="pl">
-      <body className="min-h-dvh bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
+      <body className="relative isolate min-h-dvh bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
         <SwRegister />
-        <main className="mx-auto max-w-xl px-5 py-8">{children}</main>
+        <Watermark />
+        <main className="mx-auto max-w-xl px-5 pb-12 pt-5">
+          <AppHeader />
+          {children}
+        </main>
       </body>
     </html>
   );

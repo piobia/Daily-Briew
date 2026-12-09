@@ -6,7 +6,7 @@ type Slot = { id: string; label: string; time: string; days: number[]; enabled: 
 
 const DAYS = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"];
 const TYPES: Record<Slot["type"], string> = { full: "Pełny", calendar: "Sam kalendarz", new_mail: "Tylko nowe maile" };
-const card = "rounded-2xl border border-slate-200 p-5 dark:border-slate-800";
+const card = "rounded-3xl border border-slate-200/80 bg-white/80 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/70";
 const input = "rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700";
 const btn = "rounded-xl border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700";
 

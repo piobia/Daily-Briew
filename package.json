@@ -18,7 +18,6 @@
     "bootstrap": "node scripts/bootstrap.mjs",
     "secrets:set": "node scripts/secrets-set.mjs",
     "vapid:init": "node scripts/vapid-init.mjs",
-    "icons": "node scripts/gen-icons.mjs",
     "passkeys:reset": "node scripts/passkeys-reset.mjs"
   },
   "dependencies": {
