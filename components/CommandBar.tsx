@@ -34,6 +34,8 @@ type ConfirmResponse = { state: "needs-second" | "done" | "failed"; question?: s
 const MAX_LISTEN_MS = 55_000;
 /** Zegar poza komponentem (używany tylko w obsłudze kliknięcia). */
 const elapsedClock = () => Date.now();
+
+const EXAMPLES = ["Przejrzyjmy maile", "Co mam jutro?", "Dodaj jutro o 15 dentystę"];
 const YES_NO_MS = 5_000;
 
 const ERRORS: Record<string, string> = {
@@ -142,7 +144,9 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
       }
       quickFails = 0;
       setText(heard);
-      await submit(heard);
+      // Przegląd maili: po decyzji „do kosza” sami prosimy o następny mail.
+      let command: string | null = heard;
+      while (command && talking.current) command = await submit(command);
     }
     endConversation();
   }
@@ -155,9 +159,10 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     stopSpeaking();
   }
 
-  async function submit(command: string) {
+  /** Wysyła polecenie. Zwraca następne polecenie do wysłania od razu (przegląd maili) albo null. */
+  async function submit(command: string): Promise<string | null> {
     const t = command.trim();
-    if (!t || busy) return;
+    if (!t || busy) return null;
     setBusy(true);
     setError(null);
     setReply(null);
@@ -165,25 +170,34 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     setBusy(false);
     if (!r.ok) {
       setError(r.status === 409 ? "Komendy wymagają klucza Claude." : "Nie udało się. Spróbuj jeszcze raz.");
-      return;
+      return null;
     }
     conversation.current = r.data.conversationId;
     setText("");
     setReply(r.data.reply);
     setActions((prev) => [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(0, 5));
-    await speak(r.data.reply, await token());
+    const only = r.data.actions.length === 1 ? r.data.actions[0] : null;
+    const trash = only?.tool === "trash_email" && talking.current;
+    // Przy koszu w rozmowie pytanie zada voiceDecision; nie czytamy dwa razy tego samego.
+    if (!trash) await speak(r.data.reply, await token());
     // Jedna nowa propozycja: czytamy ją i słuchamy „tak” albo „nie”.
-    if (r.data.actions.length === 1 && talking.current) await voiceDecision(r.data.actions[0], r.data.actions[0].summary);
+    if (only && talking.current) {
+      const decided = await voiceDecision(only, only.summary);
+      if (trash && decided && talking.current) return "Następny mail.";
+    }
+    return null;
   }
 
-  async function voiceDecision(a: ActionView, question: string) {
+  /** Pyta głosem „tak/nie”. Zwraca true, gdy padła wyraźna odpowiedź. */
+  async function voiceDecision(a: ActionView, question: string): Promise<boolean> {
     const m = modeRef.current;
-    if (m !== "local" && m !== "server") return;
+    if (m !== "local" && m !== "server") return false;
     await speak(`${question}. Potwierdzasz?`, await token());
-    if (!talking.current) return;
+    if (!talking.current) return false;
     const d = yesNo(await hear(YES_NO_MS));
     if (d === "yes") await confirm(a);
     else if (d === "no") await reject(a);
+    return d !== null;
   }
 
   function replace(a: ActionView) {
@@ -214,51 +228,110 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     await speak("Anulowane.", await token());
   }
 
+  const status = listening
+    ? "Słucham…"
+    : busy
+      ? "Myślę…"
+      : inConversation
+        ? "Rozmowa trwa. Dotknij, żeby zakończyć."
+        : mode === "none"
+          ? "Ta przeglądarka nie nagrywa dźwięku. Wpisz polecenie."
+          : "Dotknij i powiedz, co zrobić.";
+
   return (
-    <section className="rounded-3xl border border-slate-200/80 bg-white/80 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/70" aria-label="Komendy głosowe">
-      <h2 className="font-medium">Polecenie</h2>
-      <p className="mt-1 text-sm text-slate-500">Np. „dodaj jutro o 15 dentystę na godzinę” albo „przesuń spotkanie z Anną na piątek”.</p>
+    <section className="rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-white/90 to-indigo-50/80 p-5 shadow-sm backdrop-blur dark:border-indigo-900/60 dark:from-slate-900/80 dark:to-indigo-950/60" aria-label="Asystent głosowy">
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          disabled={(busy && !inConversation) || mode === "none"}
+          onClick={() => void toggleConversation()}
+          aria-pressed={inConversation}
+          aria-label={inConversation ? "Zakończ rozmowę" : "Mów"}
+          className={`relative grid h-16 w-16 shrink-0 select-none place-items-center rounded-full text-white shadow-lg transition disabled:opacity-50 ${
+            inConversation ? "bg-rose-600 shadow-rose-600/30" : "bg-gradient-to-br from-indigo-500 to-indigo-700 shadow-indigo-600/30 active:scale-95"
+          }`}
+        >
+          {listening && <span className="absolute inset-0 animate-ping rounded-full bg-rose-500/40" aria-hidden />}
+          {inConversation ? (
+            <svg viewBox="0 0 24 24" className="relative h-6 w-6" fill="currentColor" aria-hidden>
+              <rect x="6" y="6" width="12" height="12" rx="2.5" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="9" y="2.5" width="6" height="12" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" />
+            </svg>
+          )}
+        </button>
+        <div className="min-w-0">
+          <h2 className="text-lg font-medium">Asystent</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400" aria-live="polite">
+            {status}
+          </p>
+        </div>
+      </div>
+
       <form
-        className="mt-3 flex gap-2"
+        className="mt-4 flex items-center gap-2 rounded-full border border-slate-300 bg-white/70 py-1 pl-4 pr-1 focus-within:border-indigo-500 dark:border-slate-700 dark:bg-slate-950/40"
         onSubmit={(e) => {
           e.preventDefault();
           void submit(text);
         }}
       >
-        <button
-          type="button"
-          disabled={(busy && !inConversation) || mode === "none"}
-          onClick={() => void toggleConversation()}
-          className={`select-none rounded-xl px-4 py-2 text-white disabled:opacity-50 ${inConversation ? "bg-rose-600" : "bg-indigo-700"}`}
-          aria-pressed={inConversation}
-        >
-          {inConversation ? (listening ? "Słucham…" : "Zakończ") : "Mów"}
-        </button>
         <input
           ref={input}
           value={text}
           onChange={(e) => setText(e.target.value)}
           maxLength={1000}
-          placeholder="lub wpisz"
-          className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+          placeholder="lub wpisz polecenie"
+          aria-label="Polecenie"
+          className="min-w-0 flex-1 bg-transparent py-1.5 outline-none"
         />
-        <button type="submit" disabled={busy || !text.trim()} className="rounded-xl border border-slate-300 px-4 py-2 disabled:opacity-50 dark:border-slate-700">
-          {busy ? "…" : "Wyślij"}
+        <button
+          type="submit"
+          disabled={busy || !text.trim()}
+          aria-label="Wyślij"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-700 text-white disabled:opacity-30"
+        >
+          {busy ? (
+            "…"
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          )}
         </button>
       </form>
+
+      {!inConversation && !reply && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {EXAMPLES.map((ex) => (
+            <button
+              key={ex}
+              type="button"
+              onClick={() => {
+                setText(ex);
+                input.current?.focus();
+              }}
+              className="rounded-full border border-slate-300 px-3 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-400"
+            >
+              {ex}
+            </button>
+          ))}
+        </div>
+      )}
+
       {mode === "downloadable" && (
-        <p className="mt-2 text-sm text-slate-500">
-          Polski można rozpoznawać na tym urządzeniu, bez wysyłania dźwięku.{" "}
+        <p className="mt-3 text-xs text-slate-500">
+          Polski może być rozpoznawany na tym urządzeniu, bez wysyłania dźwięku.{" "}
           <button className="underline" onClick={() => installLocal().then(() => detectMode().then(setMode))}>
             Pobierz polski
           </button>
         </p>
       )}
-      {mode === "none" && <p className="mt-2 text-sm text-slate-500">Ta przeglądarka nie nagrywa dźwięku. Wpisz polecenie.</p>}
-      <p className="mt-1 text-xs text-slate-500">Dotknij „Mów” i mów. Gdy skończysz, od razu odpowiem i znowu posłucham. Rozmowa trwa, dopóki nie dotkniesz „Zakończ”. {mode === "local" ? "Mowa rozpoznawana na urządzeniu." : mode === "server" ? "Mowa rozpoznawana w Twoim projekcie Google Cloud." : ""}</p>
 
       {error && <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
-      {reply && <p className="mt-3 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">{reply}</p>}
+      {reply && <p className="mt-3 rounded-2xl rounded-tl-md bg-white/80 p-3 shadow-sm dark:bg-slate-800/80">{reply}</p>}
 
       {actions.length > 0 && (
         <ul className="mt-3 space-y-2">

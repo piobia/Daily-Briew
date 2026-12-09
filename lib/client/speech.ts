@@ -253,9 +253,11 @@ export function stopSpeaking() {
 
 /** „tak” / „nie” z krótkiej odpowiedzi głosowej. */
 export function yesNo(text: string): "yes" | "no" | null {
-  const t = text.toLowerCase().replace(/[.,!?]/g, " ").trim();
-  if (/\b(nie|anuluj|odrzuć|stop)\b/.test(t)) return "no";
-  if (/\b(tak|potwierdzam|potwierdź|zgoda|dobrze|ok|okej)\b/.test(t)) return "yes";
+  // Całe słowa (\b nie działa przy polskich znakach na końcu, np. „potwierdź”).
+  const words = new Set(text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean));
+  const any = (list: string[]) => list.some((w) => words.has(w));
+  if (any(["nie", "anuluj", "odrzuć", "stop", "zostaw", "zostawić"])) return "no";
+  if (any(["tak", "potwierdzam", "potwierdź", "zgoda", "dobrze", "ok", "okej", "usuń", "wyrzuć", "kosza"])) return "yes";
   return null;
 }
 

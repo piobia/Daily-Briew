@@ -106,7 +106,7 @@ describe("podłączanie konta danych", () => {
     google = fakeGoogle({ scope: "openid https://www.googleapis.com/auth/gmail.readonly" });
     const { session, state } = await begin();
     const r = await finish(session, state);
-    expect(r.kind === "ok" && r.missing.length).toBe(3);
+    expect(r.kind === "ok" && r.missing.length).toBe(4);
   });
 
   it("ponowne podłączenie zachowuje ustawienia i przywraca status", async () => {

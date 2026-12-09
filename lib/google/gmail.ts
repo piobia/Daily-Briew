@@ -218,3 +218,8 @@ export async function getMessageWithText(fetcher: Fetcher, token: string, id: st
   );
   return { ...toMailMeta(m), text: messageText(m.payload, maxChars) };
 }
+
+/** Przenosi cały wątek do kosza (Gmail usuwa go sam po 30 dniach; do tego czasu można go przywrócić). */
+export async function trashThread(fetcher: Fetcher, token: string, threadId: string): Promise<void> {
+  await googleWrite(fetcher, token, "POST", `${GMAIL}/threads/${encodeURIComponent(threadId)}/trash`, "gmail-trash");
+}

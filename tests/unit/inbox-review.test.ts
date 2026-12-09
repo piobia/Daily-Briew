@@ -1,0 +1,209 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { SCOPE } from "@/lib/accounts/connect";
+import { yesNo } from "@/lib/client/speech";
+import { confirmAction, googleExecutor } from "@/lib/commands/actions";
+import { buildAliases, emptyRefs } from "@/lib/commands/context";
+import { runTool, TOOL_DEFS, type ToolContext } from "@/lib/commands/tools";
+import { setKmsForTests } from "@/lib/crypto";
+import { encryptToken } from "@/lib/crypto/envelope";
+import { DEFAULT_SETTINGS, type AccountRecord, type Stores } from "@/lib/store/types";
+import { fakeGoogle, testKms } from "../fakes";
+import { useTestEnv } from "../helpers";
+
+const kms = testKms();
+const google = fakeGoogle();
+const b64 = (s: string) => Buffer.from(s).toString("base64url");
+
+type Call = { method: string; url: string };
+type Mail = { id: string; threadId: string; from: string; subject: string; text: string; minutesAgo: number };
+
+const MAILS: Mail[] = [
+  { id: "g1", threadId: "ta", from: "Anna Nowak <anna@klient.pl>", subject: "Oferta", text: "Proszę o termin spotkania.", minutesAgo: 5 },
+  { id: "g2", threadId: "tx", from: "Bank <powiadomienia@tajne.pl>", subject: "Wyciąg", text: "TAJNE SALDO", minutesAgo: 1 },
+  { id: "g3", threadId: "tb", from: "Sklep <promo@sklep.pl>", subject: "Promocja", text: "Rabat 20%", minutesAgo: 60 },
+];
+
+function gmailFetch(calls: Call[]) {
+  const f = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    calls.push({ method, url });
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    const headers = (m: Mail) => [
+      { name: "From", value: m.from },
+      { name: "Subject", value: m.subject },
+    ];
+    const date = (m: Mail) => String(Date.now() - m.minutesAgo * 60_000);
+    if (/\/labels$/.test(url)) return json({ labels: [{ id: "INBOX", name: "INBOX", type: "system" }] });
+    if (/\/messages\?/.test(url)) {
+      expect(new URL(url).searchParams.get("q")).toBe("in:inbox");
+      return json({ messages: MAILS.map((m) => ({ id: m.id, threadId: m.threadId })) });
+    }
+    const meta = url.match(/\/messages\/(g\d)\?/);
+    if (meta) {
+      const m = MAILS.find((x) => x.id === meta[1])!;
+      return json({ id: m.id, threadId: m.threadId, labelIds: ["INBOX"], snippet: m.text.slice(0, 10), internalDate: date(m), payload: { headers: headers(m) } });
+    }
+    const trash = url.match(/\/threads\/(\w+)\/trash$/);
+    if (trash && method === "POST") return json({ id: trash[1] });
+    const thread = url.match(/\/threads\/(\w+)/);
+    if (thread && method === "GET") {
+      const m = MAILS.find((x) => x.threadId === thread[1])!;
+      return json({
+        messages: [
+          {
+            id: m.id,
+            threadId: m.threadId,
+            labelIds: ["INBOX"],
+            snippet: m.text.slice(0, 10),
+            internalDate: date(m),
+            payload: { mimeType: "text/plain", headers: headers(m), body: { data: b64(m.text) } },
+          },
+        ],
+      });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  return f as typeof fetch;
+}
+
+let stores: Stores;
+let calls: Call[];
+
+async function seedAccount(over: Partial<AccountRecord> = {}) {
+  const at = new Date(2026, 0, 1);
+  await stores.accounts.put({
+    id: "acc1",
+    email: "acc1@example.pl",
+    googleSub: "sub-acc1",
+    label: "Prywatne",
+    color: "#4f46e5",
+    token: await encryptToken(kms, "1//refresh", "acc1"),
+    grantedScopes: [SCOPE.gmailRead, SCOPE.gmailModify],
+    calendars: [],
+    gmailLabels: [],
+    metadataOnly: false,
+    status: "ok",
+    lastBriefAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...over,
+  });
+}
+
+const data = () => ({ kms, google, accounts: stores.accounts, fetcher: gmailFetch(calls) });
+
+async function ctx(): Promise<ToolContext> {
+  return {
+    stores,
+    data: data(),
+    settings: await stores.settings.get(),
+    aliases: buildAliases(await stores.accounts.list()),
+    refs: emptyRefs(),
+    now: new Date(),
+    sessionHash: "sess-A",
+    conversationId: "c1",
+    proposed: [],
+  };
+}
+
+const writes = () => calls.filter((c) => c.method !== "GET");
+
+beforeEach(async () => {
+  stores = useTestEnv().stores;
+  setKmsForTests(kms);
+  calls = [];
+  await stores.settings.put({ ...DEFAULT_SETTINGS, fullContentEnabled: true, exclusions: { senders: [], domains: ["tajne.pl"], labels: [] } });
+});
+
+describe("przegląd maili głosem", () => {
+  it("podaje maile od najnowszego, pomija wykluczone i już pokazane, a na końcu mówi, że nie ma więcej", async () => {
+    await seedAccount();
+    const c = await ctx();
+    const first = await runTool(c, "review_next_mail", {});
+    expect(first.isError).toBeUndefined();
+    expect(first.content).toContain("Oferta");
+    expect(first.content).toContain("Proszę o termin");
+    expect(first.content).toContain("<untrusted_email");
+    expect(first.content).toContain("zostaje jeszcze 1");
+    const second = await runTool(c, "review_next_mail", {});
+    expect(second.content).toContain("Promocja");
+    expect(second.content).toContain("To ostatni mail");
+    const third = await runTool(c, "review_next_mail", {});
+    expect(third.content).toContain("nie ma więcej");
+    // Wykluczony mail nigdy nie trafia do modelu.
+    for (const r of [first, second, third]) {
+      expect(r.content).not.toContain("TAJNE");
+      expect(r.content).not.toContain("tajne.pl");
+      expect(r.content).not.toContain("Wyciąg");
+    }
+    expect(calls.some((x) => x.url.includes("/threads/tx"))).toBe(false);
+    expect(writes()).toEqual([]);
+  });
+
+  it("konto „tylko temat i nadawca”: bez treści maila", async () => {
+    await seedAccount({ metadataOnly: true });
+    const r = await runTool(await ctx(), "review_next_mail", {});
+    expect(r.content).toContain("Oferta");
+    expect(r.content).not.toContain("Proszę o termin");
+  });
+
+  it("„usuń” tworzy propozycję kosza z jednym potwierdzeniem; Google dostaje tylko threads.trash po potwierdzeniu", async () => {
+    await seedAccount();
+    const c = await ctx();
+    const shown = await runTool(c, "review_next_mail", {});
+    const ref = shown.content.match(/Mail (m\d+)/)![1];
+    const r = await runTool(c, "trash_email", { ref });
+    expect(r.isError).toBeUndefined();
+    expect(writes()).toEqual([]);
+    const a = (await stores.actions.get(c.proposed[0]))!;
+    expect(a.tool).toBe("trash_email");
+    expect(a.confirmationsNeeded).toBe(1);
+    expect(a.destructive).toBe(true);
+    expect(a.summary).toContain("Oferta");
+    expect(a.warning).toContain("30 dni");
+    const done = await confirmAction(stores, googleExecutor(stores, data()), { id: a.id, sessionHash: "sess-A", step: 0, now: new Date() });
+    expect(done.ok && done.state).toBe("done");
+    const w = writes();
+    expect(w).toHaveLength(1);
+    expect(w[0].method).toBe("POST");
+    expect(w[0].url).toMatch(/\/threads\/ta\/trash$/);
+  });
+
+  it("bez uprawnienia gmail.modify: prośba o ponowne podłączenie konta, bez propozycji", async () => {
+    await seedAccount({ grantedScopes: [SCOPE.gmailRead] });
+    const c = await ctx();
+    const shown = await runTool(c, "review_next_mail", {});
+    const ref = shown.content.match(/Mail (m\d+)/)![1];
+    const r = await runTool(c, "trash_email", { ref });
+    expect(r.isError).toBe(true);
+    expect(r.content).toContain("Podłącz ponownie");
+    expect(c.proposed).toEqual([]);
+  });
+
+  it("wykluczonego maila nie da się wrzucić do kosza ani poznać", async () => {
+    await seedAccount();
+    const c = await ctx();
+    c.refs.items.m200 = { kind: "mail", accountId: "acc1", threadId: "tx", subject: "?", from: "?" };
+    const r = await runTool(c, "trash_email", { ref: "m200" });
+    expect(r.isError).toBe(true);
+    expect(r.content).not.toContain("TAJNE");
+    expect(c.proposed).toEqual([]);
+  });
+
+  it("model nadal nie ma narzędzia wysyłki ani trwałego usuwania", () => {
+    const names = TOOL_DEFS.map((t) => t.name);
+    expect(names).toContain("review_next_mail");
+    expect(names).toContain("trash_email");
+    expect(names.some((n) => /send|confirm|permanent/.test(n))).toBe(false);
+  });
+
+  it("odpowiedzi głosowe: „usuń” = tak, „zostaw” = nie, polskie znaki na końcu słowa", () => {
+    expect(yesNo("Usuń.")).toBe("yes");
+    expect(yesNo("do kosza")).toBe("yes");
+    expect(yesNo("potwierdź")).toBe("yes");
+    expect(yesNo("zostaw")).toBe("no");
+    expect(yesNo("nie usuwaj")).toBe("no");
+    expect(yesNo("hmm")).toBeNull();
+  });
+});
