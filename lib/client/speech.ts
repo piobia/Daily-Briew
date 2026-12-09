@@ -38,15 +38,41 @@ function ctor(): RecognitionCtor | null {
 
 export type SpeechMode = "local" | "downloadable" | "server" | "none";
 
-/** Jaki sposób rozpoznawania mamy: lokalny, do pobrania, przez serwer albo żaden. */
+/**
+ * Znacznik próby lokalnego rozpoznawania. Gdy zapytanie o dostępność zawiesi
+ * kartę przeglądarki (zdarza się w niektórych wersjach Chrome), znacznik zostaje
+ * na „pending” i przy następnym razie pomijamy rozpoznawanie lokalne.
+ */
+const PROBE_KEY = "brief.speech-probe";
+
+function probeAllowed(): boolean {
+  try {
+    return localStorage.getItem(PROBE_KEY) !== "pending";
+  } catch {
+    return false;
+  }
+}
+
+function setProbe(v: "pending" | "ok") {
+  try {
+    localStorage.setItem(PROBE_KEY, v);
+  } catch {
+    // tryb prywatny: bez znacznika
+  }
+}
+
+/** Jaki sposób rozpoznawania mamy: lokalny, do pobrania, przez serwer albo żaden. Wywoływać dopiero po geście użytkownika. */
 export async function detectMode(): Promise<SpeechMode> {
   const C = ctor();
-  if (C?.available) {
+  if (C?.available && probeAllowed()) {
+    setProbe("pending");
     try {
       const a = await C.available({ langs: [LANG], processLocally: true });
+      setProbe("ok");
       if (a === "available") return "local";
       if (a === "downloadable" || a === "downloading") return "downloadable";
     } catch {
+      setProbe("ok");
       // brak obsługi: dalej nagrywanie
     }
   }
