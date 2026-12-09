@@ -8,6 +8,7 @@ import {
   type BriefStore,
   type PasskeyStore,
   type PushStore,
+  type RateLimitStore,
   type PushSubscriptionRecord,
   type SlotRecord,
   type SlotStore,
@@ -34,6 +35,19 @@ function revive<T>(value: unknown): T {
     return out as T;
   }
   return value as T;
+}
+
+/** Usuwa wszystkie dokumenty kolekcji partiami po 400 („Wyczyść wszystko”). */
+async function clearCollection(db: Firestore, name: string): Promise<number> {
+  let total = 0;
+  for (;;) {
+    const snap = await db.collection(name).limit(400).get();
+    if (snap.empty) return total;
+    const batch = db.batch();
+    for (const d of snap.docs) batch.delete(d.ref);
+    await batch.commit();
+    total += snap.size;
+  }
 }
 
 class FirestoreSessionStore implements SessionStore {
@@ -125,6 +139,9 @@ class FirestoreSettingsStore implements SettingsStore {
 const ALREADY_EXISTS = 6;
 
 class FirestoreRunStore implements RunStore {
+  async clear() {
+    return clearCollection(this.db, "runs");
+  }
   constructor(private db: Firestore) {}
   private ref(id: string) {
     return this.db.collection("runs").doc(id);
@@ -160,6 +177,9 @@ class FirestoreRunStore implements RunStore {
 }
 
 class FirestoreBriefStore implements BriefStore {
+  async clear() {
+    return clearCollection(this.db, "briefs");
+  }
   constructor(private db: Firestore) {}
   private col() {
     return this.db.collection("briefs");
@@ -214,6 +234,9 @@ class FirestoreDocs<T extends { id: string }> {
 }
 
 class FirestorePendingActionStore implements PendingActionStore {
+  async clear() {
+    return clearCollection(this.db, "pendingActions");
+  }
   constructor(private db: Firestore) {}
   private ref(id: string) {
     return this.db.collection("pendingActions").doc(id);
@@ -242,6 +265,9 @@ class FirestorePendingActionStore implements PendingActionStore {
 }
 
 class FirestoreConversationStore implements ConversationStore {
+  async clear() {
+    return clearCollection(this.db, "conversations");
+  }
   constructor(private db: Firestore) {}
   private ref(id: string) {
     return this.db.collection("conversations").doc(id);
@@ -252,6 +278,21 @@ class FirestoreConversationStore implements ConversationStore {
   }
   async put(rec: ConversationRecord) {
     await this.ref(rec.id).set(rec);
+  }
+}
+
+/** Licznik w dokumencie rateLimits/{klucz}:{okno}; TTL Firestore kasuje stare okna (expireAt). */
+class FirestoreRateLimitStore implements RateLimitStore {
+  constructor(private db: Firestore) {}
+  async hit(key: string, windowMs: number, now: Date) {
+    const window = Math.floor(now.getTime() / windowMs);
+    const ref = this.db.collection("rateLimits").doc(`${key}:${window}`);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const count = ((snap.exists ? (snap.data()?.count as number) : 0) ?? 0) + 1;
+      tx.set(ref, { count, expireAt: new Date((window + 2) * windowMs) });
+      return count;
+    });
   }
 }
 
@@ -275,5 +316,6 @@ export function firestoreStores(instance: Firestore = firestore()): Stores {
     actions: new FirestorePendingActionStore(instance),
     conversations: new FirestoreConversationStore(instance),
     push: new FirestoreDocs<PushSubscriptionRecord>(instance, "pushSubscriptions") as PushStore,
+    limits: new FirestoreRateLimitStore(instance),
   };
 }

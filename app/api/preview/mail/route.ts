@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  * Maile wykluczone i konta „tylko metadane” nie pokazują treści.
  */
 export async function GET(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "ai" });
   if (!g.ok) return g.response;
   const accountId = req.nextUrl.searchParams.get("konto") ?? "";
   const id = req.nextUrl.searchParams.get("id") ?? "";

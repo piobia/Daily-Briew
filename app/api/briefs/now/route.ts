@@ -13,7 +13,7 @@ export const maxDuration = 300;
  * Bez kolejki (praca lokalna albo kolejka niedostępna) generuje w tym samym żądaniu.
  */
 export async function POST(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "generate" });
   if (!g.ok) return g.response;
   const now = new Date();
   const run = await createRun(g.stores, { runId: manualRunId(now), trigger: "manual", now });

@@ -26,7 +26,7 @@ function apiReason(err: unknown): { reason?: string } {
 
 /** Komenda (tekst albo transkrypcja). Model może tylko proponować akcje; nic tu nie jest zapisywane w Google. */
 export async function POST(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "ai" });
   if (!g.ok) return g.response;
   const deps = commandDeps(g.cfg, g.stores);
   if (!deps) return jsonError(409, "model-not-configured");

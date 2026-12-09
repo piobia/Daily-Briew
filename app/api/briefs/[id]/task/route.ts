@@ -12,7 +12,7 @@ const body = z.object({ ref: z.string().regex(/^m\d{1,4}$/) });
 
 /** „Do kalendarza” przy zadaniu z maila: tworzy propozycję; zapis dopiero po /api/actions/{id}/confirm. */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "ai" });
   if (!g.ok) return g.response;
   const { id } = await ctx.params;
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return jsonError(404, "not-found");

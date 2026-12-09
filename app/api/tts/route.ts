@@ -10,7 +10,7 @@ const body = z.object({ text: z.string().trim().min(1).max(MAX_CHARS) });
 
 /** Dłuższa odpowiedź asystenta głosem Speechify. Klucz zostaje na serwerze. */
 export async function POST(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "ai" });
   if (!g.ok) return g.response;
   const deps = audioDeps(g.cfg);
   if (!deps) return jsonError(409, "audio-not-configured");

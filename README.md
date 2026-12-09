@@ -19,7 +19,9 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 7. [Jak sprawdzić etap 3](#jak-sprawdzić-etap-3)
 8. [Jak sprawdzić etap 4](#jak-sprawdzić-etap-4)
 9. [Jak sprawdzić etap 5](#jak-sprawdzić-etap-5)
-10. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+10. [Jak sprawdzić etap 6](#jak-sprawdzić-etap-6)
+11. [Etap 7: zabezpieczenia i lista kontrolna](#etap-7-zabezpieczenia-i-lista-kontrolna)
+12. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
@@ -275,6 +277,40 @@ Sprawdzenie (najlepiej na telefonie):
 
 Zasady: model tylko proponuje. Zapis w Google robi wyłącznie przycisk potwierdzenia z tej samej sesji, w ciągu 5 minut. Spotkania z gośćmi można zmieniać, ale goście nie dostają powiadomień (aplikacja ostrzega). Treść maili jest dla modelu danymi, nie poleceniami, a maile wykluczone są niedostępne także tutaj.
 
+## Etap 7: zabezpieczenia i lista kontrolna
+
+Kod etapu 7 wdraża się sam po scaleniu PR. Jedyny krok do zrobienia ręcznie to alerty (opcjonalne).
+
+**Alerty (jednorazowo, PowerShell w folderze `infra`):**
+
+1. W pliku `infra/terraform.tfvars` dopisz trzy linie, wstawiając swój adres i numer konta rozliczeniowego (Konsola Google Cloud → Płatności):
+   ```
+   alert_email        = "twój@adres"
+   billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
+   monthly_budget     = 30
+   ```
+2. Uruchom `terraform apply` i potwierdź `yes`. Powstaną: alert e-mail przy błędzie aplikacji (najwyżej raz na godzinę) i budżet z powiadomieniem przy 50%, 90% i 100% kwoty.
+
+**Co robi etap 7:**
+
+- **Limity żądań** (liczone w Firestore, działają na wszystkich instancjach): logowanie 30 prób na 10 minut z jednego adresu IP, zwykłe zapytania 600 na 10 minut, wywołania Claude, Speechify i rozpoznawania mowy 600 na godzinę, generowanie briefów i nagrań 20 na godzinę. Po przekroczeniu: kod 429 i nagłówek `Retry-After`.
+- **Wyczyść wszystko** (Ustawienia, na dole): odłącza konta Google z unieważnieniem dostępu, usuwa briefy, nagrania, rozmowy z asystentem, oczekujące akcje i subskrypcje powiadomień. Wymaga wpisania słowa USUŃ. Logowanie i ustawienia zostają.
+- **Testy** pilnują, że logi przepuszczają tylko znane pola i że w kodzie nie ma `console.*` poza modułem logów.
+
+**Lista kontrolna bezpieczeństwa:**
+
+| Sprawdź | Jak |
+| --- | --- |
+| Logowanie tylko z allowlisty | Spróbuj zalogować się innym kontem Google: odmowa. |
+| Passkey jako drugi składnik | Na nowym urządzeniu po Google aplikacja żąda passkeya. |
+| Brak wysyłki maili | Asystent tworzy tylko wersje robocze; test w CI blokuje każde wywołanie wysyłki. |
+| Zapis w Google tylko po potwierdzeniu | Propozycje asystenta wygasają po 5 minutach; usunięcie wydarzenia wymaga dwóch potwierdzeń. |
+| Wykluczone maile nie wychodzą | Dodaj nadawcę do wykluczeń: znika z podglądu, briefu, przeglądu i propozycji kalendarza. |
+| Logi bez treści | Logs Explorer: wpisy mają tylko nazwę zdarzenia, czas, liczby i kody błędów. |
+| Limity | Kilkadziesiąt szybkich prób logowania z jednego adresu kończy się kodem 429. |
+| Alerty | Po `terraform apply` w Monitoring → Alerting widać „DailyBrief: błędy aplikacji”, a w Płatnościach → Budżety „DailyBrief: budżet miesięczny”. |
+| Klucze tylko w Secret Manager | Klucze Claude i Speechify nie trafiają do przeglądarki ani do repozytorium. |
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |
@@ -296,6 +332,8 @@ Zasady: model tylko proponuje. Zapis w Google robi wyłącznie przycisk potwierd
 | „Głos briefu”: klucz Speechify nie jest ustawiony | Krok 3 w „Jak sprawdzić etap 5”. Bez klucza brief czyta głos telefonu. |
 | „Nagranie Speechify się nie udało” | Sprawdź klucz i środki na koncie Speechify, potem **Nagraj ponownie**. W logach `audio.failed` pole `reason` mówi, co się stało (`auth`, `payment`, `rate-limit`). |
 | Przycisk „Odblokuj” mówi, że się nie udało | To urządzenie nie ma passkeya Brief: zaloguj się przez Google. Passkey dodasz potem na ekranie głównym. |
+| Komunikat „rate-limited” (429) | Przekroczony limit żądań (etap 7). Odczekaj kilka minut; limity są w `lib/security/ratelimit.ts`. |
+| `terraform apply`: błąd przy `google_billing_budget` | Twoje konto Google musi być administratorem konta rozliczeniowego, a `budget_currency` musi się zgadzać z jego walutą. Możesz zostawić `billing_account_id` puste. |
 | `terraform apply` chce usunąć Cloud Run | Usługa ma `deletion_protection = true`. Obraz aplikacji ustawia CI i Terraform go nie nadpisuje. |
 
 ## Bezpieczeństwo w skrócie
@@ -306,3 +344,4 @@ Zasady: model tylko proponuje. Zapis w Google robi wyłącznie przycisk potwierd
 - `/api/tick` przyjmuje wyłącznie token OIDC konta `brief-invoker`.
 - Logger z listą dozwolonych pól: żadnych adresów, treści ani tokenów w Cloud Logging.
 - Test w CI blokuje każde wywołanie wysyłki maili.
+- Limity żądań (po sesji albo po skrócie adresu IP), „Wyczyść wszystko” z unieważnieniem tokenów Google, alerty błędów i budżetu.

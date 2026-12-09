@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authenticationOptions } from "@/lib/auth/passkey";
 import { getConfig } from "@/lib/config";
-import { jsonError } from "@/lib/guard";
+import { ipLimited, jsonError } from "@/lib/guard";
 import { withSessionCookie } from "@/lib/http";
 import { isSameOriginRequest } from "@/lib/security/origin";
 import { createSession } from "@/lib/session";
@@ -16,6 +16,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   const cfg = getConfig();
   if (!isSameOriginRequest(req.headers, cfg.appOrigin)) return jsonError(403, "bad-origin");
+  const limited = await ipLimited(req);
+  if (limited) return limited;
   const stores = getStores();
   if ((await stores.passkeys.list()).length === 0) return jsonError(409, "no-passkey");
   const s = await createSession(stores.sessions, cfg, { stage: "pre", oauth: null });

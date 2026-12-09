@@ -5,7 +5,7 @@ import { withSessionCookie } from "@/lib/http";
 import { errorFields, log } from "@/lib/log";
 
 export async function POST(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["google"] });
+  const g = await requireSession(req, { stages: ["google"], limit: "auth" });
   if (!g.ok) return g.response;
   const body = (await req.json().catch(() => null)) as { response?: unknown } | null;
   if (!body?.response) return jsonError(400, "bad-request");

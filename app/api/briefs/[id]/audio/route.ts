@@ -8,7 +8,7 @@ export const maxDuration = 120;
 
 /** Nagrywa brief (ponownie albo, z ?lang=en, wersję angielską). */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "generate" });
   if (!g.ok) return g.response;
   const deps = audioDeps(g.cfg);
   if (!deps) return jsonError(409, "audio-not-configured");

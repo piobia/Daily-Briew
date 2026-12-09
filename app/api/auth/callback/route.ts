@@ -1,4 +1,5 @@
 import { type NextRequest } from "next/server";
+import { ipLimited } from "@/lib/guard";
 import { htmlEscape, simplePage } from "@/lib/http";
 import { newNonce } from "@/lib/security/headers";
 
@@ -11,6 +12,8 @@ export const dynamic = "force-dynamic";
  * przeglądarka dołącza ciasteczko i można sprawdzić `state`.
  */
 export async function GET(req: NextRequest) {
+  const limited = await ipLimited(req);
+  if (limited) return limited;
   const q = req.nextUrl.searchParams;
   if (q.get("error")) {
     // Np. anulowanie na ekranie zgody. Przy podłączaniu konta wracasz do listy kont.

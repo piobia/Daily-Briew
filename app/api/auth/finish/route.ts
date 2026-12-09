@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { ipLimited } from "@/lib/guard";
 import { finishConnect } from "@/lib/accounts/connect";
 import { googleOAuth } from "@/lib/auth/google";
 import { getKms } from "@/lib/crypto";
@@ -13,6 +14,8 @@ import { getStores } from "@/lib/store";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  const limited = await ipLimited(req);
+  if (limited) return limited;
   const cfg = getConfig();
   const stores = getStores();
   // Tu nie ma jeszcze tokenu CSRF (callback go nie zna). Ochroną jest Origin + `state` z sesji.

@@ -14,6 +14,8 @@ export const metadata: Metadata = {
   icons: { icon: "/icons/icon-192-v2.png", apple: "/icons/apple-touch-icon-v2.png" },
 };
 
+const THEME_SCRIPT = `try{var t=localStorage.getItem("brief.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
+
 export const viewport: Viewport = {
   themeColor: "#312e81",
   width: "device-width",
@@ -22,9 +24,13 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Odczyt nagłówka wymusza renderowanie dynamiczne, dzięki czemu Next.js dokleja nonce z CSP.
-  await headers();
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="pl">
+    <html lang="pl" suppressHydrationWarning>
+      <head>
+        {/* Wybrany motyw przed pierwszym malowaniem (bez mignięcia). Jedyny skrypt w linii, z nonce z CSP. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="relative isolate min-h-dvh bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
         <SwRegister />
         <Watermark />
