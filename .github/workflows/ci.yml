@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4 # emulator Firestore
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:emulator
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+      - run: npm audit --audit-level=high --omit=dev
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # token OIDC dla Workload Identity Federation
+    env:
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/brief/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Budowa i wysyłka obrazu
+        run: |
+          gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+          docker build -t "$IMAGE:${{ github.sha }}" .
+          docker push "$IMAGE:${{ github.sha }}"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}")
+          echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+      - name: Wdrożenie Cloud Run
+        run: gcloud run deploy brief --image "$DIGEST" --region ${{ vars.GCP_REGION }} --quiet
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Wdrożenie Firebase Hosting
+        run: |
+          node -e "const f=require('fs');const c=JSON.parse(f.readFileSync('firebase.json'));c.hosting.site=process.env.SITE;f.writeFileSync('firebase.json',JSON.stringify(c,null,2))"
+          npx --yes firebase-tools@15.38.1 deploy --only hosting --project ${{ vars.GCP_PROJECT_ID }} --non-interactive
+        env:
+          SITE: ${{ vars.FIREBASE_SITE }}

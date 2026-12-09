@@ -1,0 +1,5 @@
+project_id             = "daily-briew-123456"
+app_domain             = "dailybriew.certisec.pl"
+allowed_emails         = ["pbiadun@gmail.com", "biuro@certisec.net"]
+github_repo            = "piobia/Daily-Briew"
+google_oauth_client_id = "1234567890-abc.apps.googleusercontent.com"

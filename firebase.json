@@ -1,0 +1,14 @@
+{
+  "hosting": {
+    "site": "SET_BY_CI",
+    "public": "hosting-public",
+    "rewrites": [
+      { "source": "**", "run": { "serviceId": "brief", "region": "europe-central2" } }
+    ]
+  },
+  "emulators": {
+    "firestore": { "port": 8080 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}

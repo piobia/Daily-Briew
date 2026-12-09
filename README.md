@@ -1,0 +1,199 @@
+# Brief
+
+Prywatna aplikacja PWA, która o ustawionych godzinach robi brief z dwóch kont Gmail i ich kalendarzy, czyta go głosem i pozwala głosowo zarządzać kalendarzem. Jeden użytkownik, interfejs po polsku, Google Cloud w regionie europe-central2 (Warszawa).
+
+Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJU1fmUyeeekUSviUMww).
+
+**Stan: etap 1 z 7** (szkielet, logowanie Google z allowlistą + passkey, PWA, cała infrastruktura w Terraformie, CI/CD). Brief, harmonogram, audio i komendy głosowe przychodzą w kolejnych etapach.
+
+---
+
+## Spis treści
+
+1. [Co jest w repozytorium](#co-jest-w-repozytorium)
+2. [Narzędzia na laptopie (Windows)](#narzędzia-na-laptopie-windows)
+3. [Wdrożenie krok po kroku](#wdrożenie-krok-po-kroku)
+4. [Praca lokalna](#praca-lokalna)
+5. [Jak sprawdzić etap 1](#jak-sprawdzić-etap-1)
+6. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+
+## Co jest w repozytorium
+
+| Katalog | Zawartość |
+| --- | --- |
+| `app/` | Next.js (App Router): strony i endpointy `/api/*` |
+| `lib/` | Sesja, logowanie Google, passkey, CSRF, nagłówki, logger, magazyny danych |
+| `components/` | Komponenty interfejsu |
+| `proxy.ts` | Nagłówki bezpieczeństwa, CSP z nonce, przekierowanie na logowanie |
+| `infra/` | Terraform: cała infrastruktura GCP |
+| `scripts/` | `npm run bootstrap`, `secrets:set`, `passkeys:reset`, `icons` |
+| `tests/` | Vitest: testy jednostkowe i integracyjne (emulator Firestore) |
+| `.github/workflows/ci.yml` | Testy przy każdym PR, wdrożenie po merge do `main` |
+
+## Narzędzia na laptopie (Windows)
+
+Wszystko działa w zwykłym PowerShellu, bez WSL.
+
+| Narzędzie | Po co | Instalacja |
+| --- | --- | --- |
+| Node.js 22 LTS | Aplikacja, testy, skrypty | `winget install OpenJS.NodeJS.LTS` |
+| Git | Repozytorium | `winget install Git.Git` |
+| Google Cloud CLI | Bootstrap projektu, sekrety | `winget install Google.CloudSDK` |
+| Terraform ≥ 1.9 | Infrastruktura | `winget install Hashicorp.Terraform` |
+| Java 21 | Tylko emulator Firestore (praca lokalna) | `winget install EclipseAdoptium.Temurin.21.JDK` |
+
+Po instalacji otwórz nowe okno PowerShella i zaloguj się do Google Cloud:
+
+```powershell
+gcloud auth login
+gcloud auth application-default login
+```
+
+## Wdrożenie krok po kroku
+
+Kroki 1–8 robisz raz. Potem każde scalenie pull requesta do `main` wdraża się samo.
+
+### Krok 1. Repozytorium i zależności
+
+```powershell
+git clone https://github.com/piobia/Daily-Briew.git
+cd Daily-Briew
+npm ci
+```
+
+### Krok 2. Projekt GCP (bootstrap)
+
+Wybierz identyfikator projektu (6–30 znaków, małe litery, cyfry, myślniki, globalnie unikalny), np. `daily-briew-4821`.
+
+```powershell
+npm run bootstrap -- --project daily-briew-4821
+```
+
+Skrypt tworzy projekt, podpina konto rozliczeniowe (pokaże listę do wyboru), włącza podstawowe API, tworzy bucket na stan Terraformu i pliki `infra/backend.hcl` oraz `infra/terraform.tfvars`. Podpięte rozliczenia oznaczają też plan Blaze w Firebase, potrzebny do Cloud Run.
+
+### Krok 3. Ekran zgody OAuth
+
+W [konsoli Google Cloud](https://console.cloud.google.com/auth/overview) wybierz nowy projekt i otwórz **Google Auth Platform**.
+
+1. **Branding**: nazwa aplikacji „Brief”, adres pomocy (Twój e-mail), domena autoryzowana `certisec.pl`, adres kontaktowy dewelopera.
+2. **Audience**: typ użytkownika **External**. Internal odpada, bo jedno konto to gmail.com.
+3. Kliknij **Publish app**, żeby status zmienił się z „Testing” na **In production**. Nie zostawiaj „Testing”: w tym trybie autoryzacje wygasają po 7 dniach.
+4. Weryfikacja przez Google nie jest potrzebna (użytek osobisty, mniej niż 100 użytkowników). Przy podłączaniu każdego konta danych (etap 2) jednorazowo pojawi się ekran „Google nie zweryfikował tej aplikacji”: wybierz **Zaawansowane → Przejdź do Brief (niebezpieczne)**. Samo logowanie (scope `openid email`) zwykle tego ekranu nie pokazuje.
+
+### Krok 4. Klient OAuth
+
+W **Google Auth Platform → Clients → Create client**:
+
+- Typ aplikacji: **Web application**, nazwa „Brief”.
+- **Authorized redirect URIs**:
+  - `https://dailybriew.certisec.pl/api/auth/callback`
+  - `http://localhost:3000/api/auth/callback` (praca lokalna)
+- Pole „Authorized JavaScript origins” zostaw puste.
+
+Skopiuj **Client ID** do `infra/terraform.tfvars` (`google_oauth_client_id`). **Client secret** zapiszesz w kroku 7, nie wklejaj go do żadnego pliku.
+
+### Krok 5. Zaufanie w Google Workspace (certisec)
+
+Jako superadministrator w [konsoli administratora](https://admin.google.com): **Security → Access and data control → API controls → Manage Third-Party App Access → Add app → OAuth App Name Or Client ID**. Wklej Client ID z kroku 4, wybierz aplikację, zaznacz **Trusted**. Bez tego polityka domeny może zablokować dostęp do Gmaila konta firmowego (etap 2).
+
+### Krok 6. Terraform
+
+Sprawdź `infra/terraform.tfvars` (projekt, domena, adresy, repozytorium, Client ID), a potem:
+
+```powershell
+cd infra
+terraform init "-backend-config=backend.hcl"
+terraform apply
+```
+
+Terraform pokaże plan (kilkadziesiąt zasobów) i zapyta o potwierdzenie. Pierwsze uruchomienie trwa kilka minut. Jeśli zakończy się błędem typu „API has not been used in project” albo „service account does not exist”, odczekaj minutę i uruchom `terraform apply` ponownie: świeżo włączone API potrzebują chwili.
+
+Terraform tworzy: konta serwisowe i uprawnienia, Firestore z politykami TTL, bucket audio, klucz KMS, puste sekrety, Artifact Registry, usługę Cloud Run (na razie z obrazem startowym Google), kolejkę Cloud Tasks, job Cloud Schedulera, Workload Identity Federation dla GitHuba i stronę Firebase Hosting z Twoją subdomeną.
+
+### Krok 7. Sekrety
+
+```powershell
+cd ..
+npm run secrets:set
+```
+
+Skrypt pyta po kolei o wartości (nie widać ich na ekranie, Enter pomija). Na etap 1 wystarczy `google-oauth-client-secret`. Klucze Anthropic i Speechify możesz wpisać już teraz albo przy etapach 3 i 5.
+
+### Krok 8. Zmienne w GitHubie
+
+```powershell
+cd infra
+terraform output github_variables
+```
+
+W GitHubie: **repozytorium → Settings → Secrets and variables → Actions → zakładka Variables → New repository variable**. Dodaj pięć zmiennych z wyniku: `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `FIREBASE_SITE`. To nie są sekrety: GitHub loguje się do GCP przez Workload Identity Federation, bez kluczy JSON, i tylko z gałęzi `main`.
+
+### Krok 9. Pierwsze wdrożenie
+
+Scal pull request etapu 1 do `main`. W zakładce **Actions** zobaczysz job `test`, a po nim `deploy` (obraz Dockera, Cloud Run, Firebase Hosting). Trwa to około 5 minut.
+
+### Krok 10. Subdomena (DNS)
+
+```powershell
+terraform output dns_records
+```
+
+Dodaj pokazane rekordy (zwykle TXT do weryfikacji oraz A albo CNAME dla `dailybriew`) u dostawcy DNS domeny `certisec.pl`. Jeśli wynik jest pusty, odczekaj kilka minut i powtórz polecenie albo sprawdź **konsolę Firebase → Hosting → strona `…-brief` → Custom domains**, gdzie są te same rekordy i stan certyfikatu. Certyfikat SSL wystawia się sam, zwykle w ciągu kilku godzin. Domena i certyfikat są bezpłatne.
+
+### Krok 11. Instalacja na Androidzie
+
+1. Otwórz `https://dailybriew.certisec.pl` w Chrome i zaloguj się.
+2. Menu (⋮) → **Zainstaluj aplikację** (albo „Dodaj do ekranu głównego”).
+3. Przytrzymaj ikonę Brief na ekranie głównym: pojawią się skróty „Brief teraz” i „Mów” (zadziałają od etapów 3 i 6).
+
+Powiadomienia włączysz w etapie 4.
+
+## Praca lokalna
+
+```powershell
+copy .env.example .env.local     # uzupełnij GOOGLE_CLIENT_ID i GOOGLE_CLIENT_SECRET
+npm run emulator                 # okno 1: emulator Firestore (wymaga Javy)
+npm run dev                      # okno 2: http://localhost:3000
+```
+
+Bez Javy ustaw w `.env.local` `STORE=memory`: dane (sesje, passkeye) znikną po restarcie serwera, ale logowanie działa. Passkeye działają na `localhost`.
+
+| Polecenie | Co robi |
+| --- | --- |
+| `npm test` | Testy jednostkowe |
+| `npm run test:emulator` | Testy integracyjne z emulatorem Firestore |
+| `npm run lint`, `npm run typecheck` | ESLint, TypeScript |
+| `npm run build` | Build produkcyjny |
+
+## Jak sprawdzić etap 1
+
+Po wdrożeniu i podpięciu DNS:
+
+1. **Logowanie z allowlisty.** Otwórz `https://dailybriew.certisec.pl`, wybierz `pbiadun@gmail.com`. Przy pierwszym logowaniu utwórz passkey (odcisk palca albo PIN). Widzisz ekran główny z adresem w nagłówku.
+2. **Konto spoza allowlisty.** Wyloguj się, zaloguj dowolnym innym kontem Google. Oczekiwany wynik: strona „Brak dostępu” z kodem 403 (w DevTools → Network).
+3. **Drugie konto z allowlisty.** Zaloguj się `biuro@certisec.net`: przechodzi do passkeya (ten sam passkey, bo aplikacja ma jednego właściciela).
+4. **Drugie urządzenie.** Na laptopie zaloguj się Google, użyj passkeya z telefonu (kod QR) albo, jeśli Chrome zsynchronizował passkey przez Menedżer haseł Google, z laptopa. Na ekranie głównym możesz dodać passkey tego urządzenia.
+5. **Wygasanie sesji.** Po godzinie bez aktywności odświeżenie strony przenosi na logowanie.
+6. **/api/tick.** W PowerShellu: `curl.exe -X POST https://dailybriew.certisec.pl/api/tick -i` → `401`. W konsoli GCP **Logging → Logs Explorer** wpisz `jsonPayload.message="tick.ok"`: co 5 minut pojawia się wpis od Cloud Schedulera.
+7. **Nagłówki.** DevTools → Network → dokument strony → Response Headers: `content-security-policy` z `nonce-…` i `frame-ancestors 'none'`, `strict-transport-security`, `x-robots-tag: noindex`. `https://dailybriew.certisec.pl/robots.txt` pokazuje `Disallow: /`.
+8. **Instalacja PWA** na Androidzie i skróty na ikonie (krok 11).
+
+## Rozwiązywanie problemów
+
+| Objaw | Przyczyna i rozwiązanie |
+| --- | --- |
+| Google: `redirect_uri_mismatch` | Adres w kliencie OAuth (krok 4) musi być dokładnie `https://dailybriew.certisec.pl/api/auth/callback`. |
+| Po Google wraca na logowanie z komunikatem o błędzie Google | Sekret klienta to nadal `PLACEHOLDER`: uruchom `npm run secrets:set -- google-oauth-client-secret`. |
+| Firebase Hosting zwraca 403 | Usługa Cloud Run musi mieć ingress „All” i publiczne wywołanie (Terraform to ustawia). |
+| Job `deploy` nie startuje | Brak zmiennych z kroku 8 (job jest pomijany, gdy `GCP_PROJECT_ID` jest pusty). |
+| Utrata telefonu z passkeyem | `npm run passkeys:reset` usuwa passkeye i wylogowuje wszystkie sesje. Przy następnym logowaniu utworzysz nowy passkey. |
+| `terraform apply` chce usunąć Cloud Run | Usługa ma `deletion_protection = true`. Obraz aplikacji ustawia CI i Terraform go nie nadpisuje. |
+
+## Bezpieczeństwo w skrócie
+
+- Logowanie Google (OIDC, PKCE, `state`, `nonce`) z allowlistą w zmiennej środowiskowej i passkey jako drugi składnik.
+- Jedno ciasteczko `__session` (`HttpOnly`, `Secure`, `SameSite=Strict`), w Firestore tylko skrót identyfikatora. Sesja: 8 h bezwzględnie, 60 min bez aktywności, nowy identyfikator po każdym etapie logowania.
+- CSRF: `SameSite=Strict`, kontrola `Origin` i `Sec-Fetch-Site`, token w nagłówku `X-CSRF-Token`.
+- `/api/tick` przyjmuje wyłącznie token OIDC konta `brief-invoker`.
+- Logger z listą dozwolonych pól: żadnych adresów, treści ani tokenów w Cloud Logging.
+- Test w CI blokuje każde wywołanie wysyłki maili.
