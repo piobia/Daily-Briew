@@ -200,15 +200,17 @@ describe("etap 6: walidacja argumentów", () => {
     expect(c.proposed).toEqual([]);
   });
 
-  it("kilka kont bez wskazania: każe dopytać, nie zgaduje", async () => {
+  it("kilka kont bez wskazania: nie dopytuje, bierze pierwsze, potem ostatnio użyte", async () => {
     await seedAccount(stores, "acc2", "Firma", new Date(2026, 1, 1));
     const c = await ctx();
-    const r = await runTool(c, "create_event", { title: "X", start: isoPl(tomorrow(15)) });
-    expect(r.isError).toBe(true);
-    expect(r.content).toContain("Dopytaj, które konto");
-    const ok = await runTool(c, "create_event", { title: "X", start: isoPl(tomorrow(15)), account: "a2" });
+    const first = await runTool(c, "create_event", { title: "X", start: isoPl(tomorrow(15)) });
+    expect(first.isError).toBeUndefined();
+    const ok = await runTool(c, "create_event", { title: "Y", start: isoPl(tomorrow(16)), account: "a2" });
     expect(ok.isError).toBeUndefined();
-    expect((await stores.actions.get(c.proposed[0]))!.accountId).toBe("acc2");
+    const again = await runTool(c, "create_event", { title: "Z", start: isoPl(tomorrow(17)) });
+    expect(again.isError).toBeUndefined();
+    const ids = await Promise.all(c.proposed.map((id) => stores.actions.get(id)));
+    expect(ids.map((a) => a!.accountId)).toEqual([c.aliases.accounts[0].account.id, "acc2", "acc2"]);
   });
 
   it("nieznane narzędzie i nieznany odnośnik", async () => {

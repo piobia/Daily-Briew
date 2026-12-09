@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Brand } from "@/components/Logo";
+import { SpeedControl } from "@/components/SpeedControl";
 
 /** Strony bez zalogowanej sesji: bez zębatki i strzałki. */
 const PUBLIC = ["/login", "/passkey", "/prywatnosc"];
@@ -9,14 +10,14 @@ const PUBLIC = ["/login", "/passkey", "/prywatnosc"];
 const iconBtn =
   "grid h-10 w-10 place-items-center rounded-full text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100";
 
-/** Nagłówek: strzałka wstecz po lewej, logo DailyBrief na środku, zębatka ustawień po prawej. */
+/** Nagłówek: strzałka wstecz i szybkość mowy po lewej, logo DailyBrief na środku, zębatka ustawień po prawej. */
 export function AppHeader() {
   const path = usePathname();
   const isPublic = PUBLIC.some((p) => path.startsWith(p));
   const back = !isPublic && path !== "/" ? (path.startsWith("/ustawienia") ? "/" : SETTINGS_CHILDREN.includes(path) ? "/ustawienia" : "/") : null;
   return (
-    <header className="mb-8 grid grid-cols-[2.5rem_1fr_2.5rem] items-center">
-      <div>
+    <header className="relative mb-8 flex h-12 items-center justify-between">
+      <div className="flex items-center gap-1">
         {back && (
           <Link href={back} className={iconBtn} aria-label="Wróć">
             <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -24,8 +25,9 @@ export function AppHeader() {
             </svg>
           </Link>
         )}
+        {!isPublic && <SpeedControl />}
       </div>
-      <Link href={isPublic ? "/login" : "/"} className="justify-self-center" aria-label="DailyBrief, strona główna">
+      <Link href={isPublic ? "/login" : "/"} className="absolute left-1/2 -translate-x-1/2" aria-label="DailyBrief, strona główna">
         <Brand />
       </Link>
       <div>
