@@ -75,7 +75,7 @@ Skrypt tworzy projekt, podpina konto rozliczeniowe (pokaże listę do wyboru), w
 
 W [konsoli Google Cloud](https://console.cloud.google.com/auth/overview) wybierz nowy projekt i otwórz **Google Auth Platform**.
 
-1. **Branding**: nazwa aplikacji „Brief”, adres pomocy (Twój e-mail), domena autoryzowana `certisec.pl`, adres kontaktowy dewelopera.
+1. **Branding**: nazwa aplikacji „Brief”, adres pomocy (Twój e-mail), domena autoryzowana `certisec.net`, adres kontaktowy dewelopera.
 2. **Audience**: typ użytkownika **External**. Internal odpada, bo jedno konto to gmail.com.
 3. Kliknij **Publish app**, żeby status zmienił się z „Testing” na **In production**. Nie zostawiaj „Testing”: w tym trybie autoryzacje wygasają po 7 dniach.
 4. Weryfikacja przez Google nie jest potrzebna (użytek osobisty, mniej niż 100 użytkowników). Przy podłączaniu każdego konta danych (etap 2) jednorazowo pojawi się ekran „Google nie zweryfikował tej aplikacji”: wybierz **Zaawansowane → Przejdź do Brief (niebezpieczne)**. Samo logowanie (scope `openid email`) zwykle tego ekranu nie pokazuje.
@@ -86,7 +86,7 @@ W **Google Auth Platform → Clients → Create client**:
 
 - Typ aplikacji: **Web application**, nazwa „Brief”.
 - **Authorized redirect URIs**:
-  - `https://dailybriew.certisec.pl/api/auth/callback`
+  - `https://dailybriew.certisec.net/api/auth/callback`
   - `http://localhost:3000/api/auth/callback` (praca lokalna)
 - Pole „Authorized JavaScript origins” zostaw puste.
 
@@ -138,11 +138,11 @@ Scal pull request etapu 1 do `main`. W zakładce **Actions** zobaczysz job `test
 terraform output dns_records
 ```
 
-Dodaj pokazane rekordy (zwykle TXT do weryfikacji oraz A albo CNAME dla `dailybriew`) u dostawcy DNS domeny `certisec.pl`. Jeśli wynik jest pusty, odczekaj kilka minut i powtórz polecenie albo sprawdź **konsolę Firebase → Hosting → strona `…-brief` → Custom domains**, gdzie są te same rekordy i stan certyfikatu. Certyfikat SSL wystawia się sam, zwykle w ciągu kilku godzin. Domena i certyfikat są bezpłatne.
+Dodaj pokazane rekordy (zwykle TXT do weryfikacji oraz A albo CNAME dla `dailybriew`) w strefie DNS domeny `certisec.net` (Google Cloud DNS). Jeśli wynik jest pusty, odczekaj kilka minut i powtórz polecenie albo sprawdź **konsolę Firebase → Hosting → strona `…-brief` → Custom domains**, gdzie są te same rekordy i stan certyfikatu. Certyfikat SSL wystawia się sam, zwykle w ciągu kilku godzin. Domena i certyfikat są bezpłatne.
 
 ### Krok 11. Instalacja na Androidzie
 
-1. Otwórz `https://dailybriew.certisec.pl` w Chrome i zaloguj się.
+1. Otwórz `https://dailybriew.certisec.net` w Chrome i zaloguj się.
 2. Menu (⋮) → **Zainstaluj aplikację** (albo „Dodaj do ekranu głównego”).
 3. Przytrzymaj ikonę Brief na ekranie głównym: pojawią się skróty „Brief teraz” i „Mów” (zadziałają od etapów 3 i 6).
 
@@ -169,20 +169,20 @@ Bez Javy ustaw w `.env.local` `STORE=memory`: dane (sesje, passkeye) znikną po 
 
 Po wdrożeniu i podpięciu DNS:
 
-1. **Logowanie z allowlisty.** Otwórz `https://dailybriew.certisec.pl`, wybierz `pbiadun@gmail.com`. Przy pierwszym logowaniu utwórz passkey (odcisk palca albo PIN). Widzisz ekran główny z adresem w nagłówku.
+1. **Logowanie z allowlisty.** Otwórz `https://dailybriew.certisec.net`, wybierz `pbiadun@gmail.com`. Przy pierwszym logowaniu utwórz passkey (odcisk palca albo PIN). Widzisz ekran główny z adresem w nagłówku.
 2. **Konto spoza allowlisty.** Wyloguj się, zaloguj dowolnym innym kontem Google. Oczekiwany wynik: strona „Brak dostępu” z kodem 403 (w DevTools → Network).
 3. **Drugie konto z allowlisty.** Zaloguj się `biuro@certisec.net`: przechodzi do passkeya (ten sam passkey, bo aplikacja ma jednego właściciela).
 4. **Drugie urządzenie.** Na laptopie zaloguj się Google, użyj passkeya z telefonu (kod QR) albo, jeśli Chrome zsynchronizował passkey przez Menedżer haseł Google, z laptopa. Na ekranie głównym możesz dodać passkey tego urządzenia.
 5. **Wygasanie sesji.** Po godzinie bez aktywności odświeżenie strony przenosi na logowanie.
-6. **/api/tick.** W PowerShellu: `curl.exe -X POST https://dailybriew.certisec.pl/api/tick -i` → `401`. W konsoli GCP **Logging → Logs Explorer** wpisz `jsonPayload.message="tick.ok"`: co 5 minut pojawia się wpis od Cloud Schedulera.
-7. **Nagłówki.** DevTools → Network → dokument strony → Response Headers: `content-security-policy` z `nonce-…` i `frame-ancestors 'none'`, `strict-transport-security`, `x-robots-tag: noindex`. `https://dailybriew.certisec.pl/robots.txt` pokazuje `Disallow: /`.
+6. **/api/tick.** W PowerShellu: `curl.exe -X POST https://dailybriew.certisec.net/api/tick -i` → `401`. W konsoli GCP **Logging → Logs Explorer** wpisz `jsonPayload.message="tick.ok"`: co 5 minut pojawia się wpis od Cloud Schedulera.
+7. **Nagłówki.** DevTools → Network → dokument strony → Response Headers: `content-security-policy` z `nonce-…` i `frame-ancestors 'none'`, `strict-transport-security`, `x-robots-tag: noindex`. `https://dailybriew.certisec.net/robots.txt` pokazuje `Disallow: /`.
 8. **Instalacja PWA** na Androidzie i skróty na ikonie (krok 11).
 
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |
 | --- | --- |
-| Google: `redirect_uri_mismatch` | Adres w kliencie OAuth (krok 4) musi być dokładnie `https://dailybriew.certisec.pl/api/auth/callback`. |
+| Google: `redirect_uri_mismatch` | Adres w kliencie OAuth (krok 4) musi być dokładnie `https://dailybriew.certisec.net/api/auth/callback`. |
 | Po Google wraca na logowanie z komunikatem o błędzie Google | Sekret klienta to nadal `PLACEHOLDER`: uruchom `npm run secrets:set -- google-oauth-client-secret`. |
 | Firebase Hosting zwraca 403 | Usługa Cloud Run musi mieć ingress „All” i publiczne wywołanie (Terraform to ustawia). |
 | Job `deploy` nie startuje | Brak zmiennych z kroku 8 (job jest pomijany, gdy `GCP_PROJECT_ID` jest pusty). |

@@ -10,7 +10,7 @@ variable "region" {
 
 variable "app_domain" {
   type        = string
-  description = "Subdomena aplikacji, np. dailybriew.certisec.pl."
+  description = "Subdomena aplikacji, np. dailybriew.certisec.net."
 }
 
 variable "allowed_emails" {
