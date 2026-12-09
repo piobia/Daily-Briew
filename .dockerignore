@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+.github
+infra
+tests
+*.md
+.env*
+firebase-debug.log

@@ -1,0 +1,23 @@
+const ERRORS: Record<string, string> = {
+  sesja: "Sesja logowania wygasła albo jest nieprawidłowa. Spróbuj jeszcze raz.",
+  google: "Nie udało się dokończyć logowania w Google. Spróbuj jeszcze raz.",
+};
+
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ blad?: string }> }) {
+  const { blad } = await searchParams;
+  const error = blad ? ERRORS[blad] : null;
+  return (
+    <div className="mt-[15vh] space-y-6">
+      <h1 className="text-3xl font-semibold">Brief</h1>
+      <p className="text-slate-600 dark:text-slate-400">Prywatna aplikacja. Zaloguj się kontem Google z listy dozwolonych.</p>
+      {error && <p className="rounded-lg bg-amber-100 p-3 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">{error}</p>}
+      {/* Zwykły link (GET): logowanie zaczyna się od przekierowania do Google. */}
+      <a
+        href="/api/auth/login"
+        className="inline-block rounded-xl bg-indigo-700 px-5 py-3 font-medium text-white hover:bg-indigo-800"
+      >
+        Zaloguj się przez Google
+      </a>
+    </div>
+  );
+}
