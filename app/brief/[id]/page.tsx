@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BriefView } from "@/components/BriefView";
+import { CommandBar } from "@/components/CommandBar";
 import { requireFullSession } from "@/lib/page-session";
 
 export const metadata: Metadata = { title: "Brief" };
@@ -19,6 +20,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
         </Link>
       </header>
       <BriefView id={id} autoPlay={autoPlay} />
+      <CommandBar />
     </div>
   );
 }

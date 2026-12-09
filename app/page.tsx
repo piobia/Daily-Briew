@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { BriefNow } from "@/components/BriefNow";
+import { CommandBar } from "@/components/CommandBar";
 import { HomeActions } from "@/components/HomeActions";
 import { getStores } from "@/lib/store";
 import { requireFullSession } from "@/lib/page-session";
 
 const SHORTCUT_NOTES: Record<string, string> = {
   "brief-teraz": "Kliknij „Brief teraz” poniżej.",
-  mow: "Komendy głosowe („Mów”) zaczną działać w etapie 6.",
 };
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string }> }) {
@@ -37,9 +37,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
           <BriefNow />
           <Link href="/historia" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Historia</Link>
           <Link href="/harmonogram" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Harmonogram</Link>
-          <button disabled className="rounded-xl border border-slate-300 px-4 py-2 opacity-50 dark:border-slate-700">Mów</button>
         </div>
       </section>
+      <CommandBar autoFocus={akcja === "mow"} />
       <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
         <h2 className="font-medium">Dane</h2>
         <p className="mt-1 text-slate-600 dark:text-slate-400">Podłącz konta Google i sprawdź, co aplikacja z nich czyta.</p>

@@ -17,6 +17,10 @@ import {
   type Settings,
   type SettingsStore,
   type Stores,
+  type ConversationRecord,
+  type ConversationStore,
+  type PendingActionRecord,
+  type PendingActionStore,
 } from "./types";
 
 /** Magazyn w pamięci: testy i szybki podgląd UI bez emulatora. */
@@ -164,6 +168,45 @@ class MemoryDocs<T extends { id: string; createdAt: Date }> {
 export class MemorySlotStore extends MemoryDocs<SlotRecord> implements SlotStore {}
 export class MemoryPushStore extends MemoryDocs<PushSubscriptionRecord> implements PushStore {}
 
+type Check = (r: PendingActionRecord) => Partial<PendingActionRecord> | { refuse: string };
+
+export class MemoryPendingActionStore implements PendingActionStore {
+  readonly data = new Map<string, PendingActionRecord>();
+  async create(rec: PendingActionRecord) {
+    if (this.data.has(rec.id)) throw new Error("exists");
+    this.data.set(rec.id, structuredClone(rec));
+  }
+  async get(id: string) {
+    const r = this.data.get(id);
+    return r ? structuredClone(r) : null;
+  }
+  async transition(id: string, check: Check) {
+    // JS jest jednowątkowy, a ta funkcja nie czeka między odczytem a zapisem: to odpowiednik transakcji.
+    const r = this.data.get(id);
+    if (!r) return { ok: false as const, reason: "not-found" };
+    const res = check(structuredClone(r));
+    if ("refuse" in res) return { ok: false as const, reason: String(res.refuse) };
+    const next = { ...r, ...structuredClone(res) };
+    this.data.set(id, next);
+    return { ok: true as const, record: structuredClone(next) };
+  }
+  async update(id: string, patch: Partial<PendingActionRecord>) {
+    const r = this.data.get(id);
+    if (r) this.data.set(id, { ...r, ...structuredClone(patch) });
+  }
+}
+
+export class MemoryConversationStore implements ConversationStore {
+  readonly data = new Map<string, ConversationRecord>();
+  async get(id: string) {
+    const r = this.data.get(id);
+    return r ? structuredClone(r) : null;
+  }
+  async put(rec: ConversationRecord) {
+    this.data.set(rec.id, structuredClone(rec));
+  }
+}
+
 export function memoryStores(): Stores {
   return {
     sessions: new MemorySessionStore(),
@@ -173,6 +216,8 @@ export function memoryStores(): Stores {
     runs: new MemoryRunStore(),
     briefs: new MemoryBriefStore(),
     slots: new MemorySlotStore(),
+    actions: new MemoryPendingActionStore(),
+    conversations: new MemoryConversationStore(),
     push: new MemoryPushStore(),
   };
 }
