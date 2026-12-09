@@ -212,10 +212,10 @@ export async function captureServer(maxMs: number, csrfToken: string): Promise<C
   };
 }
 
-/** Krótkie odpowiedzi czyta przeglądarka; dłuższe Speechify przez serwer (klucz zostaje na serwerze). */
+/** Odpowiedzi czyta lektor briefu (Speechify przez serwer, klucz zostaje na serwerze); głos telefonu tylko awaryjnie. */
 export async function speak(text: string, csrfToken: string): Promise<void> {
   if (!text) return;
-  if (text.length > 220) {
+  if (text.length <= 1800) {
     try {
       const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken }, body: JSON.stringify({ text }) });
       if (res.ok) {
