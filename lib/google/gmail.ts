@@ -207,3 +207,14 @@ export async function createReplyDraft(fetcher: Fetcher, token: string, threadId
   const r = await googleWrite<{ id?: string }>(fetcher, token, "POST", `${GMAIL}/drafts`, "gmail-draft", { message: { raw, threadId } });
   return r?.id ?? null;
 }
+
+/** Jedna wiadomość: metadane (do sprawdzenia wykluczeń) i tekst. */
+export async function getMessageWithText(fetcher: Fetcher, token: string, id: string, maxChars = 8000): Promise<MailMeta & { text: string | null }> {
+  const m = await googleGet<MetaResponse & { payload?: Part & { headers?: { name: string; value: string }[] } }>(
+    fetcher,
+    token,
+    `${GMAIL}/messages/${encodeURIComponent(id)}?format=full`,
+    "gmail-full",
+  );
+  return { ...toMailMeta(m), text: messageText(m.payload, maxChars) };
+}

@@ -116,31 +116,65 @@ export function DataPreview() {
         <ul className="mt-2 space-y-2">
           {data.mails.length === 0 && <li className="text-slate-500">Brak nowych maili (po filtrach).</li>}
           {data.mails.map((m) => (
-            <li key={`${m.accountId}-${m.id}`}>
-              <a
-                href={gmailUrl(acc(m.accountId)?.email, m.threadId)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block rounded-xl border border-slate-200 p-3 transition hover:border-indigo-300 hover:bg-indigo-50/50 dark:border-slate-800 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/30"
-              >
-              <div className="flex items-center gap-2 text-sm text-slate-500">
-                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: acc(m.accountId)?.color }} />
-                {m.from.name} · {time(m.date)}
-                {m.important && <span className="rounded bg-indigo-100 px-1.5 text-indigo-900 dark:bg-indigo-900/50 dark:text-indigo-100">ważny</span>}
-                {m.labels.map((l) => (
-                  <span key={l} className="rounded bg-slate-200 px-1.5 dark:bg-slate-800">
-                    {l}
-                  </span>
-                ))}
-              </div>
-              <p className="font-medium">{m.subject}</p>
-              {m.snippet && <p className="text-sm text-slate-600 dark:text-slate-400">{m.snippet}</p>}
-              <p className="mt-1 text-sm font-medium text-indigo-700 dark:text-indigo-300">Otwórz w Gmailu ↗</p>
-              </a>
-            </li>
+            <MailItem key={`${m.accountId}-${m.id}`} m={m} color={acc(m.accountId)?.color} email={acc(m.accountId)?.email} />
           ))}
         </ul>
       </section>
     </div>
+  );
+}
+
+const MAIL_ERRORS: Record<string, string> = {
+  "metadata-only": "To konto jest ustawione na „tylko temat i nadawca”, więc treść nie jest pobierana.",
+  excluded: "Ten mail jest na liście wykluczeń.",
+  "needs-reconnect": "Konto trzeba podłączyć ponownie.",
+};
+
+/** Mail w podglądzie: dotknięcie rozwija treść w aplikacji; link do Gmaila obok. */
+function MailItem({ m, color, email }: { m: Mail; color?: string; email?: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (!next || text !== null || loading) return;
+    setLoading(true);
+    setErr(null);
+    const r = await getJson<{ text?: string; error?: string }>(`/api/preview/mail?konto=${encodeURIComponent(m.accountId)}&id=${encodeURIComponent(m.id)}`);
+    setLoading(false);
+    if (r.ok) setText(r.data.text || "(pusta treść)");
+    else setErr(MAIL_ERRORS[r.data.error ?? ""] ?? "Nie udało się pobrać treści.");
+  }
+
+  return (
+    <li className="rounded-xl border border-slate-200 transition hover:border-indigo-300 dark:border-slate-800 dark:hover:border-indigo-800">
+      <button onClick={toggle} aria-expanded={open} className="block w-full p-3 text-left">
+        <span className="flex items-center gap-2 text-sm text-slate-500">
+          <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />
+          {m.from.name} · {time(m.date)}
+          {m.important && <span className="rounded bg-indigo-100 px-1.5 text-indigo-900 dark:bg-indigo-900/50 dark:text-indigo-100">ważny</span>}
+          {m.labels.map((l) => (
+            <span key={l} className="rounded bg-slate-200 px-1.5 dark:bg-slate-800">
+              {l}
+            </span>
+          ))}
+        </span>
+        <span className="block font-medium">{m.subject}</span>
+        {!open && m.snippet && <span className="block text-sm text-slate-600 dark:text-slate-400">{m.snippet}</span>}
+      </button>
+      {open && (
+        <div className="border-t border-slate-200 px-3 pb-3 pt-2 dark:border-slate-800">
+          {loading && <p className="text-sm text-slate-500">Wczytuję treść…</p>}
+          {err && <p className="text-sm text-amber-700 dark:text-amber-400">{err}</p>}
+          {text !== null && <p className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{text}</p>}
+          <a href={gmailUrl(email, m.threadId)} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+            Otwórz w Gmailu ↗
+          </a>
+        </div>
+      )}
+    </li>
   );
 }
