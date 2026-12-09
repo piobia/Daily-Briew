@@ -15,6 +15,7 @@ const RESULT: Record<string, { text: string; tone: "ok" | "warn" }> = {
 const SCOPE_NAMES: Record<string, string> = {
   "https://www.googleapis.com/auth/gmail.readonly": "odczyt Gmaila",
   "https://www.googleapis.com/auth/gmail.compose": "wersje robocze",
+  "https://www.googleapis.com/auth/gmail.modify": "przenoszenie maili do kosza",
   "https://www.googleapis.com/auth/calendar.events": "wydarzenia kalendarza",
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly": "lista kalendarzy",
 };
@@ -135,7 +136,10 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
       )}
       {account.missingScopes.length > 0 && (
         <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
-          Brakuje uprawnień: {account.missingScopes.map((s) => SCOPE_NAMES[s] ?? s).join(", ")}.
+          Brakuje uprawnień: {account.missingScopes.map((s) => SCOPE_NAMES[s] ?? s).join(", ")}.{" "}
+          <button onClick={reconnect} className="underline">
+            Podłącz ponownie
+          </button>
         </p>
       )}
 

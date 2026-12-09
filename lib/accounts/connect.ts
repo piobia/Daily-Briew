@@ -12,13 +12,17 @@ import type { AccountRecord, SessionRecord, SessionStore, Stores } from "../stor
 export const SCOPE = {
   gmailRead: "https://www.googleapis.com/auth/gmail.readonly",
   gmailCompose: "https://www.googleapis.com/auth/gmail.compose",
+  gmailModify: "https://www.googleapis.com/auth/gmail.modify",
   calendarEvents: "https://www.googleapis.com/auth/calendar.events",
   calendarList: "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 } as const;
 
-/** Scope'y konta danych. gmail.compose służy wyłącznie do wersji roboczych (etap 6); wysyłki w kodzie nie ma. */
-export const DATA_SCOPES = ["openid", "email", SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.calendarEvents, SCOPE.calendarList];
-const REQUIRED = [SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.calendarEvents, SCOPE.calendarList];
+/**
+ * Scope'y konta danych. gmail.compose służy wyłącznie do wersji roboczych (etap 6),
+ * gmail.modify wyłącznie do przenoszenia do kosza w przeglądzie maili. Wysyłki w kodzie nie ma.
+ */
+export const DATA_SCOPES = ["openid", "email", SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.gmailModify, SCOPE.calendarEvents, SCOPE.calendarList];
+const REQUIRED = [SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.gmailModify, SCOPE.calendarEvents, SCOPE.calendarList];
 
 const COLORS = ["#4f46e5", "#059669", "#d97706", "#db2777", "#0891b2", "#65a30d"];
 

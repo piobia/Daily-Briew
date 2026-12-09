@@ -1,7 +1,7 @@
 import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
 import { deleteEvent, insertEvent, patchEvent } from "../google/calendar";
-import { buildReplyMime, createReplyDraft } from "../google/gmail";
+import { buildReplyMime, createReplyDraft, trashThread } from "../google/gmail";
 import { GoogleApiError } from "../google/http";
 import type { PendingActionRecord, Stores } from "../store/types";
 
@@ -74,6 +74,9 @@ export function googleExecutor(stores: Stores, data: DataDeps): Executor {
         await createReplyDraft(data.fetcher, token, a.threadId!, mime);
         return "Wersja robocza jest w Gmailu. Nic nie zostało wysłane.";
       }
+      case "trash_email":
+        await trashThread(data.fetcher, token, a.threadId!);
+        return "Przeniesione do kosza.";
     }
   };
 }
@@ -120,7 +123,7 @@ export async function confirmAction(
   } catch (e) {
     status = "failed";
     if (e instanceof ExecError) result = e.message;
-    else if (e instanceof GoogleApiError) result = e.status === 404 || e.status === 410 ? "Tego już nie ma w kalendarzu." : `Google odpowiedziało błędem ${e.status}.`;
+    else if (e instanceof GoogleApiError) result = e.status === 404 || e.status === 410 ? (rec.tool === "trash_email" ? "Tego maila już nie ma." : "Tego już nie ma w kalendarzu.") : `Google odpowiedziało błędem ${e.status}.`;
     else result = "Nie udało się wykonać akcji.";
   }
   await stores.actions.update(rec.id, { status, result });

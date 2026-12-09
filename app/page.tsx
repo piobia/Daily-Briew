@@ -29,6 +29,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       </div>
       {note && <p className="rounded-xl bg-indigo-100 p-3 text-indigo-900 dark:bg-indigo-900/40 dark:text-indigo-100">{note}</p>}
 
+      <CommandBar autoFocus={akcja === "mow"} />
+
       <section className={card}>
         <h2 className="font-medium">Twoje briefy</h2>
         <div className="mt-3">
@@ -38,8 +40,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
           <BriefHistory limit={4} />
         </div>
       </section>
-
-      <CommandBar autoFocus={akcja === "mow"} />
 
       <VoiceSettings />
 

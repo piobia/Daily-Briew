@@ -17,7 +17,12 @@ export type EventRef = {
   allDay: boolean;
 };
 export type MailRefC = { kind: "mail"; accountId: string; threadId: string; subject: string; from: string };
-export type Refs = { items: Record<string, EventRef | MailRefC>; nextEvent: number };
+export type Refs = {
+  items: Record<string, EventRef | MailRefC>;
+  nextEvent: number;
+  /** Przegląd maili: wątki już pokazane w tej rozmowie („idKonta:idWątku”). */
+  reviewed?: string[];
+};
 
 export function emptyRefs(): Refs {
   return { items: {}, nextEvent: 1 };
@@ -39,6 +44,18 @@ export function eventRef(refs: Refs, ev: CalEvent, accountId: string): string {
     end: ev.end.toISOString(),
     allDay: ev.allDay,
   };
+  return key;
+}
+
+/** Nadaje mailowi odnośnik m… (ten sam wątek dostaje ten sam odnośnik). Numery od 100, żeby nie zderzyć się z briefem. */
+export function mailRef(refs: Refs, m: Omit<MailRefC, "kind">): string {
+  let max = 99;
+  for (const [k, v] of Object.entries(refs.items)) {
+    if (v.kind === "mail" && v.threadId === m.threadId && v.accountId === m.accountId) return k;
+    if (k.startsWith("m")) max = Math.max(max, Number(k.slice(1)) || 0);
+  }
+  const key = `m${max + 1}`;
+  refs.items[key] = { kind: "mail", ...m };
   return key;
 }
 
@@ -96,7 +113,7 @@ export function contextText(p: {
   }
   const mails = Object.entries(refs.items).filter(([, v]) => v.kind === "mail") as [string, MailRefC][];
   if (mails.length) {
-    lines.push("", "Maile z ostatniego briefu (tylko temat i nadawca):");
+    lines.push("", "Maile z briefu i przeglądu (tylko temat i nadawca):");
     for (const [ref, m] of mails) lines.push(`- ${ref}: od ${m.from}, temat „${m.subject}” [${accountAlias(aliases, m.accountId)}]`);
   }
   if (p.brief?.content?.headline) lines.push("", `Nagłówek ostatniego briefu: ${p.brief.content.headline}`);

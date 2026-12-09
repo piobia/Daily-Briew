@@ -17,7 +17,7 @@ export function fakeGoogle(opts: { claims?: Partial<IdTokenClaims>; refreshToken
         refreshToken: opts.refreshToken === null ? undefined : (opts.refreshToken ?? "1//refresh-secret"),
         scope:
           opts.scope ??
-          "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+          "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly",
       };
     },
     async verifyIdToken(): Promise<IdTokenClaims> {

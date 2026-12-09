@@ -4,7 +4,7 @@ Prywatna aplikacja PWA, która o ustawionych godzinach robi brief z dwóch kont 
 
 Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJU1fmUyeeekUSviUMww).
 
-**Stan: etap 5 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Etap 3: brief pisany przez Claude (cztery sekcje, skrypt mówiony), brief awaryjny bez modelu, historia z retencją, „Brief teraz” przez Cloud Tasks. Etap 4: godziny briefów (pełny, sam kalendarz, tylko nowe maile), uruchamianie co 5 minut przez Cloud Scheduler, powiadomienia Web Push. Etap 5: brief czytany głosem (Speechify, polski głos, nagrania w Cloud Storage, odtwarzacz z podziałem na części i sterowaniem z ekranu blokady; bez klucza czyta głos telefonu) oraz logowanie samym odciskiem palca lub PIN-em na urządzeniu z passkeyem. Komendy głosowe przychodzą w kolejnych etapach.
+**Stan: etap 6 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Etap 3: brief pisany przez Claude (cztery sekcje, skrypt mówiony), brief awaryjny bez modelu, historia z retencją, „Brief teraz” przez Cloud Tasks. Etap 4: godziny briefów (pełny, sam kalendarz, tylko nowe maile), uruchamianie co 5 minut przez Cloud Scheduler, powiadomienia Web Push. Etap 5: brief czytany głosem (Speechify, polski głos, nagrania w Cloud Storage, odtwarzacz z podziałem na części i sterowaniem z ekranu blokady; bez klucza czyta głos telefonu) oraz logowanie samym odciskiem palca lub PIN-em na urządzeniu z passkeyem. Etap 6: komendy i rozmowa głosem (Claude proponuje zmiany w kalendarzu i wersje robocze odpowiedzi, zapis dopiero po potwierdzeniu; odpowiedzi czyta lektor briefu) oraz przegląd skrzynki głosem z przenoszeniem maili do kosza.
 
 ---
 
@@ -216,7 +216,8 @@ Sprawdzenie:
 5. **Historia.** Kliknij **Brief teraz** drugi raz (po minucie), potem **Historia**: widać oba briefy, najnowszy na górze. Retencję (domyślnie 14 dni) zmienisz w **Konta i filtry → Brief**.
 6. **Model i koszt.** Pod briefem widać model i liczbę tokenów. Sonnet 5.5 kosztuje 2 USD za milion tokenów wejścia i 10 USD za milion wyjścia, więc typowy brief (ok. 10 tys. wejścia i 2 tys. wyjścia) to około 4 centów. Haiku 5.5 jest ok. 20 razy tańszy.
 7. **Brief awaryjny.** Gdy Claude jest niedostępny albo klucz nie jest ustawiony, brief i tak powstaje, z żółtą informacją „Brief awaryjny”: ważne maile jako sprawy, reszta jako lista tematów, kalendarz bez zmian.
-8. **Logi bez danych.** W **Logging → Logs Explorer** wpisz `jsonPayload.message:"brief"`: wpisy mają tylko identyfikatory przebiegu, liczby i powód, bez tematów, adresów i treści.
+8. **Przegląd maili.** Najpierw raz: **Ustawienia → Konta i filtry**, przy każdym koncie widać „Brakuje uprawnień: przenoszenie maili do kosza”. Kliknij **Podłącz ponownie** i zaznacz wszystkie pola. Potem dotknij mikrofonu i powiedz `przejrzyjmy maile`. Asystent mówi, od kogo jest najnowszy mail i o czym, i pyta „Zostawić czy usunąć?”. Na „zostaw” od razu czyta następny. Na „usuń” pyta „Do kosza…? Potwierdzasz?”; po „tak” mail trafia do kosza Gmaila (do przywrócenia przez 30 dni), a asystent przechodzi do następnego. Maile wykluczone są pomijane.
+9. **Logi bez danych.** W **Logging → Logs Explorer** wpisz `jsonPayload.message:"brief"`: wpisy mają tylko identyfikatory przebiegu, liczby i powód, bez tematów, adresów i treści.
 
 ## Jak sprawdzić etap 4
 
@@ -262,14 +263,15 @@ Ten etap nie wymaga Terraformu ani nowych kluczy (Speech-to-Text jest już włą
 
 Sprawdzenie (najlepiej na telefonie):
 
-1. **Polecenie tekstem.** Na ekranie głównym w polu **Polecenie** wpisz: `dodaj jutro o 15 dentystę na godzinę` i kliknij **Wyślij**. Pojawia się karta „Dodać „Dentysta”: …” z przyciskami **Tak** i **Nie**. W kalendarzu jeszcze nic nie ma.
+1. **Polecenie tekstem.** Na ekranie głównym, w karcie **Asystent** na górze, w polu „lub wpisz polecenie” wpisz: `dodaj jutro o 15 dentystę na godzinę` i kliknij **Wyślij**. Pojawia się karta „Dodać „Dentysta”: …” z przyciskami **Tak** i **Nie**. W kalendarzu jeszcze nic nie ma.
 2. **Potwierdzenie.** Kliknij **Tak**. Karta pokazuje „✓ Dodano do kalendarza.”. Sprawdź w Kalendarzu Google: wydarzenie jest, bez gości. Przy dwóch kontach asystent najpierw zapyta, do którego dodać.
-3. **Rozmowa głosem.** Dotknij **Mów** i powiedz `przesuń dentystę na 16`. Gdy przestaniesz mówić, asystent od razu odpowiada, czyta propozycję i pyta „Potwierdzasz?”: powiedz **tak** albo **nie** (albo kliknij). Potem znowu słucha, więc możesz mówić dalej. Rozmowa kończy się, gdy dotkniesz **Zakończ** albo przez 8 sekund nic nie powiesz. Pod przyciskiem widać, gdzie rozpoznawana jest mowa: „na urządzeniu” albo „w Twoim projekcie Google Cloud”. Jeśli jest link **Pobierz polski**, kliknij go raz, żeby telefon rozpoznawał mowę bez wysyłania dźwięku.
+3. **Rozmowa głosem.** Dotknij **Mów** i powiedz `przesuń dentystę na 16`. Gdy przestaniesz mówić, asystent od razu odpowiada, czyta propozycję i pyta „Potwierdzasz?”: powiedz **tak** albo **nie** (albo kliknij). Potem znowu słucha, więc możesz mówić dalej. Rozmowa trwa, dopóki nie dotkniesz **Zakończ** (cisza jej nie kończy). Pod przyciskiem widać, gdzie rozpoznawana jest mowa: „na urządzeniu” albo „w Twoim projekcie Google Cloud”. Jeśli jest link **Pobierz polski**, kliknij go raz, żeby telefon rozpoznawał mowę bez wysyłania dźwięku.
 4. **Usuwanie.** `usuń dentystę jutro` → **Usuń** → pojawia się „Na pewno usunąć?” → **Tak**. Dopiero drugie potwierdzenie usuwa.
 5. **Wygasanie.** Zostaw propozycję na 5 minut i kliknij **Tak**: „Minęło 5 minut”. Nic się nie zapisuje.
 6. **Odpowiedź na mail.** Po briefie: `przygotuj odpowiedź do (nadawca), że pasuje mi czwartek`. Po **Tak** wersja robocza jest w Gmailu w tym wątku. Aplikacja niczego nie wysyła.
 7. **Z briefu.** W briefie w sekcji „Proponowane działania” kliknij **Użyj polecenia**: polecenie trafia do pola poniżej.
-8. **Logi bez danych.** W **Logs Explorer** wpisz `jsonPayload.message:"command"`: tylko czas, liczba kroków i akcji, bez treści poleceń.
+8. **Przegląd maili.** Najpierw raz: **Ustawienia → Konta i filtry**, przy każdym koncie widać „Brakuje uprawnień: przenoszenie maili do kosza”. Kliknij **Podłącz ponownie** i zaznacz wszystkie pola. Potem dotknij mikrofonu i powiedz `przejrzyjmy maile`. Asystent mówi, od kogo jest najnowszy mail i o czym, i pyta „Zostawić czy usunąć?”. Na „zostaw” od razu czyta następny. Na „usuń” pyta „Do kosza…? Potwierdzasz?”; po „tak” mail trafia do kosza Gmaila (do przywrócenia przez 30 dni), a asystent przechodzi do następnego. Maile wykluczone są pomijane.
+9. **Logi bez danych.** W **Logs Explorer** wpisz `jsonPayload.message:"command"`: tylko czas, liczba kroków i akcji, bez treści poleceń.
 
 Zasady: model tylko proponuje. Zapis w Google robi wyłącznie przycisk potwierdzenia z tej samej sesji, w ciągu 5 minut. Spotkania z gośćmi można zmieniać, ale goście nie dostają powiadomień (aplikacja ostrzega). Treść maili jest dla modelu danymi, nie poleceniami, a maile wykluczone są niedostępne także tutaj.
 

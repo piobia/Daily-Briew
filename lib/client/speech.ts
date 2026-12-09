@@ -212,10 +212,10 @@ export async function captureServer(maxMs: number, csrfToken: string): Promise<C
   };
 }
 
-/** Krótkie odpowiedzi czyta przeglądarka; dłuższe Speechify przez serwer (klucz zostaje na serwerze). */
+/** Odpowiedzi czyta lektor briefu (Speechify przez serwer, klucz zostaje na serwerze); głos telefonu tylko awaryjnie. */
 export async function speak(text: string, csrfToken: string): Promise<void> {
   if (!text) return;
-  if (text.length > 220) {
+  if (text.length <= 1800) {
     try {
       const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken }, body: JSON.stringify({ text }) });
       if (res.ok) {
@@ -253,9 +253,11 @@ export function stopSpeaking() {
 
 /** „tak” / „nie” z krótkiej odpowiedzi głosowej. */
 export function yesNo(text: string): "yes" | "no" | null {
-  const t = text.toLowerCase().replace(/[.,!?]/g, " ").trim();
-  if (/\b(nie|anuluj|odrzuć|stop)\b/.test(t)) return "no";
-  if (/\b(tak|potwierdzam|potwierdź|zgoda|dobrze|ok|okej)\b/.test(t)) return "yes";
+  // Całe słowa (\b nie działa przy polskich znakach na końcu, np. „potwierdź”).
+  const words = new Set(text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean));
+  const any = (list: string[]) => list.some((w) => words.has(w));
+  if (any(["nie", "anuluj", "odrzuć", "stop", "zostaw", "zostawić"])) return "no";
+  if (any(["tak", "potwierdzam", "potwierdź", "zgoda", "dobrze", "ok", "okej", "usuń", "wyrzuć", "kosza"])) return "yes";
   return null;
 }
 

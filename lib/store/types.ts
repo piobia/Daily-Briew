@@ -219,7 +219,7 @@ export type Stores = {
 };
 
 /** Narzędzia zapisu, które tworzą oczekujące akcje (etap 6). */
-export type ActionTool = "create_event" | "update_event" | "delete_event" | "create_reply_draft";
+export type ActionTool = "create_event" | "update_event" | "delete_event" | "create_reply_draft" | "trash_email";
 export type ActionStatus = "pending" | "executing" | "done" | "failed" | "rejected";
 
 /**
