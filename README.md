@@ -102,7 +102,7 @@ Sprawdź `infra/terraform.tfvars` (projekt, domena, adresy, repozytorium, Client
 
 ```powershell
 cd infra
-terraform init -backend-config=backend.hcl
+terraform init "-backend-config=backend.hcl"
 terraform apply
 ```
 

@@ -47,4 +47,4 @@ if (!gcloud(["auth", "application-default", "print-access-token"], { allowFail: 
   console.log("\nTerraform potrzebuje danych logowania aplikacji. Uruchom: gcloud auth application-default login");
 }
 gcloud(["auth", "application-default", "set-quota-project", project], { allowFail: true, quiet: true });
-console.log(`\nGotowe. Dalej: README, krok 4 (klient OAuth), potem w katalogu infra: terraform init -backend-config=backend.hcl`);
+console.log(`\nGotowe. Dalej: README, krok 4 (klient OAuth), potem w katalogu infra: terraform init "-backend-config=backend.hcl"`);
