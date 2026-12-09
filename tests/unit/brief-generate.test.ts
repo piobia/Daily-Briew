@@ -55,7 +55,8 @@ const msg = (id: string, from: string, subject: string, snippet: string, labels:
   threadId: `t-${id}`,
   labelIds: labels,
   snippet,
-  internalDate: String(Date.now() - 3600_000),
+  // Stała kolejność: g1 nowszy od g2 (równe znaczniki czasu dawały losową kolejność odnośników).
+  internalDate: String(Date.now() - 3600_000 - Number(id.replace(/\D/g, "") || 0) * 60_000),
   payload: { headers: [{ name: "From", value: from }, { name: "Subject", value: subject }] },
 });
 

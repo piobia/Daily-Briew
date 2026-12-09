@@ -252,6 +252,21 @@ async function loadMail(ctx: ToolContext, m: MailRefC) {
   return { account, msg };
 }
 
+/**
+ * Mail z przeglądu do analizy terminów: te same reguły co przy czytaniu (wykluczenia, „tylko temat
+ * i nadawca”, pełna treść tylko po włączeniu w ustawieniach). null = nie ma czego analizować.
+ */
+export async function mailForAnalysis(ctx: ToolContext, r: string): Promise<{ accountId: string; header: string; body: string; date: Date } | null> {
+  const m = mailRefOf(ctx, r);
+  if (typeof m === "string") return null;
+  const loaded = await loadMail(ctx, m);
+  if ("content" in loaded) return null;
+  const { account, msg } = loaded;
+  const header = `Od: ${senderOf(msg.from)}\nTemat: ${msg.subject}`;
+  const body = account.metadataOnly ? "" : ctx.settings.fullContentEnabled ? (msg.text ?? msg.snippet ?? "") : (msg.snippet ?? "");
+  return { accountId: account.id, header, body: body.slice(0, 6000), date: msg.date };
+}
+
 /** Treść obcego maila w znaczniku danych. Zamykający znacznik w treści jest neutralizowany. */
 export function wrapUntrusted(refName: string, header: string, body: string): string {
   const safe = (s: string) => s.replace(/<\/?untrusted_email/gi, "‹untrusted_email");

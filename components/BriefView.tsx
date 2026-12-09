@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BriefPlayer } from "@/components/BriefPlayer";
+import { TaskToCalendar } from "@/components/TaskToCalendar";
 import type { BriefAudio, BriefContent, CalendarView, MailRef, Script } from "@/lib/brief/types";
 import { getJson, getSession, send } from "@/lib/client/api";
 import { suggestCommand } from "@/lib/client/speech";
@@ -205,6 +206,7 @@ export function BriefView({ id, autoPlay = false, assistant }: { id: string; aut
                     Gmail
                   </a>
                 )}
+                {!showEn && <TaskToCalendar briefId={brief.id} refName={a.ref} date={a.deadline.date} from={a.from} ask={a.ask} />}
               </li>
             );
           })}

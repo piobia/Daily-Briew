@@ -19,6 +19,7 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: "Brief teraz", short_name: "Brief teraz", url: "/?akcja=brief-teraz", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Mów", short_name: "Mów", url: "/?akcja=mow", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Tryb auto", short_name: "Tryb auto", url: "/auto", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
   };
 }

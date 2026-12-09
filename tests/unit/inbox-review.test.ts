@@ -4,6 +4,7 @@ import { yesNo } from "@/lib/client/speech";
 import { confirmAction, googleExecutor } from "@/lib/commands/actions";
 import { buildAliases, emptyRefs } from "@/lib/commands/context";
 import { reviewStep } from "@/lib/commands/review";
+import { parseSuggestions, suggestFromMail, type SuggestCall } from "@/lib/commands/suggest";
 import { runTool, TOOL_DEFS, type ToolContext } from "@/lib/commands/tools";
 import { setKmsForTests } from "@/lib/crypto";
 import { encryptToken } from "@/lib/crypto/envelope";
@@ -222,6 +223,43 @@ describe("przegląd maili głosem", () => {
     const unknown = await reviewStep(deps, { sessionHash: "sess-A", action: "trash", thread: { accountId: "nope", threadId: "ta" }, now: new Date() });
     expect(unknown.action).toBeNull();
     expect(writes()).toEqual([]);
+  });
+
+  it("propozycje do kalendarza z maila: tylko oczekujące akcje, wykluczony mail nie trafia do modelu", async () => {
+    await seedAccount({ calendars: [{ id: "primary", name: "Prywatne", primary: true, selected: true }] });
+    const deps = { stores, data: data() };
+    const next = await reviewStep(deps, { sessionHash: "sess-A", action: "next", now: new Date() });
+    const tomorrow = new Date(Date.now() + 26 * 3600_000).toISOString().replace(/\.\d+Z$/, "+00:00");
+    const seen: string[] = [];
+    const call: SuggestCall = async (req) => {
+      seen.push(req.user);
+      return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ events: [{ title: "Spotkanie z Anną", start: tomorrow, durationMinutes: 60 }] }) }] };
+    };
+    const r = await suggestFromMail({ ...deps, call }, { sessionHash: "sess-A", conversationId: next.conversationId, ref: next.card!.ref, now: new Date() });
+    expect(r.actions).toHaveLength(1);
+    expect(r.actions[0].tool).toBe("create_event");
+    expect(r.actions[0].status).toBe("pending");
+    expect(seen[0]).toContain("<untrusted_email");
+    expect(writes()).toEqual([]);
+    // Cudza sesja: nic.
+    expect((await suggestFromMail({ ...deps, call }, { sessionHash: "sess-B", conversationId: next.conversationId, ref: next.card!.ref, now: new Date() })).actions).toEqual([]);
+    // Wykluczony wątek podstawiony w odnośnikach: model nie jest wołany.
+    const conv = (await stores.conversations.get(next.conversationId))!;
+    const refs = JSON.parse(conv.refsJson);
+    refs.items.m300 = { kind: "mail", accountId: "acc1", threadId: "tx", subject: "?", from: "?" };
+    await stores.conversations.put({ ...conv, refsJson: JSON.stringify(refs) });
+    const before = seen.length;
+    expect((await suggestFromMail({ ...deps, call }, { sessionHash: "sess-A", conversationId: next.conversationId, ref: "m300", now: new Date() })).actions).toEqual([]);
+    expect(seen.length).toBe(before);
+  });
+
+  it("odpowiedź modelu: odrzuca przeszłość, złe daty i śmieci", () => {
+    const now = new Date();
+    const future = new Date(now.getTime() + 86400_000).toISOString();
+    const past = new Date(now.getTime() - 86400_000).toISOString();
+    const text = JSON.stringify({ events: [{ title: "A", start: future, durationMinutes: 60 }, { title: "B", start: past, durationMinutes: 60 }, { title: "C", start: "jutro", durationMinutes: 60 }] });
+    expect(parseSuggestions(text, now).map((e) => e.title)).toEqual(["A"]);
+    expect(parseSuggestions("nie json", now)).toEqual([]);
   });
 
   it("model nadal nie ma narzędzia wysyłki ani trwałego usuwania", () => {
