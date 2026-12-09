@@ -7,6 +7,7 @@ import {
   type BriefStore,
   type PasskeyStore,
   type PushStore,
+  type RateLimitStore,
   type PushSubscriptionRecord,
   type SlotRecord,
   type SlotStore,
@@ -95,6 +96,11 @@ export class MemorySettingsStore implements SettingsStore {
 }
 
 export class MemoryRunStore implements RunStore {
+  async clear() {
+    const n = this.data.size;
+    this.data.clear();
+    return n;
+  }
   readonly data = new Map<string, RunRecord>();
   async create(rec: RunRecord) {
     if (this.data.has(rec.id)) return false;
@@ -121,6 +127,11 @@ export class MemoryRunStore implements RunStore {
 }
 
 export class MemoryBriefStore implements BriefStore {
+  async clear() {
+    const n = this.data.size;
+    this.data.clear();
+    return n;
+  }
   readonly data = new Map<string, BriefRecord>();
   async create(rec: BriefRecord) {
     if (this.data.has(rec.id)) throw new Error("exists");
@@ -171,6 +182,11 @@ export class MemoryPushStore extends MemoryDocs<PushSubscriptionRecord> implemen
 type Check = (r: PendingActionRecord) => Partial<PendingActionRecord> | { refuse: string };
 
 export class MemoryPendingActionStore implements PendingActionStore {
+  async clear() {
+    const n = this.data.size;
+    this.data.clear();
+    return n;
+  }
   readonly data = new Map<string, PendingActionRecord>();
   async create(rec: PendingActionRecord) {
     if (this.data.has(rec.id)) throw new Error("exists");
@@ -197,6 +213,11 @@ export class MemoryPendingActionStore implements PendingActionStore {
 }
 
 export class MemoryConversationStore implements ConversationStore {
+  async clear() {
+    const n = this.data.size;
+    this.data.clear();
+    return n;
+  }
   readonly data = new Map<string, ConversationRecord>();
   async get(id: string) {
     const r = this.data.get(id);
@@ -204,6 +225,16 @@ export class MemoryConversationStore implements ConversationStore {
   }
   async put(rec: ConversationRecord) {
     this.data.set(rec.id, structuredClone(rec));
+  }
+}
+
+export class MemoryRateLimitStore implements RateLimitStore {
+  readonly data = new Map<string, number>();
+  async hit(key: string, windowMs: number, now: Date) {
+    const k = `${key}:${Math.floor(now.getTime() / windowMs)}`;
+    const n = (this.data.get(k) ?? 0) + 1;
+    this.data.set(k, n);
+    return n;
   }
 }
 
@@ -219,5 +250,6 @@ export function memoryStores(): Stores {
     actions: new MemoryPendingActionStore(),
     conversations: new MemoryConversationStore(),
     push: new MemoryPushStore(),
+    limits: new MemoryRateLimitStore(),
   };
 }

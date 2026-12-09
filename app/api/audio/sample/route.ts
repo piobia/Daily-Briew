@@ -12,7 +12,7 @@ const body = z.object({ voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), lang
 
 /** Krótka próbka głosu (stałe zdanie, bez danych z maili). */
 export async function POST(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "ai" });
   if (!g.ok) return g.response;
   const deps = audioDeps(g.cfg);
   if (!deps) return jsonError(409, "audio-not-configured");

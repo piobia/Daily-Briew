@@ -10,7 +10,7 @@ export const maxDuration = 55;
 
 /** „Przetłumacz”: angielska wersja tekstu briefu. Nagranie EN zamawia potem przeglądarka (POST …/audio?lang=en). */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "ai" });
   if (!g.ok) return g.response;
   const call = translateCall(g.cfg);
   if (!call) return jsonError(409, "model-not-configured");

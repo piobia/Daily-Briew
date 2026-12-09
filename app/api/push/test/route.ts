@@ -6,7 +6,7 @@ import { sendToAll } from "@/lib/push";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "generate" });
   if (!g.ok) return g.response;
   const send = pushSender(g.cfg);
   if (!send) return jsonError(409, "push-not-configured");

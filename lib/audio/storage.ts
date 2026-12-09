@@ -6,6 +6,8 @@ export type AudioRead = { status: 200 | 206 | 404 | 416; body: ReadableStream<Ui
 export interface AudioStorage {
   put(name: string, data: Buffer): Promise<void>;
   read(name: string, range: string | null): Promise<AudioRead>;
+  /** „Wyczyść wszystko”: usuwa wszystkie nagrania, zwraca ich liczbę. */
+  deleteAll(): Promise<number>;
 }
 
 /** Nazwa obiektu: {briefId}/{numer}.mp3 */
@@ -36,6 +38,11 @@ export class MemoryAudioStorage implements AudioStorage {
   readonly files = new Map<string, Buffer>();
   async put(name: string, data: Buffer) {
     this.files.set(name, Buffer.from(data));
+  }
+  async deleteAll() {
+    const n = this.files.size;
+    this.files.clear();
+    return n;
   }
   async read(name: string, range: string | null): Promise<AudioRead> {
     const f = this.files.get(name);
@@ -88,5 +95,27 @@ export class GcsAudioStorage implements AudioStorage {
       if (v) out[h === "content-length" ? "Content-Length" : "Content-Range"] = v;
     }
     return { status: res.status as 200 | 206, body: res.body, headers: out };
+  }
+
+  async deleteAll() {
+    const base = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(this.bucket)}/o`;
+    const auth = { Authorization: `Bearer ${await this.token()}` };
+    let deleted = 0;
+    let pageToken = "";
+    for (let page = 0; page < 50; page++) {
+      const q = new URLSearchParams({ fields: "items(name),nextPageToken", maxResults: "1000" });
+      if (pageToken) q.set("pageToken", pageToken);
+      const res = await fetch(`${base}?${q}`, { headers: auth, signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`gcs-list-${res.status}`);
+      const j = (await res.json()) as { items?: { name: string }[]; nextPageToken?: string };
+      for (const it of j.items ?? []) {
+        const d = await fetch(`${base}/${encodeURIComponent(it.name)}`, { method: "DELETE", headers: auth, signal: AbortSignal.timeout(30_000) });
+        if (d.ok || d.status === 404) deleted++;
+        else throw new Error(`gcs-delete-${d.status}`);
+      }
+      if (!j.nextPageToken) break;
+      pageToken = j.nextPageToken;
+    }
+    return deleted;
   }
 }

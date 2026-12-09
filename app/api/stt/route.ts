@@ -10,7 +10,7 @@ const MIMES: SttMime[] = ["audio/webm", "audio/ogg", "audio/mp4"];
 
 /** Zapasowe rozpoznawanie mowy (gdy przeglądarka nie umie po polsku na urządzeniu). Nagranie nie jest zapisywane. */
 export async function POST(req: NextRequest) {
-  const g = await requireSession(req, { stages: ["full"] });
+  const g = await requireSession(req, { stages: ["full"], limit: "ai" });
   if (!g.ok) return g.response;
   const t = transcriber(g.cfg);
   if (!t) return jsonError(409, "stt-not-configured");

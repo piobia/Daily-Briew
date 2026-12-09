@@ -157,6 +157,7 @@ export interface RunStore {
   /** Przejmuje przebieg do generowania (transakcja). null, gdy już skończony albo zajęty. */
   claim(id: string, now: Date, leaseMs: number): Promise<RunRecord | null>;
   update(id: string, patch: Partial<RunRecord>): Promise<void>;
+  clear(): Promise<number>;
 }
 
 export interface BriefStore {
@@ -165,6 +166,8 @@ export interface BriefStore {
   /** Najnowsze najpierw. cursor = createdAt ostatniego elementu poprzedniej strony (ms). */
   list(p: { limit: number; before?: Date; now: Date }): Promise<BriefRecord[]>;
   update(id: string, patch: Partial<BriefRecord>): Promise<void>;
+  /** „Wyczyść wszystko”. */
+  clear(): Promise<number>;
 }
 
 /** Typ briefu w slocie: pełny, sam kalendarz albo tylko maile od poprzedniego briefu. */
@@ -219,7 +222,14 @@ export type Stores = {
   actions: PendingActionStore;
   conversations: ConversationStore;
   push: PushStore;
+  limits: RateLimitStore;
 };
+
+/** Licznik żądań w oknie czasowym (limity żądań, etap 7). Klucz nie zawiera danych osobowych. */
+export interface RateLimitStore {
+  /** Dolicza jedno żądanie i zwraca liczbę żądań w bieżącym oknie. */
+  hit(key: string, windowMs: number, now: Date): Promise<number>;
+}
 
 /** Narzędzia zapisu, które tworzą oczekujące akcje (etap 6). */
 export type ActionTool = "create_event" | "update_event" | "delete_event" | "create_reply_draft" | "trash_email";
@@ -261,6 +271,7 @@ export interface PendingActionStore {
     { ok: true; record: PendingActionRecord } | { ok: false; reason: string }
   >;
   update(id: string, patch: Partial<PendingActionRecord>): Promise<void>;
+  clear(): Promise<number>;
 }
 
 /** Rozmowa z modelem (komendy głosowe), ważna 24 godziny. */
@@ -281,4 +292,5 @@ export type ConversationRecord = {
 export interface ConversationStore {
   get(id: string): Promise<ConversationRecord | null>;
   put(rec: ConversationRecord): Promise<void>;
+  clear(): Promise<number>;
 }

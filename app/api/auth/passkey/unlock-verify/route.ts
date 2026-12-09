@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   // Sesja wstępna nie ma jeszcze tokenu CSRF po stronie przeglądarki: sprawdzamy sam Origin.
-  const g = await requireSession(req, { stages: ["pre"], csrf: false });
+  const g = await requireSession(req, { stages: ["pre"], csrf: false, limit: "auth" });
   if (!g.ok) return g.response;
   if (!isSameOriginRequest(req.headers, g.cfg.appOrigin)) return jsonError(403, "bad-origin");
   if (g.session.oauth) return jsonError(403, "forbidden");
