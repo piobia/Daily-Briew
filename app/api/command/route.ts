@@ -13,6 +13,17 @@ const body = z.object({
   conversationId: z.string().uuid().nullish(),
 });
 
+/**
+ * Przy 400 z API Claude logujemy tylko kształt błędu (np. „messages.3.content: …”), bez treści.
+ * Cudzysłowy i wszystko po nich obcinamy, bo tam mogłaby trafić treść wiadomości.
+ */
+function apiReason(err: unknown): { reason?: string } {
+  const e = err as { status?: unknown; error?: { error?: { message?: unknown } } };
+  const msg = e?.status === 400 ? e.error?.error?.message : undefined;
+  if (typeof msg !== "string") return {};
+  return { reason: msg.split(/["'„“`]/)[0].slice(0, 80) };
+}
+
 /** Komenda (tekst albo transkrypcja). Model może tylko proponować akcje; nic tu nie jest zapisywane w Google. */
 export async function POST(req: NextRequest) {
   const g = await requireSession(req, { stages: ["full"] });
@@ -27,7 +38,7 @@ export async function POST(req: NextRequest) {
     log("INFO", "command.done", { count: r.actions.length, stage: String(r.steps), durationMs: Date.now() - started });
     return NextResponse.json(r, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
-    log("ERROR", "command.error", { durationMs: Date.now() - started, ...errorFields(err) });
+    log("ERROR", "command.error", { durationMs: Date.now() - started, ...errorFields(err), ...apiReason(err) });
     return jsonError(502, "command-failed");
   }
 }

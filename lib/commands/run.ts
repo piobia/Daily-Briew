@@ -77,6 +77,66 @@ function trimHistory(messages: Message[]): Message[] {
   return m;
 }
 
+/**
+ * Naprawia historię, której API by nie przyjęło (wtedy każda kolejna komenda w rozmowie
+ * kończyłaby się błędem 400): pusta odpowiedź asystenta, puste bloki tekstu albo tool_use
+ * bez tool_result zaraz po nim (np. odpowiedź ucięta na limicie tokenów).
+ */
+export function repairHistory(messages: Message[]): Message[] {
+  const out: Message[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (typeof m.content === "string") {
+      out.push(m.content.trim() ? m : { ...m, content: "…" });
+      continue;
+    }
+    let content = m.content.filter((b) => !(b.type === "text" && !String((b as TextBlock).text ?? "").trim()));
+    if (m.role === "user" && out.length && out[out.length - 1].role === "user") {
+      // Wyniki narzędzi bez poprzedzającego tool_use: zamieniamy na zwykły tekst.
+      content = content.filter((b) => b.type !== "tool_result");
+    }
+    if (!content.length) content = [{ type: "text", text: "…" }];
+    out.push({ ...m, content });
+    if (m.role !== "assistant") continue;
+    const ids = content.filter((b) => b.type === "tool_use").map((b) => (b as ToolUseBlock).id);
+    if (!ids.length) continue;
+    const next = messages[i + 1];
+    const answered = new Set(
+      next && next.role === "user" && Array.isArray(next.content)
+        ? next.content.filter((b) => b.type === "tool_result").map((b) => (b as ToolResultBlock).tool_use_id)
+        : [],
+    );
+    const missing = ids.filter((id) => !answered.has(id));
+    if (!missing.length) continue;
+    const fill: ToolResultBlock[] = missing.map((id) => ({ type: "tool_result", tool_use_id: id, content: "Przerwane.", is_error: true }));
+    if (answered.size) {
+      // Uzupełniamy brakujące wyniki w następnej wiadomości.
+      (messages[i + 1].content as Block[]).push(...fill);
+    } else {
+      out.push({ role: "user", content: fill });
+      out.push({ role: "assistant", content: [{ type: "text", text: "…" }] });
+    }
+  }
+  // Kolejne wiadomości tej samej roli (np. po naprawie) łączymy w jedną.
+  const merged: Message[] = [];
+  for (const m of out) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.role === m.role) {
+      const asBlocks = (c: Message["content"]): Block[] => (typeof c === "string" ? [{ type: "text", text: c }] : c);
+      const results = [...asBlocks(prev.content), ...asBlocks(m.content)];
+      // tool_result musi być na początku wiadomości użytkownika.
+      results.sort((a, b) => Number(b.type === "tool_result") - Number(a.type === "tool_result"));
+      merged[merged.length - 1] = { role: m.role, content: results };
+    } else merged.push(m);
+  }
+  while (merged.length && merged[0].role !== "user") merged.shift();
+  return merged;
+}
+
+function isBadRequest(e: unknown): boolean {
+  return !!e && typeof e === "object" && (e as { status?: unknown }).status === 400;
+}
+
 function textOf(content: Block[]): string {
   return content
     .filter((b): b is TextBlock => b.type === "text")
@@ -115,7 +175,7 @@ export async function runCommand(
   let messages: Message[];
   if (conv) {
     refs = JSON.parse(conv.refsJson) as Refs;
-    messages = JSON.parse(conv.messagesJson) as Message[];
+    messages = repairHistory(JSON.parse(conv.messagesJson) as Message[]);
   } else {
     refs = emptyRefs();
     Object.assign(refs.items, mailRefsFromBrief(brief, settings, now));
@@ -165,8 +225,16 @@ export async function runCommand(
   let steps = 0;
   for (; steps < MAX_STEPS; ) {
     steps++;
-    const res = await deps.modelCall({ model: settings.model, system, messages, tools: TOOL_DEFS });
-    messages.push({ role: "assistant", content: res.content });
+    let res: CommandModelResponse;
+    try {
+      res = await deps.modelCall({ model: settings.model, system, messages, tools: TOOL_DEFS });
+    } catch (e) {
+      // Historia, której API nie przyjmuje: zaczynamy rozmowę od tego polecenia, zamiast blokować ją na stałe.
+      if (!isBadRequest(e) || steps > 1 || messages.length <= 1) throw e;
+      messages = [messages[messages.length - 1]];
+      res = await deps.modelCall({ model: settings.model, system, messages, tools: TOOL_DEFS });
+    }
+    messages.push({ role: "assistant", content: res.content.length ? res.content : [{ type: "text", text: "…" }] });
     if (res.stop_reason !== "tool_use") {
       reply = textOf(res.content);
       if (res.stop_reason === "refusal") reply = "Tego nie mogę zrobić.";
@@ -188,7 +256,7 @@ export async function runCommand(
   }
 
   conv.actionIds = [...conv.actionIds, ...ctx.proposed].slice(-20);
-  conv.messagesJson = JSON.stringify(trimHistory(messages));
+  conv.messagesJson = JSON.stringify(repairHistory(trimHistory(messages)));
   conv.refsJson = JSON.stringify(refs);
   conv.updatedAt = now;
   await stores.conversations.put(conv);
