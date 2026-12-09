@@ -12,8 +12,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const autoPlay = (await searchParams).play === "1";
   return (
     <div className="space-y-6">
-      <BriefView id={id} autoPlay={autoPlay} />
-      <CommandBar />
+      <BriefView id={id} autoPlay={autoPlay} assistant={<CommandBar />} />
     </div>
   );
 }

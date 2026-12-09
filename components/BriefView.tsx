@@ -54,7 +54,8 @@ const LANG_KEY = "brief.lang";
 
 const card = "rounded-3xl border border-slate-200/80 bg-white/80 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/70";
 
-export function BriefView({ id, autoPlay = false }: { id: string; autoPlay?: boolean }) {
+/** assistant: karta asystenta pokazywana tuż pod odtwarzaczem. */
+export function BriefView({ id, autoPlay = false, assistant }: { id: string; autoPlay?: boolean; assistant?: React.ReactNode }) {
   const [brief, setBrief] = useState<Brief | null>(null);
   const [audioConfigured, setAudioConfigured] = useState(false);
   const [reload, setReload] = useState(0);
@@ -185,6 +186,7 @@ export function BriefView({ id, autoPlay = false }: { id: string; autoPlay?: boo
           onAudioChange={() => setReload((n) => n + 1)}
         />
       )}
+      {assistant}
 
       <section className={card}>
         <h2 className="font-medium">{t.action}</h2>
