@@ -1,4 +1,4 @@
-import { googleGet, mapLimit, type Fetcher } from "./http";
+import { googleGet, googleWrite, mapLimit, type Fetcher } from "./http";
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 
@@ -138,4 +138,72 @@ export function messageText(payload: Part | undefined, maxChars = 4000): string 
 export async function getMessageText(fetcher: Fetcher, token: string, id: string, maxChars = 4000): Promise<string | null> {
   const m = await googleGet<{ payload?: Part }>(fetcher, token, `${GMAIL}/messages/${encodeURIComponent(id)}?format=full`, "gmail-full");
   return messageText(m.payload, maxChars);
+}
+
+/** Ostatnia wiadomość wątku z nagłówkami potrzebnymi do odpowiedzi i sprawdzenia wykluczeń. */
+export type ThreadMessage = MailMeta & {
+  messageIdHeader: string | null;
+  references: string | null;
+  replyTo: string | null;
+  text: string | null;
+};
+
+type FullMessage = MetaResponse & { payload?: Part & { headers?: { name: string; value: string }[] } };
+
+export async function getThreadLatest(fetcher: Fetcher, token: string, threadId: string, maxChars = 4000): Promise<ThreadMessage | null> {
+  const t = await googleGet<{ messages?: FullMessage[] }>(
+    fetcher,
+    token,
+    `${GMAIL}/threads/${encodeURIComponent(threadId)}?format=full`,
+    "gmail-thread",
+  );
+  // Ostatnia wiadomość, która nie jest naszą wersją roboczą.
+  const msgs = (t.messages ?? []).filter((m) => !(m.labelIds ?? []).includes("DRAFT"));
+  const m = msgs[msgs.length - 1];
+  if (!m) return null;
+  const header = (n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n.toLowerCase())?.value ?? null;
+  return {
+    ...toMailMeta(m),
+    messageIdHeader: header("Message-ID"),
+    references: header("References"),
+    replyTo: header("Reply-To"),
+    text: messageText(m.payload, maxChars),
+  };
+}
+
+function oneLine(s: string): string {
+  return s.replace(/[\r\n]+/g, " ").trim();
+}
+
+function encodeHeader(s: string): string {
+  const v = oneLine(s);
+  return /^[\x20-\x7e]*$/.test(v) ? v : `=?UTF-8?B?${Buffer.from(v, "utf8").toString("base64")}?=`;
+}
+
+/** Wiadomość RFC 2822 odpowiedzi (w wątku: In-Reply-To i References). */
+export function buildReplyMime(p: { to: string; subject: string; inReplyTo: string | null; references: string | null; body: string }): string {
+  const subject = /^re:/i.test(p.subject.trim()) ? p.subject : `Re: ${p.subject}`;
+  const refs = [p.references, p.inReplyTo].filter(Boolean).map((r) => oneLine(r!)).join(" ");
+  const lines = [
+    `To: ${oneLine(p.to)}`,
+    `Subject: ${encodeHeader(subject)}`,
+    ...(p.inReplyTo ? [`In-Reply-To: ${oneLine(p.inReplyTo)}`] : []),
+    ...(refs ? [`References: ${refs}`] : []),
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    Buffer.from(p.body.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64").replace(/.{76}/g, "$&\r\n"),
+  ];
+  return lines.join("\r\n");
+}
+
+/**
+ * Tworzy WYŁĄCZNIE wersję roboczą odpowiedzi (drafts.create). Aplikacja nie ma
+ * kodu wysyłki: wysłać możesz tylko Ty, ręcznie w Gmailu.
+ */
+export async function createReplyDraft(fetcher: Fetcher, token: string, threadId: string, mime: string): Promise<string | null> {
+  const raw = Buffer.from(mime, "utf8").toString("base64url");
+  const r = await googleWrite<{ id?: string }>(fetcher, token, "POST", `${GMAIL}/drafts`, "gmail-draft", { message: { raw, threadId } });
+  return r?.id ?? null;
 }

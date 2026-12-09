@@ -1,5 +1,5 @@
 import { zonedTime } from "../time";
-import { googleGet, type Fetcher } from "./http";
+import { googleGet, googleWrite, type Fetcher } from "./http";
 
 const CAL = "https://www.googleapis.com/calendar/v3";
 
@@ -32,6 +32,9 @@ type RawEvent = {
   end?: RawTime;
   attendees?: { self?: boolean; responseStatus?: string }[];
 };
+
+/** Wydarzenie do zmian: wiemy, czy ma gości (wtedy ostrzegamy, że nie dostaną powiadomienia). */
+export type EditableEvent = CalEvent & { guestCount: number };
 
 export async function listCalendars(fetcher: Fetcher, token: string): Promise<CalendarInfo[]> {
   const r = await googleGet<{ items?: { id: string; summary?: string; summaryOverride?: string; primary?: boolean; accessRole?: string }[] }>(
@@ -94,4 +97,65 @@ export function toCalEvent(e: RawEvent, calendarId: string): CalEvent | null {
     declined: e.attendees?.some((a) => a.self && a.responseStatus === "declined") ?? false,
     transparent: e.transparency === "transparent",
   };
+}
+
+/*
+ * Zapisy w kalendarzu (etap 6). Zawsze sendUpdates=none: aplikacja nie wysyła
+ * zaproszeń ani powiadomień i nigdy nie dodaje gości.
+ */
+const NO_UPDATES = "sendUpdates=none";
+
+function eventUrl(calendarId: string, eventId?: string) {
+  const base = `${CAL}/calendars/${encodeURIComponent(calendarId)}/events`;
+  return eventId ? `${base}/${encodeURIComponent(eventId)}` : base;
+}
+
+function toEditable(e: RawEvent, calendarId: string): EditableEvent | null {
+  const ev = toCalEvent(e, calendarId);
+  if (!ev) return null;
+  return { ...ev, guestCount: (e.attendees ?? []).filter((a) => !a.self).length };
+}
+
+export async function getEvent(fetcher: Fetcher, token: string, calendarId: string, eventId: string): Promise<EditableEvent | null> {
+  const e = await googleGet<RawEvent>(fetcher, token, eventUrl(calendarId, eventId), "calendar-get");
+  return toEditable(e, calendarId);
+}
+
+export type NewEvent = { title: string; start: Date; end: Date; location?: string | null; description?: string | null };
+
+function timeBody(at: Date) {
+  return { dateTime: at.toISOString(), timeZone: "Europe/Warsaw" };
+}
+
+export async function insertEvent(fetcher: Fetcher, token: string, calendarId: string, ev: NewEvent): Promise<EditableEvent | null> {
+  // Celowo bez pola attendees.
+  const body = {
+    summary: ev.title,
+    start: timeBody(ev.start),
+    end: timeBody(ev.end),
+    ...(ev.location ? { location: ev.location } : {}),
+    ...(ev.description ? { description: ev.description } : {}),
+  };
+  const r = await googleWrite<RawEvent>(fetcher, token, "POST", `${eventUrl(calendarId)}?${NO_UPDATES}`, "calendar-insert", body);
+  return r ? toEditable(r, calendarId) : null;
+}
+
+export async function patchEvent(
+  fetcher: Fetcher,
+  token: string,
+  calendarId: string,
+  eventId: string,
+  patch: { title?: string; start?: Date; end?: Date },
+): Promise<EditableEvent | null> {
+  const body = {
+    ...(patch.title !== undefined ? { summary: patch.title } : {}),
+    ...(patch.start ? { start: timeBody(patch.start) } : {}),
+    ...(patch.end ? { end: timeBody(patch.end) } : {}),
+  };
+  const r = await googleWrite<RawEvent>(fetcher, token, "PATCH", `${eventUrl(calendarId, eventId)}?${NO_UPDATES}`, "calendar-patch", body);
+  return r ? toEditable(r, calendarId) : null;
+}
+
+export async function deleteEvent(fetcher: Fetcher, token: string, calendarId: string, eventId: string): Promise<void> {
+  await googleWrite(fetcher, token, "DELETE", `${eventUrl(calendarId, eventId)}?${NO_UPDATES}`, "calendar-delete");
 }

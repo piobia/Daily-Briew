@@ -148,3 +148,44 @@ describe.skipIf(!enabled)("Firestore: harmonogram i powiadomienia", () => {
     expect((await stores.push.list()).find((p) => p.id === "p1")).toBeUndefined();
   });
 });
+
+describe.skipIf(!enabled)("Firestore: oczekujące akcje i rozmowy (etap 6)", () => {
+  const db = new Firestore({ projectId: "demo-brief", ignoreUndefinedProperties: true });
+  const stores = firestoreStores(db);
+  const now = new Date("2026-12-09T08:00:00Z");
+  const action = (id: string) => ({
+    id,
+    tool: "delete_event" as const,
+    accountId: "a",
+    args: { calendarId: "primary", eventId: "e" },
+    summary: "Usunąć",
+    warning: null,
+    destructive: true,
+    confirmationsNeeded: 2 as const,
+    confirmationsGiven: 0,
+    status: "pending" as const,
+    sessionHash: "s",
+    conversationId: "c",
+    result: null,
+    createdAt: now,
+    expireAt: new Date(now.getTime() + 300_000),
+  });
+
+  it("przejście w transakcji: równoległe potwierdzenia liczą się raz", async () => {
+    await stores.actions.create(action("x1"));
+    const step = (r: { confirmationsGiven: number }) => (r.confirmationsGiven === 0 ? { confirmationsGiven: 1 } : { refuse: "stale-step" });
+    const results = await Promise.all([stores.actions.transition("x1", step), stores.actions.transition("x1", step)]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const got = await stores.actions.get("x1");
+    expect(got?.confirmationsGiven).toBe(1);
+    expect(got?.expireAt).toBeInstanceOf(Date);
+    expect((await stores.actions.transition("nope", () => ({}))).ok).toBe(false);
+  });
+
+  it("rozmowa: zapis i odczyt", async () => {
+    await stores.conversations.put({ id: "c1", sessionHash: "s", messagesJson: "[]", refsJson: "{}", actionIds: ["x1"], createdAt: now, updatedAt: now, expireAt: now });
+    const c = await stores.conversations.get("c1");
+    expect(c?.actionIds).toEqual(["x1"]);
+    expect(c?.expireAt).toBeInstanceOf(Date);
+  });
+});

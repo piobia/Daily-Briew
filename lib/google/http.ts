@@ -33,3 +33,27 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
 }
+
+/** Zapis do API Google (POST/PATCH/DELETE). Zwraca JSON albo null przy pustej odpowiedzi (204). */
+export async function googleWrite<T>(
+  fetcher: Fetcher,
+  accessToken: string,
+  method: "POST" | "PATCH" | "DELETE",
+  url: string,
+  api: string,
+  body?: unknown,
+): Promise<T | null> {
+  const res = await fetcher(url, {
+    method,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: "application/json",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) throw new GoogleApiError(res.status, api);
+  if (res.status === 204) return null;
+  const text = await res.text();
+  return text ? (JSON.parse(text) as T) : null;
+}
