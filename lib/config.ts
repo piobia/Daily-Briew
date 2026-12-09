@@ -24,6 +24,8 @@ const schema = z.object({
   ANTHROPIC_API_KEY: z.string().trim().default(""),
   /** Kolejka Cloud Tasks generowania. Pusta = generowanie w samym żądaniu (praca lokalna). */
   TASKS_QUEUE: z.string().default(""),
+  /** Para kluczy VAPID jako JSON {"publicKey","privateKey"} z sekretu vapid-private-key. */
+  VAPID_KEYS: z.string().trim().default(""),
 });
 
 export type AppConfig = {
@@ -44,6 +46,7 @@ export type AppConfig = {
   gcpProject: string;
   gcpRegion: string;
   tasksQueue: string;
+  vapid: { publicKey: string; privateKey: string } | null;
   isDev: boolean;
 };
 
@@ -73,8 +76,20 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     gcpProject: e.GCP_PROJECT_ID,
     gcpRegion: e.GCP_REGION,
     tasksQueue: e.TASKS_QUEUE,
+    vapid: parseVapid(e.VAPID_KEYS),
     isDev: env.NODE_ENV === "development",
   };
+}
+
+/** Klucze VAPID z sekretu. PLACEHOLDER albo niepoprawny JSON = powiadomienia wyłączone. */
+export function parseVapid(raw: string): { publicKey: string; privateKey: string } | null {
+  if (!raw || raw === "PLACEHOLDER") return null;
+  try {
+    const j = JSON.parse(raw) as { publicKey?: unknown; privateKey?: unknown };
+    return typeof j.publicKey === "string" && typeof j.privateKey === "string" ? { publicKey: j.publicKey, privateKey: j.privateKey } : null;
+  } catch {
+    return null;
+  }
 }
 
 export function parseAllowlist(raw: string): string[] {

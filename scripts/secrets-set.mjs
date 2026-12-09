@@ -6,7 +6,7 @@ const ALL = {
   "google-oauth-client-secret": "Client secret klienta OAuth (konsola Google Cloud → Google Auth Platform → Clients)",
   "anthropic-api-key": "Klucz Anthropic API (console.anthropic.com)",
   "speechify-api-key": "Klucz Speechify API",
-  "vapid-private-key": "Prywatny klucz VAPID (etap 4, wygeneruje go skrypt)",
+  "vapid-private-key": "Klucze VAPID jako JSON (lepiej użyj npm run vapid:init, który je wygeneruje)",
 };
 
 const project = arg("project") ?? tfvar("project_id");

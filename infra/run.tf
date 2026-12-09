@@ -73,6 +73,16 @@ resource "google_cloud_run_v2_service" "brief" {
         name  = "TASKS_QUEUE"
         value = "brief-generate"
       }
+      env {
+        # Etap 4: klucze Web Push jako JSON {publicKey, privateKey}. PLACEHOLDER = powiadomienia wyłączone.
+        name = "VAPID_KEYS"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.s["vapid-private-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
     }
   }
 

@@ -35,15 +35,18 @@ export async function fetchAccountData(
   deps: Deps,
   account: AccountRecord,
   settings: Settings,
-  window: { mailsFrom: Date; calendarFrom: Date; calendarTo: Date },
+  /** mailsFrom = null: brief „sam kalendarz”, maile w ogóle nie są pobierane. */
+  window: { mailsFrom: Date | null; calendarFrom: Date; calendarTo: Date },
   opts: { fullContent?: boolean } = {},
 ): Promise<AccountData> {
   const base = { accountId: account.id, mails: [], excludedCount: 0, events: [] };
   try {
     const token = await accessTokenFor(deps, account);
-    const labels = await listLabels(deps.fetcher, token);
+    const labels = window.mailsFrom ? await listLabels(deps.fetcher, token) : [];
     const labelNames = new Map(labels.map((l) => [l.id, l.name]));
-    const all = await listMessages(deps.fetcher, token, buildGmailQuery({ after: window.mailsFrom, labels: account.gmailLabels }));
+    const all = window.mailsFrom
+      ? await listMessages(deps.fetcher, token, buildGmailQuery({ after: window.mailsFrom, labels: account.gmailLabels }))
+      : [];
     const { kept, excludedCount } = applyExclusions(all, settings.exclusions, labelNames);
     const mails: PreviewMail[] = kept
       .map(({ labelIds, ...m }) => ({
