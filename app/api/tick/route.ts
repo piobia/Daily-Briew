@@ -1,15 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getConfig } from "@/lib/config";
-import { log } from "@/lib/log";
+import { briefEnqueue, generateDeps } from "@/lib/deps";
+import { errorFields, log } from "@/lib/log";
+import { runTick } from "@/lib/schedule/tick";
 import { checkServiceToken } from "@/lib/security/oidc";
+import { getStores } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
-/**
- * Wołane co 5 minut przez Cloud Scheduler z tokenem OIDC konta brief-invoker.
- * W etapie 1 tylko potwierdza, że łańcuch Scheduler → Cloud Run działa.
- * Logika slotów przychodzi w etapie 4.
- */
+/** Wołane co 5 minut przez Cloud Scheduler z tokenem OIDC konta brief-invoker. */
 export async function POST(req: NextRequest) {
   const cfg = getConfig();
   const status = await checkServiceToken(req.headers.get("authorization"), {
@@ -20,6 +20,13 @@ export async function POST(req: NextRequest) {
     log("WARNING", "tick.rejected", { status });
     return NextResponse.json({ error: status === 401 ? "unauthorized" : "forbidden" }, { status });
   }
-  log("INFO", "tick.ok");
-  return new NextResponse(null, { status: 204 });
+  const stores = getStores();
+  try {
+    const r = await runTick({ stores, enqueue: briefEnqueue(cfg), generate: () => generateDeps(cfg, stores), now: new Date() });
+    log("INFO", "tick.ok", { count: r.due });
+    return NextResponse.json(r);
+  } catch (err) {
+    log("ERROR", "tick.error", errorFields(err));
+    return NextResponse.json({ error: "tick-failed" }, { status: 500 });
+  }
 }

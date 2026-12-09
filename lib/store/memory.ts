@@ -6,6 +6,10 @@ import {
   type PasskeyRecord,
   type BriefStore,
   type PasskeyStore,
+  type PushStore,
+  type PushSubscriptionRecord,
+  type SlotRecord,
+  type SlotStore,
   type RunRecord,
   type RunStore,
   type SessionRecord,
@@ -136,6 +140,30 @@ export class MemoryBriefStore implements BriefStore {
   }
 }
 
+/** Prosty magazyn dokumentów z id (sloty, subskrypcje push). */
+class MemoryDocs<T extends { id: string; createdAt: Date }> {
+  readonly data = new Map<string, T>();
+  async list() {
+    return [...this.data.values()].map((r) => structuredClone(r)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+  async get(id: string) {
+    const r = this.data.get(id);
+    return r ? structuredClone(r) : null;
+  }
+  async put(rec: T) {
+    this.data.set(rec.id, structuredClone(rec));
+  }
+  async update(id: string, patch: Partial<T>) {
+    const r = this.data.get(id);
+    if (r) this.data.set(id, { ...r, ...structuredClone(patch) });
+  }
+  async delete(id: string) {
+    this.data.delete(id);
+  }
+}
+export class MemorySlotStore extends MemoryDocs<SlotRecord> implements SlotStore {}
+export class MemoryPushStore extends MemoryDocs<PushSubscriptionRecord> implements PushStore {}
+
 export function memoryStores(): Stores {
   return {
     sessions: new MemorySessionStore(),
@@ -144,5 +172,7 @@ export function memoryStores(): Stores {
     settings: new MemorySettingsStore(),
     runs: new MemoryRunStore(),
     briefs: new MemoryBriefStore(),
+    slots: new MemorySlotStore(),
+    push: new MemoryPushStore(),
   };
 }

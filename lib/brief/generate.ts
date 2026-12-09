@@ -3,8 +3,9 @@ import { isImportant } from "../data/filters";
 import { fetchAccountData, type Deps } from "../data/preview";
 import { mergeEvents } from "../data/schedule";
 import { errorFields, log } from "../log";
+import { briefPayload, sendToAll, type PushSender } from "../push";
 import { calendarWindow } from "../time";
-import type { Settings, Stores } from "../store/types";
+import type { SlotRecord, Settings, Stores } from "../store/types";
 import { contentFromModel, fallbackBrief, scriptFromModel, screenText } from "./compose";
 import { buildInput, buildUserPrompt, SYSTEM_PROMPT } from "./input";
 import { generateWithRetry, type ModelCall } from "./model";
@@ -33,7 +34,7 @@ export function retentionMs(settings: Settings): number {
  */
 export async function createRun(
   stores: Stores,
-  p: { runId: string; trigger: "manual" | "slot"; now: Date },
+  p: { runId: string; trigger: "manual" | "slot"; now: Date; slot?: SlotRecord },
 ): Promise<{ runId: string; briefId: string; created: boolean }> {
   const settings = await stores.settings.get();
   const briefId = newBriefId();
@@ -53,14 +54,22 @@ export async function createRun(
     return { runId: p.runId, briefId: existing?.briefId ?? "", created: false };
   }
   const cal = calendarWindow(p.now);
+  const kind = p.slot?.type ?? "full";
+  const windowHours = p.slot?.windowHours ?? 24;
   const brief: BriefRecord = {
     id: briefId,
     runId: p.runId,
     trigger: p.trigger,
+    kind,
+    slot: p.slot ? { id: p.slot.id, label: p.slot.label, time: p.slot.time } : null,
     status: "queued",
     createdAt: p.now,
     expireAt: new Date(p.now.getTime() + retentionMs(settings)),
-    window: { mailsFrom: new Date(p.now.getTime() - 24 * 3600_000), calendarFrom: cal.from, calendarTo: cal.to },
+    window: {
+      mailsFrom: kind === "calendar" ? null : new Date(p.now.getTime() - windowHours * 3600_000),
+      calendarFrom: cal.from,
+      calendarTo: cal.to,
+    },
     accounts: [],
     content: null,
     calendar: null,
@@ -78,7 +87,7 @@ export async function createRun(
   return { runId: p.runId, briefId, created: true };
 }
 
-export type GenerateDeps = { stores: Stores; data: Deps; modelCall: ModelCall | null; now?: () => Date };
+export type GenerateDeps = { stores: Stores; data: Deps; modelCall: ModelCall | null; push?: PushSender | null; now?: () => Date };
 
 /**
  * Generuje brief dla przebiegu. Bezpieczne przy ponowieniach: skończony przebieg
@@ -103,7 +112,12 @@ export async function runGeneration(deps: GenerateDeps, runId: string): Promise<
 
     // Wykluczone maile odpadają w fetchAccountData, zanim cokolwiek zbudujemy.
     const data = await Promise.all(
-      accounts.map((a) => fetchAccountData(deps.data, a, settings, window, { fullContent: settings.fullContentEnabled })),
+      accounts.map((a) => {
+        // „Tylko nowe maile”: od poprzedniego briefu danego konta, nie dalej niż okno slotu.
+        const from =
+          brief.kind === "new_mail" && a.lastBriefAt && window.mailsFrom && a.lastBriefAt > window.mailsFrom ? a.lastBriefAt : window.mailsFrom;
+        return fetchAccountData(deps.data, a, settings, { ...window, mailsFrom: from }, { fullContent: settings.fullContentEnabled });
+      }),
     );
     const events = mergeEvents(data.map((d) => ({ accountId: d.accountId, events: d.events })));
     const input = buildInput({
@@ -154,6 +168,11 @@ export async function runGeneration(deps: GenerateDeps, runId: string): Promise<
     });
     await stores.runs.update(run.id, { status: "done", leaseUntil: null, updatedAt: doneAt });
     await Promise.all(accounts.map((a) => stores.accounts.update(a.id, { lastBriefAt: doneAt })));
+    // Powiadomienie tylko dla briefów z harmonogramu: przy „Brief teraz” i tak patrzysz na ekran.
+    if (brief.trigger === "slot" && deps.push) {
+      const done = await stores.briefs.get(run.briefId);
+      if (done) await sendToAll(stores.push, deps.push, briefPayload(done)).catch((err) => log("WARNING", "push.failed", errorFields(err)));
+    }
     log("INFO", "brief.done", {
       runId: run.id,
       briefId: run.briefId,

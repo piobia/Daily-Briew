@@ -7,6 +7,10 @@ import {
   type PasskeyRecord,
   type BriefStore,
   type PasskeyStore,
+  type PushStore,
+  type PushSubscriptionRecord,
+  type SlotRecord,
+  type SlotStore,
   type RunRecord,
   type RunStore,
   type SessionRecord,
@@ -178,6 +182,33 @@ class FirestoreBriefStore implements BriefStore {
   }
 }
 
+class FirestoreDocs<T extends { id: string }> {
+  constructor(
+    private db: Firestore,
+    private name: string,
+  ) {}
+  protected col() {
+    return this.db.collection(this.name);
+  }
+  async list() {
+    const snap = await this.col().orderBy("createdAt").get();
+    return snap.docs.map((d) => revive<T>(d.data()));
+  }
+  async get(id: string) {
+    const snap = await this.col().doc(id).get();
+    return snap.exists ? revive<T>(snap.data()) : null;
+  }
+  async put(rec: T) {
+    await this.col().doc(rec.id).set(rec);
+  }
+  async update(id: string, patch: Partial<T>) {
+    await this.col().doc(id).update(patch);
+  }
+  async delete(id: string) {
+    await this.col().doc(id).delete();
+  }
+}
+
 let db: Firestore | null = null;
 export function firestore(): Firestore {
   // Projekt i dane logowania pochodzą z Cloud Run (ADC) albo z emulatora
@@ -194,5 +225,7 @@ export function firestoreStores(instance: Firestore = firestore()): Stores {
     settings: new FirestoreSettingsStore(instance),
     runs: new FirestoreRunStore(instance),
     briefs: new FirestoreBriefStore(instance),
+    slots: new FirestoreDocs<SlotRecord>(instance, "slots") as SlotStore,
+    push: new FirestoreDocs<PushSubscriptionRecord>(instance, "pushSubscriptions") as PushStore,
   };
 }

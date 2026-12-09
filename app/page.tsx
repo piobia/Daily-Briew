@@ -36,6 +36,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
         <div className="mt-4 flex flex-wrap items-start gap-3">
           <BriefNow />
           <Link href="/historia" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Historia</Link>
+          <Link href="/harmonogram" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Harmonogram</Link>
           <button disabled className="rounded-xl border border-slate-300 px-4 py-2 opacity-50 dark:border-slate-700">Mów</button>
         </div>
       </section>
