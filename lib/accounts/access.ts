@@ -1,0 +1,45 @@
+import { InvalidGrantError, type GoogleOAuth } from "../auth/google";
+import { decryptToken } from "../crypto/envelope";
+import type { Kms } from "../crypto/kms";
+import type { AccountRecord, AccountStore } from "../store/types";
+
+export class NeedsReconnectError extends Error {
+  constructor() {
+    super("needs-reconnect");
+    this.name = "NeedsReconnectError";
+  }
+}
+
+/**
+ * Access token dla konta danych. Refresh token jest odszyfrowany tylko w pamięci,
+ * na czas tego wywołania. Unieważniony token oznacza konto jako „do ponownego podłączenia”.
+ */
+export async function accessTokenFor(
+  deps: { kms: Kms; google: GoogleOAuth; accounts: AccountStore },
+  account: AccountRecord,
+): Promise<string> {
+  if (account.status === "needs_reconnect") throw new NeedsReconnectError();
+  const refresh = await decryptToken(deps.kms, account.token, account.id);
+  try {
+    return await deps.google.refreshAccessToken(refresh);
+  } catch (err) {
+    if (err instanceof InvalidGrantError) {
+      await deps.accounts.update(account.id, { status: "needs_reconnect", updatedAt: new Date() });
+      throw new NeedsReconnectError();
+    }
+    throw err;
+  }
+}
+
+/** Odłączenie: revoke w Google (najlepsza próba), potem usunięcie zaszyfrowanego tokenu i ustawień konta. */
+export async function disconnectAccount(deps: { kms: Kms; google: GoogleOAuth; accounts: AccountStore }, account: AccountRecord) {
+  let revoked = true;
+  try {
+    const refresh = await decryptToken(deps.kms, account.token, account.id);
+    await deps.google.revoke(refresh);
+  } catch {
+    revoked = false;
+  }
+  await deps.accounts.delete(account.id);
+  return { revoked };
+}

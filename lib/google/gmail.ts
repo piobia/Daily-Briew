@@ -1,0 +1,91 @@
+import { googleGet, mapLimit, type Fetcher } from "./http";
+
+const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
+
+export type Sender = { name: string; address: string; domain: string };
+
+export type MailMeta = {
+  id: string;
+  threadId: string;
+  from: Sender;
+  subject: string;
+  date: Date;
+  /** Fragment treści od Gmaila. Usuwany dla kont w trybie „tylko metadane”. */
+  snippet: string | null;
+  labelIds: string[];
+};
+
+export type GmailLabel = { id: string; name: string; type: "system" | "user" };
+
+/** Nazwa etykiety w zapytaniu Gmaila: spacje i ukośniki jako myślniki, bez znaków składni zapytania. */
+export function labelQueryName(name: string): string {
+  return name
+    .trim()
+    .replace(/["(){}]/g, "")
+    .replace(/[\s/:]+/g, "-")
+    .toLowerCase();
+}
+
+/**
+ * Zapytanie do listy maili: skrzynka odbiorcza (i wybrane etykiety), bez kategorii
+ * Promocje, Społeczności i Aktualizacje, od podanej chwili.
+ */
+export function buildGmailQuery(p: { after: Date; labels?: string[] }): string {
+  const labels = (p.labels ?? []).map(labelQueryName).filter(Boolean);
+  const where = labels.length ? `{in:inbox ${labels.map((l) => `label:${l}`).join(" ")}}` : "in:inbox";
+  const after = Math.floor(p.after.getTime() / 1000);
+  return `${where} -category:promotions -category:social -category:updates after:${after}`;
+}
+
+/** „Jan Kowalski <jan@firma.pl>” → nazwa, adres, domena (małymi literami). */
+export function parseFrom(header: string): Sender {
+  const m = header.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+  const address = (m ? m[2] : header).trim().toLowerCase();
+  const name = (m ? m[1] : "").trim();
+  const domain = address.includes("@") ? address.split("@").pop()! : "";
+  return { name: name || address, address, domain };
+}
+
+type ListResponse = { messages?: { id: string; threadId: string }[] };
+type MetaResponse = {
+  id: string;
+  threadId: string;
+  labelIds?: string[];
+  snippet?: string;
+  internalDate?: string;
+  payload?: { headers?: { name: string; value: string }[] };
+};
+
+export async function listLabels(fetcher: Fetcher, token: string): Promise<GmailLabel[]> {
+  const r = await googleGet<{ labels?: GmailLabel[] }>(fetcher, token, `${GMAIL}/labels`, "gmail-labels");
+  return (r.labels ?? []).map((l) => ({ id: l.id, name: l.name, type: l.type }));
+}
+
+export async function listMessages(fetcher: Fetcher, token: string, q: string, max = 50): Promise<MailMeta[]> {
+  const list = await googleGet<ListResponse>(
+    fetcher,
+    token,
+    `${GMAIL}/messages?${new URLSearchParams({ q, maxResults: String(max) })}`,
+    "gmail-list",
+  );
+  const ids = list.messages ?? [];
+  return mapLimit(ids, 5, async ({ id }) => {
+    const params = new URLSearchParams({ format: "metadata" });
+    for (const h of ["From", "Subject", "Date"]) params.append("metadataHeaders", h);
+    const m = await googleGet<MetaResponse>(fetcher, token, `${GMAIL}/messages/${encodeURIComponent(id)}?${params}`, "gmail-get");
+    return toMailMeta(m);
+  });
+}
+
+export function toMailMeta(m: MetaResponse): MailMeta {
+  const header = (n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n.toLowerCase())?.value ?? "";
+  return {
+    id: m.id,
+    threadId: m.threadId,
+    from: parseFrom(header("From")),
+    subject: header("Subject") || "(bez tematu)",
+    date: new Date(Number(m.internalDate ?? 0)),
+    snippet: m.snippet ?? null,
+    labelIds: m.labelIds ?? [],
+  };
+}

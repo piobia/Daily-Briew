@@ -8,12 +8,18 @@ const schema = z.object({
   APP_ORIGIN: z.string().url().transform((s) => s.replace(/\/$/, "")),
   ALLOWED_EMAILS: z.string().min(3),
   GOOGLE_CLIENT_ID: z.string().min(10),
-  GOOGLE_CLIENT_SECRET: z.string().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().trim().min(1),
   TICK_AUDIENCE: z.string().default(""),
   INVOKER_SA_EMAIL: z.string().default(""),
   SESSION_ABSOLUTE_HOURS: z.coerce.number().positive().default(8),
   SESSION_IDLE_MINUTES: z.coerce.number().positive().default(60),
   STORE: z.enum(["firestore", "memory"]).default("firestore"),
+  GCP_PROJECT_ID: z.string().default(""),
+  GCP_REGION: z.string().default("europe-central2"),
+  /** Pełna nazwa klucza KMS. Domyślnie klucz utworzony przez Terraform. */
+  KMS_KEY_NAME: z.string().default(""),
+  /** Tylko praca lokalna: klucz 32 bajty w base64 zamiast Cloud KMS. */
+  LOCAL_KMS_KEY: z.string().default(""),
 });
 
 export type AppConfig = {
@@ -28,12 +34,17 @@ export type AppConfig = {
   sessionIdleMs: number;
   preAuthMs: number;
   store: "firestore" | "memory";
+  kmsKeyName: string;
+  localKmsKey: string;
   isDev: boolean;
 };
 
 export function parseConfig(env: Record<string, string | undefined>): AppConfig {
   const e = schema.parse(env);
   const origin = new URL(e.APP_ORIGIN);
+  const local = origin.hostname === "localhost" || origin.hostname === "127.0.0.1";
+  // Klucz lokalny omija Cloud KMS, więc przyjmujemy go wyłącznie dla adresu localhost.
+  if (e.LOCAL_KMS_KEY && !local) throw new Error("LOCAL_KMS_KEY jest dozwolony tylko lokalnie");
   return {
     appOrigin: e.APP_ORIGIN,
     appHost: origin.host,
@@ -46,6 +57,10 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     sessionIdleMs: e.SESSION_IDLE_MINUTES * 60_000,
     preAuthMs: 10 * 60_000,
     store: e.STORE,
+    kmsKeyName:
+      e.KMS_KEY_NAME ||
+      (e.GCP_PROJECT_ID ? `projects/${e.GCP_PROJECT_ID}/locations/${e.GCP_REGION}/keyRings/brief/cryptoKeys/oauth-tokens` : ""),
+    localKmsKey: e.LOCAL_KMS_KEY,
     isDev: env.NODE_ENV === "development",
   };
 }

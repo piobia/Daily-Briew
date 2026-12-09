@@ -16,6 +16,10 @@ function fakeGoogle(claims: (nonce: string) => IdTokenClaims): GoogleOAuth & { n
     async verifyIdToken() {
       return claims(g.nonce);
     },
+    async refreshAccessToken() {
+      return "access";
+    },
+    async revoke() {},
   };
   return g;
 }

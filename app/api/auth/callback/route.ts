@@ -13,7 +13,12 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
   if (q.get("error")) {
-    return simplePage(400, "Logowanie przerwane", `<p>Google zwrócił błąd. <a href="/login">Spróbuj ponownie</a>.</p>`);
+    // Np. anulowanie na ekranie zgody. Przy podłączaniu konta wracasz do listy kont.
+    return simplePage(
+      400,
+      "Przerwano",
+      `<p>Google nie dokończył autoryzacji.</p><p><a href="/konta">Wróć do kont</a> · <a href="/login">Logowanie</a></p>`,
+    );
   }
   const code = q.get("code") ?? "";
   const state = q.get("state") ?? "";

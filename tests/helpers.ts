@@ -37,3 +37,20 @@ export function request(
   if (init.cookie) headers.set("cookie", `__session=${init.cookie}`);
   return new NextRequest(`${ORIGIN}${path}`, { method: init.method ?? "GET", headers, body: init.body });
 }
+
+/** Pełna sesja (Google + passkey) do testów endpointów. */
+export async function fullSession(stores: Stores, cfg: AppConfig) {
+  const { createSession } = await import("@/lib/session");
+  const s = await createSession(stores.sessions, cfg, { stage: "full", email: "owner@gmail.com" });
+  return { cookie: s.id, hash: s.hash, csrf: s.record.csrfToken };
+}
+
+/** Żądanie API z pełną sesją, poprawnym Origin i tokenem CSRF. */
+export function apiRequest(path: string, s: { cookie: string; csrf: string }, method = "GET", body?: unknown) {
+  return request(path, {
+    method,
+    cookie: s.cookie,
+    headers: { origin: ORIGIN, "sec-fetch-site": "same-origin", "x-csrf-token": s.csrf, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
