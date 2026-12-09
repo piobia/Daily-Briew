@@ -54,7 +54,7 @@ export function DataPreview() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200 p-5 text-sm dark:border-slate-800">
+      <section className="rounded-3xl border border-slate-200/80 bg-white/80 p-5 text-sm shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/70">
         {data.accounts.map((a) => (
           <p key={a.accountId}>
             <span className="mr-2 inline-block h-3 w-3 rounded-full" style={{ background: acc(a.accountId)?.color }} />

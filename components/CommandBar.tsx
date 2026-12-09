@@ -185,7 +185,7 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800" aria-label="Komendy głosowe">
+    <section className="rounded-3xl border border-slate-200/80 bg-white/80 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/70" aria-label="Komendy głosowe">
       <h2 className="font-medium">Polecenie</h2>
       <p className="mt-1 text-sm text-slate-500">Np. „dodaj jutro o 15 dentystę na godzinę” albo „przesuń spotkanie z Anną na piątek”.</p>
       <form
@@ -215,7 +215,7 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           maxLength={1000}
-          placeholder="albo wpisz polecenie"
+          placeholder="lub wpisz"
           className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
         />
         <button type="submit" disabled={busy || !text.trim()} className="rounded-xl border border-slate-300 px-4 py-2 disabled:opacity-50 dark:border-slate-700">
