@@ -93,13 +93,13 @@ export async function installLocal(): Promise<boolean> {
 
 export type Capture = { stop(): void; result: Promise<string> };
 
-/** Słuchanie lokalne (na urządzeniu). */
+/** Słuchanie lokalne (na urządzeniu). Bez `continuous` rozpoznawanie samo kończy się po ciszy. */
 export function captureLocal(maxMs: number): Capture {
   const C = ctor()!;
   const r = new C();
   r.lang = LANG;
   r.interimResults = false;
-  r.continuous = true;
+  r.continuous = false;
   r.processLocally = true;
   let text = "";
   const result = new Promise<string>((resolve, reject) => {
@@ -129,7 +129,43 @@ function pickMime(): string | null {
   return null;
 }
 
-/** Nagranie (Opus) i rozpoznanie w Speech-to-Text Twojego projektu GCP. */
+/** Parametry wykrywania końca wypowiedzi. */
+export const SILENCE_MS = 1200;
+export const NO_SPEECH_MS = 8000;
+
+/**
+ * Wykrywanie mowy i ciszy na podstawie głośności (bez wysyłania czegokolwiek).
+ * Zwraca „stop”, gdy po mowie trwa cisza `silenceMs`, albo gdy przez `noSpeechMs` nikt nic nie powiedział.
+ */
+export function silenceDetector(opts: { silenceMs?: number; noSpeechMs?: number } = {}) {
+  const silenceMs = opts.silenceMs ?? SILENCE_MS;
+  const noSpeechMs = opts.noSpeechMs ?? NO_SPEECH_MS;
+  let floor: number | null = null;
+  let spoke = false;
+  let lastLoud = 0;
+  return {
+    /** level: RMS 0–1, t: ms od początku nagrania. */
+    push(level: number, t: number): "continue" | "stop" | "no-speech" {
+      if (t < 300) {
+        floor = floor === null ? level : Math.max(floor, level);
+        return "continue";
+      }
+      const threshold = Math.max(0.02, (floor ?? 0) * 2.5);
+      if (level > threshold) {
+        spoke = true;
+        lastLoud = t;
+      }
+      if (spoke && t - lastLoud >= silenceMs) return "stop";
+      if (!spoke && t >= noSpeechMs) return "no-speech";
+      return "continue";
+    },
+    get spoke() {
+      return spoke;
+    },
+  };
+}
+
+/** Nagranie (Opus) i rozpoznanie w Speech-to-Text Twojego projektu GCP. Kończy się samo po ciszy. */
 export async function captureServer(maxMs: number, csrfToken: string): Promise<Capture> {
   const mime = pickMime();
   if (!mime) throw new Error("no-recorder");
@@ -140,11 +176,29 @@ export async function captureServer(maxMs: number, csrfToken: string): Promise<C
   const stopped = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
   rec.start();
   const timer = setTimeout(() => rec.state === "recording" && rec.stop(), maxMs);
+  // Koniec wypowiedzi: głośność z mikrofonu liczona lokalnie.
+  const audio = new AudioContext();
+  const analyser = audio.createAnalyser();
+  analyser.fftSize = 1024;
+  audio.createMediaStreamSource(stream).connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  const detector = silenceDetector();
+  const started = performance.now();
+  const poll = setInterval(() => {
+    analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    const verdict = detector.push(Math.sqrt(sum / buf.length), performance.now() - started);
+    if (verdict !== "continue" && rec.state === "recording") rec.stop();
+  }, 100);
   const result = (async () => {
     await stopped;
+    clearInterval(poll);
+    clearTimeout(timer);
+    audio.close().catch(() => undefined);
     stream.getTracks().forEach((t) => t.stop());
     const blob = new Blob(chunks, { type: mime.split(";")[0] });
-    if (blob.size < 1000) return "";
+    if (!detector.spoke || blob.size < 1000) return "";
     const res = await fetch("/api/stt", { method: "POST", headers: { "Content-Type": blob.type, "X-CSRF-Token": csrfToken }, body: blob });
     if (!res.ok) throw new Error(`stt-${res.status}`);
     return ((await res.json()) as { text?: string }).text ?? "";

@@ -40,7 +40,7 @@ const ERRORS: Record<string, string> = {
   "not-found": "Nie ma już tej akcji.",
 };
 
-/** Pasek komend: przycisk „Mów” (przytrzymaj), pole tekstowe i karty potwierdzeń. */
+/** Pasek komend: rozmowa po jednym dotknięciu „Mów”, pole tekstowe i karty potwierdzeń. */
 export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<SpeechMode | null>(null);
@@ -52,7 +52,10 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   const [second, setSecond] = useState<Record<string, string>>({});
   const conversation = useRef<string | null>(null);
   const capture = useRef<Capture | null>(null);
-  const held = useRef(false);
+  /** Trwa rozmowa: po każdej odpowiedzi znowu słuchamy, aż do ciszy albo dotknięcia „Zakończ”. */
+  const talking = useRef(false);
+  const modeRef = useRef<SpeechMode | null>(null);
+  const [inConversation, setInConversation] = useState(false);
   const csrf = useRef<string>("");
   const input = useRef<HTMLInputElement>(null);
 
@@ -75,8 +78,9 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
 
   /** Sposób rozpoznawania ustalamy dopiero przy pierwszym naciśnięciu „Mów”, nie przy wczytaniu strony. */
   async function currentMode(): Promise<SpeechMode> {
-    if (mode) return mode;
+    if (modeRef.current) return modeRef.current;
     const m = await detectMode();
+    modeRef.current = m;
     setMode(m);
     return m;
   }
@@ -93,33 +97,52 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     return null;
   }
 
-  async function startListening() {
-    if (busy || listening) return;
-    stopSpeaking();
-    setError(null);
-    held.current = true;
-    const c = await listen(MAX_LISTEN_MS);
-    if (!c) return;
+  /** Jedno wysłuchanie: kończy się samo, gdy przestaniesz mówić. Zwraca tekst albo "". */
+  async function hear(maxMs: number): Promise<string> {
+    const c = await listen(maxMs);
+    if (!c) return "";
     capture.current = c;
     setListening(true);
-    // Puszczony przycisk w czasie pytania o mikrofon: kończymy od razu.
-    if (!held.current) c.stop();
     try {
-      const heard = (await c.result).trim();
-      setListening(false);
-      if (!heard) return setError("Nic nie usłyszałem. Przytrzymaj „Mów” i powiedz polecenie.");
-      setText(heard);
-      await submit(heard);
+      return (await c.result).trim();
     } catch {
-      setListening(false);
       setError("Nie udało się rozpoznać mowy. Wpisz polecenie.");
+      return "";
+    } finally {
+      capture.current = null;
+      setListening(false);
     }
   }
 
-  function stopListening() {
-    held.current = false;
+  /** Dotknięcie „Mów”: rozmowa w pętli (słucham → odpowiadam → słucham). Ponowne dotknięcie kończy. */
+  async function toggleConversation() {
+    if (talking.current) return endConversation();
+    if (busy) return;
+    stopSpeaking();
+    setError(null);
+    talking.current = true;
+    setInConversation(true);
+    let first = true;
+    while (talking.current) {
+      const heard = await hear(MAX_LISTEN_MS);
+      if (!talking.current) break;
+      if (!heard) {
+        if (first) setError("Nic nie usłyszałem. Dotknij „Mów” i powiedz polecenie.");
+        break;
+      }
+      first = false;
+      setText(heard);
+      await submit(heard);
+    }
+    endConversation();
+  }
+
+  function endConversation() {
+    talking.current = false;
+    setInConversation(false);
     capture.current?.stop();
     capture.current = null;
+    stopSpeaking();
   }
 
   async function submit(command: string) {
@@ -140,18 +163,15 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     setActions((prev) => [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(0, 5));
     await speak(r.data.reply, await token());
     // Jedna nowa propozycja: czytamy ją i słuchamy „tak” albo „nie”.
-    if (r.data.actions.length === 1) await voiceDecision(r.data.actions[0], r.data.actions[0].summary);
+    if (r.data.actions.length === 1 && talking.current) await voiceDecision(r.data.actions[0], r.data.actions[0].summary);
   }
 
   async function voiceDecision(a: ActionView, question: string) {
-    if (mode !== "local" && mode !== "server") return;
+    const m = modeRef.current;
+    if (m !== "local" && m !== "server") return;
     await speak(`${question}. Potwierdzasz?`, await token());
-    const c = await listen(YES_NO_MS);
-    if (!c) return;
-    setListening(true);
-    const heard = await c.result.catch(() => "");
-    setListening(false);
-    const d = yesNo(heard);
+    if (!talking.current) return;
+    const d = yesNo(await hear(YES_NO_MS));
     if (d === "yes") await confirm(a);
     else if (d === "no") await reject(a);
   }
@@ -197,18 +217,12 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
       >
         <button
           type="button"
-          disabled={busy || mode === "none"}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            void startListening();
-          }}
-          onPointerUp={stopListening}
-          onPointerLeave={() => listening && stopListening()}
-          onContextMenu={(e) => e.preventDefault()}
-          className={`touch-none select-none rounded-xl px-4 py-2 text-white disabled:opacity-50 ${listening ? "bg-rose-600" : "bg-indigo-700"}`}
-          aria-pressed={listening}
+          disabled={(busy && !inConversation) || mode === "none"}
+          onClick={() => void toggleConversation()}
+          className={`select-none rounded-xl px-4 py-2 text-white disabled:opacity-50 ${inConversation ? "bg-rose-600" : "bg-indigo-700"}`}
+          aria-pressed={inConversation}
         >
-          {listening ? "Słucham…" : "Mów"}
+          {inConversation ? (listening ? "Słucham…" : "Zakończ") : "Mów"}
         </button>
         <input
           ref={input}
@@ -231,7 +245,7 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
         </p>
       )}
       {mode === "none" && <p className="mt-2 text-sm text-slate-500">Ta przeglądarka nie nagrywa dźwięku. Wpisz polecenie.</p>}
-      <p className="mt-1 text-xs text-slate-500">Przytrzymaj „Mów” (najwyżej 30 s). {mode === "local" ? "Mowa rozpoznawana na urządzeniu." : mode === "server" ? "Mowa rozpoznawana w Twoim projekcie Google Cloud." : ""}</p>
+      <p className="mt-1 text-xs text-slate-500">Dotknij „Mów” i mów. Gdy skończysz, od razu odpowiem i znowu posłucham. Dotknij jeszcze raz, żeby zakończyć. {mode === "local" ? "Mowa rozpoznawana na urządzeniu." : mode === "server" ? "Mowa rozpoznawana w Twoim projekcie Google Cloud." : ""}</p>
 
       {error && <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
       {reply && <p className="mt-3 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">{reply}</p>}
