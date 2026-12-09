@@ -105,6 +105,10 @@ export type Settings = {
   fullContentEnabled: boolean;
   /** Docelowa długość skryptu mówionego w minutach. */
   scriptMinutes: number;
+  /** Nagrywanie briefu głosem Speechify (etap 5). Wyłączone = tylko głos przeglądarki. */
+  audioEnabled: boolean;
+  /** Głos Speechify (id z listy głosów polskich). */
+  voiceId: string;
 };
 
 export const BRIEF_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"] as const;
@@ -118,6 +122,8 @@ export const DEFAULT_SETTINGS: Settings = {
   retentionDays: 14,
   fullContentEnabled: false,
   scriptMinutes: 3,
+  audioEnabled: true,
+  voiceId: "kajetan",
 };
 
 export interface SettingsStore {

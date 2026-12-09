@@ -74,6 +74,20 @@ resource "google_cloud_run_v2_service" "brief" {
         value = "brief-generate"
       }
       env {
+        # Etap 5: klucz Speechify. PLACEHOLDER = bez nagrań (aplikacja czyta głosem przeglądarki).
+        name = "SPEECHIFY_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.s["speechify-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name  = "AUDIO_BUCKET"
+        value = google_storage_bucket.audio.name
+      }
+      env {
         # Etap 4: klucze Web Push jako JSON {publicKey, privateKey}. PLACEHOLDER = powiadomienia wyłączone.
         name = "VAPID_KEYS"
         value_source {

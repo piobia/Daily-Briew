@@ -44,6 +44,17 @@ export type CalendarView = {
 /** Odnośnik m1 → wątek w Gmailu (do linku „Otwórz w Gmailu”). Zostaje na serwerze i w Twojej historii. */
 export type MailRef = { accountId: string; threadId: string; subject: string; from: string };
 
+/** Nagranie briefu: osobny plik MP3 na każdy fragment skryptu (sekcja albo jej część). */
+export type BriefAudio = {
+  status: "pending" | "ready" | "failed";
+  voiceId: string;
+  parts: { section: ScriptSection; bytes: number }[];
+  /** Znaki rozliczone przez Speechify (koszt). */
+  chars: number;
+  error: string | null;
+  updatedAt: Date;
+};
+
 export type BriefRecord = {
   id: string;
   runId: string;
@@ -63,6 +74,8 @@ export type BriefRecord = {
   refs: Record<string, MailRef>;
   screenText: string | null;
   script: Script | null;
+  /** Brak pola w starszych briefach = brak nagrania. */
+  audio?: BriefAudio | null;
   /** model = odpowiedź Claude, fallback = brief złożony przez kod. */
   source: "model" | "fallback" | null;
   fallbackReason: string | null;

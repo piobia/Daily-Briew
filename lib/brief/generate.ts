@@ -10,6 +10,7 @@ import { contentFromModel, fallbackBrief, scriptFromModel, screenText } from "./
 import { buildInput, buildUserPrompt, SYSTEM_PROMPT } from "./input";
 import { generateWithRetry, type ModelCall } from "./model";
 import type { BriefRecord } from "./types";
+import { generateAudio, type AudioDeps } from "../audio/generate";
 
 /** Dłużej niż limit żądania Cloud Run (300 s): po tym czasie poprzednia próba na pewno nie żyje. */
 export const LEASE_MS = 6 * 60_000;
@@ -87,7 +88,15 @@ export async function createRun(
   return { runId: p.runId, briefId, created: true };
 }
 
-export type GenerateDeps = { stores: Stores; data: Deps; modelCall: ModelCall | null; push?: PushSender | null; now?: () => Date };
+export type GenerateDeps = {
+  stores: Stores;
+  data: Deps;
+  modelCall: ModelCall | null;
+  push?: PushSender | null;
+  /** Speechify + Cloud Storage; null = bez nagrania (aplikacja czyta głosem przeglądarki). */
+  audio?: AudioDeps | null;
+  now?: () => Date;
+};
 
 /**
  * Generuje brief dla przebiegu. Bezpieczne przy ponowieniach: skończony przebieg
@@ -168,6 +177,10 @@ export async function runGeneration(deps: GenerateDeps, runId: string): Promise<
     });
     await stores.runs.update(run.id, { status: "done", leaseUntil: null, updatedAt: doneAt });
     await Promise.all(accounts.map((a) => stores.accounts.update(a.id, { lastBriefAt: doneAt })));
+    // Nagranie po zapisaniu tekstu: brief jest już widoczny, a powiadomienie przychodzi z gotowym audio.
+    if (deps.audio && settings.audioEnabled) {
+      await generateAudio(stores, deps.audio, run.briefId, settings.voiceId).catch((err) => log("WARNING", "audio.error", errorFields(err)));
+    }
     // Powiadomienie tylko dla briefów z harmonogramu: przy „Brief teraz” i tak patrzysz na ekran.
     if (brief.trigger === "slot" && deps.push) {
       const done = await stores.briefs.get(run.briefId);

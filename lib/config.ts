@@ -26,6 +26,12 @@ const schema = z.object({
   TASKS_QUEUE: z.string().default(""),
   /** Para kluczy VAPID jako JSON {"publicKey","privateKey"} z sekretu vapid-private-key. */
   VAPID_KEYS: z.string().trim().default(""),
+  /** Klucz Speechify z Secret Managera. „PLACEHOLDER” = nagrania wyłączone (zostaje głos przeglądarki). */
+  SPEECHIFY_API_KEY: z.string().trim().default(""),
+  /** Region API Speechify: domyślnie serwery w UE. */
+  SPEECHIFY_BASE_URL: z.string().url().default("https://eu.api.speechify.ai"),
+  /** Bucket na nagrania. Domyślnie ten z Terraformu: {projekt}-brief-audio. */
+  AUDIO_BUCKET: z.string().default(""),
 });
 
 export type AppConfig = {
@@ -47,6 +53,9 @@ export type AppConfig = {
   gcpRegion: string;
   tasksQueue: string;
   vapid: { publicKey: string; privateKey: string } | null;
+  speechifyApiKey: string;
+  speechifyBaseUrl: string;
+  audioBucket: string;
   isDev: boolean;
 };
 
@@ -77,6 +86,9 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     gcpRegion: e.GCP_REGION,
     tasksQueue: e.TASKS_QUEUE,
     vapid: parseVapid(e.VAPID_KEYS),
+    speechifyApiKey: e.SPEECHIFY_API_KEY === "PLACEHOLDER" ? "" : e.SPEECHIFY_API_KEY,
+    speechifyBaseUrl: e.SPEECHIFY_BASE_URL.replace(/\/$/, ""),
+    audioBucket: e.AUDIO_BUCKET || (e.GCP_PROJECT_ID ? `${e.GCP_PROJECT_ID}-brief-audio` : ""),
     isDev: env.NODE_ENV === "development",
   };
 }

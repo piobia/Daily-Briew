@@ -18,6 +18,7 @@ const ALLOWED_FIELDS = new Set([
   "slotId",
   "errorName",
   "errorCode",
+  "chars",
 ]);
 
 export type LogFields = Record<string, string | number | boolean | undefined>;

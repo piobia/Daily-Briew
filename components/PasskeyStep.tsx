@@ -1,6 +1,7 @@
 "use client";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { useEffect, useState } from "react";
+import { markPasskeyDevice } from "@/components/PasskeyUnlock";
 import { deviceLabel, getSession, post, type SessionInfo } from "@/lib/client/api";
 
 export function PasskeyStep() {
@@ -34,6 +35,7 @@ export function PasskeyStep() {
         const v = await post("/api/auth/passkey/register-verify", session.csrfToken, { response, deviceLabel: deviceLabel() });
         if (!v.ok) throw new Error();
       }
+      markPasskeyDevice();
       // Pełne przeładowanie, żeby serwer zobaczył nowe ciasteczko sesji.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       location.href = "/";
