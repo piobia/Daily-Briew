@@ -109,6 +109,8 @@ export type Settings = {
   audioEnabled: boolean;
   /** Głos Speechify (id z listy głosów polskich). */
   voiceId: string;
+  /** Głos Speechify do angielskiej wersji briefu. */
+  voiceIdEn: string;
 };
 
 export const BRIEF_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"] as const;
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scriptMinutes: 3,
   audioEnabled: true,
   voiceId: "kajetan",
+  voiceIdEn: "george",
 };
 
 export interface SettingsStore {

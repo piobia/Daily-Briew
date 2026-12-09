@@ -3,12 +3,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SCRIPT_SECTIONS, type BriefAudio, type Script, type ScriptSection } from "@/lib/brief/types";
 import { getSession, send } from "@/lib/client/api";
 
-const LABELS: Record<ScriptSection, string> = {
+const LABELS_PL: Record<ScriptSection, string> = {
   intro: "Wstęp",
   actionRequired: "Do załatwienia",
   calendar: "Kalendarz",
   otherEmails: "Pozostałe maile",
   proposedActions: "Proponowane działania",
+};
+const LABELS_EN: Record<ScriptSection, string> = {
+  intro: "Intro",
+  actionRequired: "Action required",
+  calendar: "Calendar",
+  otherEmails: "Other emails",
+  proposedActions: "Suggested actions",
 };
 const SPEEDS = [1, 1.25, 1.5];
 const btn = "rounded-xl border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 disabled:opacity-40";
@@ -21,6 +28,7 @@ type Props = {
   script: Script;
   autoPlay: boolean;
   onAudioChange: () => void;
+  lang?: "pl" | "en";
 };
 
 /** Odtwarzacz briefu: nagranie Speechify po fragmentach, a gdy go brak, głos przeglądarki. */
@@ -30,7 +38,8 @@ export function BriefPlayer(props: Props) {
   return <FallbackPlayer {...props} />;
 }
 
-function AudioPlayer({ briefId, title, parts, autoPlay, onAudioChange }: Props & { parts: BriefAudio["parts"] }) {
+function AudioPlayer({ briefId, title, parts, autoPlay, onAudioChange, lang = "pl" }: Props & { parts: BriefAudio["parts"] }) {
+  const LABELS = lang === "en" ? LABELS_EN : LABELS_PL;
   const ref = useRef<HTMLAudioElement>(null);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -50,12 +59,12 @@ function AudioPlayer({ briefId, title, parts, autoPlay, onAudioChange }: Props &
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.src = `/api/briefs/${briefId}/audio/${index}`;
+    el.src = `/api/briefs/${briefId}/audio/${index}${lang === "en" ? "?lang=en" : ""}`;
     el.playbackRate = speed;
     if (wantPlay.current) el.play().catch(() => setPlaying(false));
     // speed celowo poza zależnościami: zmiana prędkości nie przeładowuje pliku.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [briefId, index]);
+  }, [briefId, index, lang]);
 
   useEffect(() => {
     if (ref.current) ref.current.playbackRate = speed;
@@ -69,7 +78,7 @@ function AudioPlayer({ briefId, title, parts, autoPlay, onAudioChange }: Props &
     navigator.mediaSession.setActionHandler("pause", () => ref.current?.pause());
     navigator.mediaSession.setActionHandler("nexttrack", index < parts.length - 1 ? () => go(index + 1) : null);
     navigator.mediaSession.setActionHandler("previoustrack", index > 0 ? () => go(index - 1) : null);
-  }, [index, parts, title, go]);
+  }, [index, parts, title, go, LABELS]);
 
   function toggle() {
     const el = ref.current;
@@ -107,18 +116,18 @@ function AudioPlayer({ briefId, title, parts, autoPlay, onAudioChange }: Props &
       <p className="mt-3 text-sm">
         {LABELS[parts[index].section]} · część {index + 1} z {parts.length}
       </p>
-      {error && <Rerecord briefId={briefId} onDone={onAudioChange} text="Nagranie jest niedostępne (mogło wygasnąć)." />}
+      {error && <Rerecord briefId={briefId} lang={lang} onDone={onAudioChange} text="Nagranie jest niedostępne (mogło wygasnąć)." />}
     </section>
   );
 }
 
-function Rerecord({ briefId, onDone, text }: { briefId: string; onDone: () => void; text: string }) {
+function Rerecord({ briefId, onDone, text, lang = "pl" }: { briefId: string; onDone: () => void; text: string; lang?: "pl" | "en" }) {
   const [busy, setBusy] = useState(false);
   async function run() {
     const s = await getSession();
     if (!s) return;
     setBusy(true);
-    await send("POST", `/api/briefs/${briefId}/audio`, s.csrfToken);
+    await send("POST", `/api/briefs/${briefId}/audio${lang === "en" ? "?lang=en" : ""}`, s.csrfToken);
     setBusy(false);
     onDone();
   }
@@ -133,7 +142,7 @@ function Rerecord({ briefId, onDone, text }: { briefId: string; onDone: () => vo
 }
 
 /** Bez nagrania: czyta skrypt syntezatorem przeglądarki (polski głos telefonu). */
-function FallbackPlayer({ briefId, audio, audioConfigured, script, onAudioChange }: Props) {
+function FallbackPlayer({ briefId, audio, audioConfigured, script, onAudioChange, lang = "pl" }: Props) {
   const [speaking, setSpeaking] = useState(false);
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -141,16 +150,16 @@ function FallbackPlayer({ briefId, audio, audioConfigured, script, onAudioChange
     const synth = window.speechSynthesis;
     synth.cancel();
     const texts = SCRIPT_SECTIONS.map((s) => script[s]).filter(Boolean);
-    const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("pl"));
+    const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith(lang));
     texts.forEach((t, i) => {
       const u = new SpeechSynthesisUtterance(t);
-      u.lang = "pl-PL";
+      u.lang = lang === "en" ? "en-US" : "pl-PL";
       if (voice) u.voice = voice;
       if (i === texts.length - 1) u.onend = () => setSpeaking(false);
       synth.speak(u);
     });
     setSpeaking(true);
-  }, [script]);
+  }, [script, lang]);
 
   // Głos przeglądarki startuje tylko po dotknięciu (przeglądarki blokują go bez gestu), więc autoPlay pomijamy.
   useEffect(() => {
@@ -162,7 +171,7 @@ function FallbackPlayer({ briefId, audio, audioConfigured, script, onAudioChange
   return (
     <section className="rounded-2xl bg-indigo-50 p-5 dark:bg-indigo-950/50">
       {audio?.status === "pending" ? (
-        <p className="text-sm">Przygotowuję nagranie briefu…</p>
+        <p className="text-sm">{lang === "en" ? "Nagrywam angielską wersję…" : "Przygotowuję nagranie briefu…"}</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3">
@@ -175,8 +184,8 @@ function FallbackPlayer({ briefId, audio, audioConfigured, script, onAudioChange
               </button>
             )}
           </div>
-          {audio?.status === "failed" && audioConfigured && <Rerecord briefId={briefId} onDone={onAudioChange} text="Nagranie Speechify się nie udało." />}
-          {!audio && audioConfigured && <Rerecord briefId={briefId} onDone={onAudioChange} text="Ten brief nie ma nagrania." />}
+          {audio?.status === "failed" && audioConfigured && <Rerecord briefId={briefId} lang={lang} onDone={onAudioChange} text="Nagranie Speechify się nie udało." />}
+          {!audio && audioConfigured && <Rerecord briefId={briefId} lang={lang} onDone={onAudioChange} text="Ten brief nie ma nagrania." />}
         </>
       )}
     </section>

@@ -3,6 +3,7 @@ import { speechifySynth } from "./audio/speechify";
 import { GcsAudioStorage, type AudioStorage } from "./audio/storage";
 import { googleOAuth } from "./auth/google";
 import { anthropicModelCall } from "./brief/model";
+import { anthropicTranslateCall, type TranslateCall } from "./brief/translate";
 import type { GenerateDeps } from "./brief/generate";
 import type { AppConfig } from "./config";
 import { getKms } from "./crypto";
@@ -27,6 +28,7 @@ let overrides: {
   executor?: Executor;
   data?: ReturnType<typeof dataDeps>;
   transcribe?: Transcribe | null;
+  translate?: TranslateCall | null;
 } = {};
 /** Tylko dla testów: podstawienie modelu i kolejki. */
 export function setBriefDepsForTests(o: typeof overrides) {
@@ -98,4 +100,10 @@ export function transcriber(cfg: AppConfig): Transcribe | null {
   if (!cfg.gcpProject) return null;
   transcribeInstance ??= googleTranscribe(cfg.gcpProject);
   return transcribeInstance;
+}
+
+/** Tłumaczenie briefu na angielski (Claude) albo null bez klucza Anthropic. */
+export function translateCall(cfg: AppConfig): TranslateCall | null {
+  if ("translate" in overrides) return overrides.translate ?? null;
+  return cfg.anthropicApiKey ? anthropicTranslateCall(cfg.anthropicApiKey) : null;
 }

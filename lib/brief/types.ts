@@ -55,6 +55,18 @@ export type BriefAudio = {
   updatedAt: Date;
 };
 
+export type Lang = "pl" | "en";
+
+/** Angielska wersja briefu: powstaje dopiero po „Przetłumacz” (tekst, potem nagranie). */
+export type BriefEnglish = {
+  status: "pending" | "ready" | "failed";
+  content: BriefContent | null;
+  script: Script | null;
+  audio: BriefAudio | null;
+  error: string | null;
+  updatedAt: Date;
+};
+
 export type BriefRecord = {
   id: string;
   runId: string;
@@ -76,6 +88,8 @@ export type BriefRecord = {
   script: Script | null;
   /** Brak pola w starszych briefach = brak nagrania. */
   audio?: BriefAudio | null;
+  /** Brak pola = brief nie był tłumaczony. */
+  en?: BriefEnglish | null;
   /** model = odpowiedź Claude, fallback = brief złożony przez kod. */
   source: "model" | "fallback" | null;
   fallbackReason: string | null;

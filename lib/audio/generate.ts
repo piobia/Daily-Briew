@@ -1,4 +1,4 @@
-import type { BriefAudio } from "../brief/types";
+import type { BriefAudio, BriefRecord, Lang } from "../brief/types";
 import { errorFields, log } from "../log";
 import type { Stores } from "../store/types";
 import { scriptChunks } from "./chunks";
@@ -14,12 +14,15 @@ const CONCURRENCY = 2;
  * Nagrywa skrypt briefu: każdy fragment osobno do Cloud Storage. Błąd nagrania
  * nie psuje briefu: zostaje status „failed” i głos przeglądarki w aplikacji.
  */
-export async function generateAudio(stores: Stores, deps: AudioDeps, briefId: string, voiceId: string): Promise<BriefAudio> {
+export async function generateAudio(stores: Stores, deps: AudioDeps, briefId: string, voiceId: string, lang: Lang = "pl"): Promise<BriefAudio> {
   const brief = await stores.briefs.get(briefId);
-  if (!brief?.script) throw new Error("no-script");
-  const chunks = scriptChunks(brief.script);
+  const script = lang === "en" ? brief?.en?.script : brief?.script;
+  if (!brief || !script) throw new Error("no-script");
+  const chunks = scriptChunks(script);
+  // Angielskie nagranie siedzi w brief.en.audio, polskie w brief.audio.
+  const save = (audio: BriefAudio): Partial<BriefRecord> => (lang === "en" ? { en: { ...brief.en!, audio, updatedAt: new Date() } } : { audio });
   const pending: BriefAudio = { status: "pending", voiceId, parts: [], chars: 0, error: null, updatedAt: new Date() };
-  await stores.briefs.update(briefId, { audio: pending });
+  await stores.briefs.update(briefId, save(pending));
   try {
     const results: { bytes: number; chars: number }[] = new Array(chunks.length);
     let next = 0;
@@ -27,8 +30,8 @@ export async function generateAudio(stores: Stores, deps: AudioDeps, briefId: st
       Array.from({ length: Math.min(CONCURRENCY, chunks.length) }, async () => {
         while (next < chunks.length) {
           const i = next++;
-          const { audio, chars } = await deps.synth(chunks[i].text, voiceId);
-          await deps.storage.put(partName(briefId, i), audio);
+          const { audio, chars } = await deps.synth(chunks[i].text, voiceId, lang);
+          await deps.storage.put(partName(briefId, i, lang), audio);
           results[i] = { bytes: audio.length, chars };
         }
       }),
@@ -41,13 +44,13 @@ export async function generateAudio(stores: Stores, deps: AudioDeps, briefId: st
       error: null,
       updatedAt: new Date(),
     };
-    await stores.briefs.update(briefId, { audio: ready });
+    await stores.briefs.update(briefId, save(ready));
     log("INFO", "audio.done", { briefId, count: chunks.length, chars: ready.chars });
     return ready;
   } catch (err) {
     const code = err instanceof SpeechError ? err.code : "storage";
     const failed: BriefAudio = { ...pending, status: "failed", error: code, updatedAt: new Date() };
-    await stores.briefs.update(briefId, { audio: failed });
+    await stores.briefs.update(briefId, save(failed));
     log("WARNING", "audio.failed", { briefId, reason: code, ...errorFields(err) });
     return failed;
   }
