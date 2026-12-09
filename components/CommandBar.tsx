@@ -57,7 +57,6 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    detectMode().then(setMode);
     getSession().then((s) => (csrf.current = s?.csrfToken ?? ""));
     const onSuggest = (e: Event) => {
       setText(String((e as CustomEvent).detail ?? ""));
@@ -74,10 +73,20 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     return csrf.current;
   }
 
+  /** Sposób rozpoznawania ustalamy dopiero przy pierwszym naciśnięciu „Mów”, nie przy wczytaniu strony. */
+  async function currentMode(): Promise<SpeechMode> {
+    if (mode) return mode;
+    const m = await detectMode();
+    setMode(m);
+    return m;
+  }
+
   async function listen(maxMs: number): Promise<Capture | null> {
+    const m = await currentMode();
     try {
-      if (mode === "local") return captureLocal(maxMs);
-      if (mode === "server" || mode === "downloadable") return await captureServer(maxMs, await token());
+      if (m === "local") return captureLocal(maxMs);
+      if (m === "server" || m === "downloadable") return await captureServer(maxMs, await token());
+      setError("Ta przeglądarka nie nagrywa dźwięku. Wpisz polecenie.");
     } catch {
       setError("Brak dostępu do mikrofonu. Zezwól na mikrofon w przeglądarce albo wpisz polecenie.");
     }
@@ -188,7 +197,7 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
       >
         <button
           type="button"
-          disabled={busy || mode === "none" || mode === null}
+          disabled={busy || mode === "none"}
           onPointerDown={(e) => {
             e.preventDefault();
             void startListening();
