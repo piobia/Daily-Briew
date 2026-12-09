@@ -8,7 +8,17 @@ type MailCard = { ref: string; from: string; subject: string; preview: string | 
 type ReviewResponse = { conversationId: string; card: MailCard | null; note: string | null; action: { id: string } | null };
 type BriefItem = { id: string; createdAt: string; status: string };
 type BriefDetail = { brief?: { id: string; audio: { status: string; parts: unknown[] } | null; content: { headline: string } | null } };
+type Suggestion = { id: string; summary: string; state: "pending" | "busy" | "done" | "no" };
 type Phase = "start" | "brief" | "mails" | "done";
+
+/** Jeden fragment nagrania briefu w podanym odtwarzaczu (z szybkością mowy z nagłówka). */
+function playPart(el: HTMLAudioElement, src: string, next: () => void, blocked: () => void) {
+  el.src = src;
+  el.playbackRate = speechRate();
+  el.onended = next;
+  el.onerror = next;
+  el.play().catch(blocked);
+}
 
 /** Świeży brief do odsłuchania: z ostatnich 12 godzin. */
 const FRESH_MS = 12 * 3600_000;
@@ -27,6 +37,7 @@ export function AutoMode() {
   const [error, setError] = useState<string | null>(null);
   const [briefPart, setBriefPart] = useState<{ index: number; count: number; headline: string } | null>(null);
   const [trashed, setTrashed] = useState(0);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const csrf = useRef("");
   const conversation = useRef<string | null>(null);
   const mode = useRef<SpeechMode | null>(null);
@@ -113,13 +124,8 @@ export function AutoMode() {
     if (index >= count) return void mails();
     setBriefPart({ index, count, headline });
     setStatus("Czytam brief.");
-    const el = audio.current ?? new Audio();
-    audio.current = el;
-    el.src = `/api/briefs/${id}/audio/${index}`;
-    el.playbackRate = speechRate();
-    el.onended = () => playBrief(id, count, headline, index + 1, at);
-    el.onerror = () => playBrief(id, count, headline, index + 1, at);
-    el.play().catch(() => setStatus("Dotknij „Dalej”, żeby kontynuować."));
+    audio.current ??= new Audio();
+    playPart(audio.current, `/api/briefs/${id}/audio/${index}`, () => playBrief(id, count, headline, index + 1, at), () => setStatus("Dotknij „Dalej”, żeby kontynuować."));
   }
 
   /* ---------- maile ---------- */
@@ -142,6 +148,8 @@ export function AutoMode() {
     }
     conversation.current = r.data.conversationId;
     showCard(r.data.card);
+    setSuggestions([]);
+    if (r.data.card) void loadSuggestions(r.data.card, r.data.conversationId);
     if (!r.data.card) return finish(at, r.data.note ?? "Nie ma więcej maili.");
     await ask(at, `Od ${r.data.card.from}. ${r.data.card.subject || "Bez tematu"}. Zostawić czy usunąć?`);
   }
@@ -179,6 +187,20 @@ export function AutoMode() {
     }
     setTrashed((n) => n + 1);
     if (at === epoch.current) await nextMail(at);
+  }
+
+  /** Propozycje do kalendarza z tego maila: dochodzą w tle, nie zatrzymują rozmowy. */
+  async function loadSuggestions(c: MailCard, conversationId: string) {
+    const r = await send<{ actions: { id: string; summary: string }[] }>("POST", "/api/review/suggest", csrf.current, { ref: c.ref, conversationId });
+    if (!r.ok || cardRef.current?.ref !== c.ref) return;
+    setSuggestions(r.data.actions.map((a) => ({ id: a.id, summary: a.summary, state: "pending" })));
+  }
+
+  async function decide(sg: Suggestion, yes: boolean) {
+    setSuggestions((list) => list.map((x) => (x.id === sg.id ? { ...x, state: "busy" } : x)));
+    const r = await send<{ state?: string }>("POST", `/api/actions/${sg.id}/${yes ? "confirm" : "reject"}`, csrf.current, yes ? { step: 0 } : undefined);
+    const state: Suggestion["state"] = !r.ok ? "pending" : yes && r.data.state === "done" ? "done" : "no";
+    setSuggestions((list) => list.map((x) => (x.id === sg.id ? { ...x, state } : x)));
   }
 
   async function finish(at: number, text: string) {
@@ -267,6 +289,26 @@ export function AutoMode() {
             <p className="mt-1 text-lg">{card.subject || "(bez tematu)"}</p>
             {card.preview && <p className="mt-3 line-clamp-5 text-slate-600 dark:text-slate-400">{card.preview}</p>}
           </article>
+          {suggestions.map((sg) => (
+            <div key={sg.id} className="rounded-2xl border border-indigo-300 bg-indigo-50/60 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
+              <p className="text-sm font-medium text-indigo-800 dark:text-indigo-200">📅 Propozycja do kalendarza</p>
+              <p className="mt-1">{sg.summary}</p>
+              {sg.state === "done" ? (
+                <p className="mt-2 text-emerald-700 dark:text-emerald-400">✓ Dodano</p>
+              ) : sg.state === "no" ? (
+                <p className="mt-2 text-slate-500">Pominięte</p>
+              ) : (
+                <div className="mt-3 flex gap-2">
+                  <button onClick={() => void decide(sg, true)} disabled={sg.state === "busy"} className="flex-1 rounded-xl bg-indigo-700 py-3 font-medium text-white disabled:opacity-50">
+                    Dodaj
+                  </button>
+                  <button onClick={() => void decide(sg, false)} disabled={sg.state === "busy"} className="flex-1 rounded-xl border border-slate-300 py-3 dark:border-slate-700">
+                    Nie
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
           <div className="mt-auto grid grid-cols-2 gap-3">
             <button onClick={() => press("keep")} className={`${big} border-2 border-slate-300 dark:border-slate-600`}>
               Zostaw

@@ -1,3 +1,4 @@
+import { anthropicSuggestCall, type SuggestCall } from "./commands/suggest";
 import type { AudioDeps } from "./audio/generate";
 import { speechifySynth } from "./audio/speechify";
 import { GcsAudioStorage, type AudioStorage } from "./audio/storage";
@@ -29,6 +30,7 @@ let overrides: {
   data?: ReturnType<typeof dataDeps>;
   transcribe?: Transcribe | null;
   translate?: TranslateCall | null;
+  suggest?: SuggestCall | null;
 } = {};
 /** Tylko dla testów: podstawienie modelu i kolejki. */
 export function setBriefDepsForTests(o: typeof overrides) {
@@ -106,4 +108,10 @@ export function transcriber(cfg: AppConfig): Transcribe | null {
 export function translateCall(cfg: AppConfig): TranslateCall | null {
   if ("translate" in overrides) return overrides.translate ?? null;
   return cfg.anthropicApiKey ? anthropicTranslateCall(cfg.anthropicApiKey) : null;
+}
+
+/** Propozycje wpisów do kalendarza z maila; null bez klucza Anthropic. */
+export function suggestCall(cfg: AppConfig): SuggestCall | null {
+  if ("suggest" in overrides) return overrides.suggest ?? null;
+  return cfg.anthropicApiKey ? anthropicSuggestCall(cfg.anthropicApiKey) : null;
 }

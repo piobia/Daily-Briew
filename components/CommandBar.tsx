@@ -213,7 +213,10 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     setConversation(r.data.conversationId);
     setText("");
     setReply(r.data.reply);
-    if (r.data.mail !== undefined && r.data.mail !== null) setCard(r.data.mail);
+    if (r.data.mail !== undefined && r.data.mail !== null) {
+      setCard(r.data.mail);
+      void suggest(r.data.mail);
+    }
     setActions((prev) => [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(0, 5));
     const only = r.data.actions.length === 1 ? r.data.actions[0] : null;
     const trash = only?.tool === "trash_email" && talking.current;
@@ -262,6 +265,7 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     if (!r.ok) return setError("Nie udało się pobrać następnego maila.");
     setConversation(r.data.conversationId);
     setCard(r.data.card);
+    if (r.data.card) void suggest(r.data.card);
     const say = r.data.card ? `Od ${r.data.card.from}. ${r.data.card.subject}` : (r.data.note ?? "Nie ma więcej maili.");
     setReply(r.data.card ? null : say);
     await speak(say, await token());
@@ -286,6 +290,15 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     if (!done.ok || done.data.state !== "done") return setError(done.ok ? (done.data.action.result ?? "Nie udało się.") : "Nie udało się przenieść do kosza.");
     if (at !== epoch.current) return;
     await quickNext();
+  }
+
+  /** Propozycje wpisów do kalendarza z pokazanego maila: dochodzą w tle, gdy karta już jest na ekranie. */
+  async function suggest(c: MailCard) {
+    const id = conversation.current;
+    if (!id) return;
+    const r = await send<{ actions: ActionView[] }>("POST", "/api/review/suggest", await token(), { ref: c.ref, conversationId: id });
+    if (!r.ok || !r.data.actions.length) return;
+    setActions((prev) => [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(0, 5));
   }
 
   async function dismiss(a: ActionView) {
