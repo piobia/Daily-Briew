@@ -468,3 +468,20 @@ describe("etap 6: mowa", () => {
   });
 });
 
+
+describe("etap 6: koniec wypowiedzi", () => {
+  it("cisza po mowie kończy nagrywanie, a brak mowy kończy po 8 s", async () => {
+    const { silenceDetector } = await import("@/lib/client/speech");
+    const d = silenceDetector();
+    for (let t = 0; t < 300; t += 100) expect(d.push(0.005, t)).toBe("continue");
+    expect(d.push(0.2, 400)).toBe("continue"); // mowa
+    expect(d.push(0.2, 1000)).toBe("continue");
+    expect(d.push(0.004, 1500)).toBe("continue"); // krótka pauza
+    expect(d.push(0.004, 2300)).toBe("stop"); // 1,2 s ciszy
+    const quiet = silenceDetector();
+    expect(quiet.push(0.005, 0)).toBe("continue");
+    expect(quiet.push(0.006, 5000)).toBe("continue");
+    expect(quiet.push(0.006, 8000)).toBe("no-speech");
+    expect(quiet.spoke).toBe(false);
+  });
+});
