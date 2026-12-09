@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { listPolishVoices, type Voice } from "@/lib/audio/speechify";
-import { jsonError, requireSession } from "@/lib/guard";
+import { listPolishVoices, mergeVoices, POLISH_STAFF_PICKS, type Voice } from "@/lib/audio/speechify";
+import { requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
@@ -14,10 +14,13 @@ export async function GET(req: NextRequest) {
   if (!g.cfg.speechifyApiKey) return NextResponse.json({ configured: false, voices: [] });
   if (!cache || Date.now() - cache.at > 3600_000) {
     try {
-      cache = { at: Date.now(), voices: await listPolishVoices(g.cfg.speechifyApiKey, g.cfg.speechifyBaseUrl) };
+      const fromApi = await listPolishVoices(g.cfg.speechifyApiKey, g.cfg.speechifyBaseUrl);
+      log("INFO", "audio.voices", { count: fromApi.length });
+      cache = { at: Date.now(), voices: mergeVoices(fromApi) };
     } catch (err) {
+      // Lista z API niedostępna: zostają głosy polecane (bez zapisu w pamięci, spróbujemy przy następnym wejściu).
       log("WARNING", "audio.voices-error", errorFields(err));
-      return jsonError(502, "voices-unavailable");
+      return NextResponse.json({ configured: true, voices: POLISH_STAFF_PICKS });
     }
   }
   return NextResponse.json({ configured: true, voices: cache.voices });

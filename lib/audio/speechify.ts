@@ -60,12 +60,26 @@ export function speechifySynth(apiKey: string, baseUrl: string, fetcher: Fetcher
   };
 }
 
-/** Polskie głosy działające na modelu simba-3.5 (najpierw polecane przez Speechify). */
+/** Polskie głosy polecane przez Speechify: pokazujemy je zawsze, nawet gdy lista z API się nie wczyta. */
+export const POLISH_STAFF_PICKS: Voice[] = [
+  { id: "kajetan", name: "Kajetan", gender: "male" },
+  { id: "iga", name: "Iga", gender: "female" },
+  { id: "tymon", name: "Tymon", gender: "male" },
+  { id: "jagna", name: "Jagna", gender: "female" },
+];
+
+/** Polskie głosy: najpierw polecane, potem reszta z API (bez duplikatów). */
+export function mergeVoices(fromApi: Voice[]): Voice[] {
+  const seen = new Set<string>();
+  return [...POLISH_STAFF_PICKS, ...fromApi].filter((v) => !seen.has(v.id) && (seen.add(v.id), true));
+}
+
+/** Głosy z API Speechify o polskim locale (wszystkie działają na simba-3.5). */
 export async function listPolishVoices(apiKey: string, baseUrl: string, fetcher: Fetcher = fetch): Promise<Voice[]> {
   const out: Voice[] = [];
   let cursor = "";
   for (let page = 0; page < 5; page++) {
-    const q = new URLSearchParams({ locale: LANGUAGE, model: SPEECH_MODEL, limit: "200", type: "shared" });
+    const q = new URLSearchParams({ locale: "pl", limit: "200" });
     if (cursor) q.set("cursor", cursor);
     const res = await fetcher(`${baseUrl}/v1/voices?${q}`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new SpeechError(codeFor(res.status), res.status);

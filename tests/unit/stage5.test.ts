@@ -66,8 +66,16 @@ describe("klient Speechify", () => {
     const urls: string[] = [];
     const voices = await listPolishVoices("k", "https://x", (async (u: string) => (urls.push(u), new Response(JSON.stringify(pages[urls.length - 1])))) as never);
     expect(voices.map((v) => v.id)).toEqual(["kajetan", "iga"]);
-    expect(urls[0]).toContain("locale=pl-PL");
+    expect(urls[0]).toContain("locale=pl");
     expect(urls[1]).toContain("cursor=c2");
+  });
+});
+
+describe("lista głosów do wyboru", () => {
+  it("polecane polskie głosy zawsze na początku, bez duplikatów", async () => {
+    const { mergeVoices } = await import("@/lib/audio/speechify");
+    const list = mergeVoices([{ id: "iga", name: "Iga", gender: "female" }, { id: "nowy", name: "Nowy", gender: "male" }]);
+    expect(list.map((v) => v.id)).toEqual(["kajetan", "iga", "tymon", "jagna", "nowy"]);
   });
 });
 
@@ -232,7 +240,10 @@ describe("logowanie samym passkeyem na znanym urządzeniu", () => {
     await stores.passkeys.add(passkey);
     const opt = await unlockOptions.POST(request("/api/auth/passkey/unlock-options", { method: "POST", headers: sameOrigin }));
     expect(opt.status).toBe(200);
-    expect((await opt.json()).challenge).toBeTruthy();
+    const body = await opt.json();
+    expect(body.challenge).toBeTruthy();
+    // Bez listy kluczy: telefon sam pokazuje swoje passkeye zamiast proponować klucz NFC.
+    expect(body.allowCredentials ?? []).toEqual([]);
     const pre = cookieOf(opt);
     expect((await stores.sessions.get(hashSessionId(pre)))?.stage).toBe("pre");
     // Sesja wstępna nie daje dostępu do danych.
