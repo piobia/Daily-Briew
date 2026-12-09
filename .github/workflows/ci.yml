@@ -50,7 +50,7 @@ jobs:
       - name: Budowa i wysyłka obrazu
         run: |
           gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
-          docker build -t "$IMAGE:${{ github.sha }}" .
+          docker build --build-arg APP_BUILD=${{ github.run_number }} --build-arg APP_SHA=${{ github.sha }} -t "$IMAGE:${{ github.sha }}" .
           docker push "$IMAGE:${{ github.sha }}"
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}")
           echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"

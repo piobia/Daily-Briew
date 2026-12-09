@@ -7,6 +7,9 @@ RUN npm ci --ignore-scripts
 FROM node:22-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
+ARG APP_BUILD
+ARG APP_SHA
+ENV APP_BUILD=$APP_BUILD APP_SHA=$APP_SHA
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
