@@ -8,7 +8,7 @@ export default function PrivacyPage() {
     <article className="mt-10 space-y-4 leading-relaxed">
       <h1 className="text-2xl font-semibold">Polityka prywatności i warunki korzystania</h1>
       <p>
-        Brief to prywatna aplikacja jednego użytkownika, właściciela domeny certisec.pl. Nie jest udostępniana publicznie:
+        Brief to prywatna aplikacja jednego użytkownika, właściciela domeny certisec.net. Nie jest udostępniana publicznie:
         logowanie jest możliwe tylko z kont Google z zamkniętej listy dozwolonych.
       </p>
       <h2 className="text-xl font-semibold">Jakie dane są przetwarzane</h2>
@@ -38,7 +38,7 @@ export default function PrivacyPage() {
       <h2 className="text-xl font-semibold">Usunięcie danych</h2>
       <p>
         Dostęp można w każdej chwili cofnąć na stronie myaccount.google.com/permissions. Kontakt w sprawie danych: właściciel
-        domeny certisec.pl.
+        domeny certisec.net.
       </p>
     </article>
   );
