@@ -5,6 +5,7 @@ import { getJson } from "@/lib/client/api";
 
 type Mail = {
   id: string;
+  threadId: string;
   accountId: string;
   from: { name: string; address: string };
   subject: string;
@@ -21,6 +22,12 @@ type Preview = {
   conflicts: { a: string; b: string }[];
   shortGaps: { before: string; after: string; minutes: number }[];
 };
+
+/** Wątek w Gmailu na właściwym koncie (authuser = adres konta). */
+function gmailUrl(email: string | undefined, threadId: string): string {
+  const user = email ? `?authuser=${encodeURIComponent(email)}` : "";
+  return `https://mail.google.com/mail/${user}#all/${encodeURIComponent(threadId)}`;
+}
 
 const ERRORS: Record<string, string> = {
   needs_reconnect: "wymaga ponownego podłączenia",
@@ -109,7 +116,13 @@ export function DataPreview() {
         <ul className="mt-2 space-y-2">
           {data.mails.length === 0 && <li className="text-slate-500">Brak nowych maili (po filtrach).</li>}
           {data.mails.map((m) => (
-            <li key={`${m.accountId}-${m.id}`} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+            <li key={`${m.accountId}-${m.id}`}>
+              <a
+                href={gmailUrl(acc(m.accountId)?.email, m.threadId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block rounded-xl border border-slate-200 p-3 transition hover:border-indigo-300 hover:bg-indigo-50/50 dark:border-slate-800 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/30"
+              >
               <div className="flex items-center gap-2 text-sm text-slate-500">
                 <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: acc(m.accountId)?.color }} />
                 {m.from.name} · {time(m.date)}
@@ -122,6 +135,8 @@ export function DataPreview() {
               </div>
               <p className="font-medium">{m.subject}</p>
               {m.snippet && <p className="text-sm text-slate-600 dark:text-slate-400">{m.snippet}</p>}
+              <p className="mt-1 text-sm font-medium text-indigo-700 dark:text-indigo-300">Otwórz w Gmailu ↗</p>
+              </a>
             </li>
           ))}
         </ul>
