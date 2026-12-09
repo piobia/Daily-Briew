@@ -240,7 +240,10 @@ describe("logowanie samym passkeyem na znanym urządzeniu", () => {
     await stores.passkeys.add(passkey);
     const opt = await unlockOptions.POST(request("/api/auth/passkey/unlock-options", { method: "POST", headers: sameOrigin }));
     expect(opt.status).toBe(200);
-    expect((await opt.json()).challenge).toBeTruthy();
+    const body = await opt.json();
+    expect(body.challenge).toBeTruthy();
+    // Bez listy kluczy: telefon sam pokazuje swoje passkeye zamiast proponować klucz NFC.
+    expect(body.allowCredentials ?? []).toEqual([]);
     const pre = cookieOf(opt);
     expect((await stores.sessions.get(hashSessionId(pre)))?.stage).toBe("pre");
     // Sesja wstępna nie daje dostępu do danych.

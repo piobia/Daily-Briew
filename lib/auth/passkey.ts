@@ -41,7 +41,7 @@ export async function registrationOptions(stores: Stores, cfg: AppConfig, hash: 
     userDisplayName: "Brief",
     attestationType: "none",
     excludeCredentials: existing.map((p) => ({ id: p.id, transports: p.transports as AuthenticatorTransport[] })),
-    authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
+    authenticatorSelection: { residentKey: "required", userVerification: "required" },
   });
   await stores.sessions.update(hash, { webauthn: { challenge: options.challenge, kind: "register", createdAt: now } });
   return options;
@@ -91,11 +91,16 @@ export async function verifyRegistration(
   return { ok: true, cookieId: null };
 }
 
-export async function authenticationOptions(stores: Stores, cfg: AppConfig, hash: string, now = new Date()) {
+/**
+ * Opcje logowania passkeyem. `discoverable`: bez listy dozwolonych kluczy, więc telefon
+ * sam pokazuje swoje passkeye dla tej domeny (z listą Android potrafi od razu zaproponować
+ * klucz NFC). Weryfikacja i tak przyjmuje tylko passkeye zapisane w bazie.
+ */
+export async function authenticationOptions(stores: Stores, cfg: AppConfig, hash: string, now = new Date(), opts: { discoverable?: boolean } = {}) {
   const existing = await stores.passkeys.list();
   const options = await generateAuthenticationOptions({
     rpID: rpId(cfg),
-    allowCredentials: existing.map((p) => ({ id: p.id, transports: p.transports as AuthenticatorTransport[] })),
+    allowCredentials: opts.discoverable ? [] : existing.map((p) => ({ id: p.id, transports: p.transports as AuthenticatorTransport[] })),
     userVerification: "required",
   });
   await stores.sessions.update(hash, { webauthn: { challenge: options.challenge, kind: "authenticate", createdAt: now } });

@@ -19,6 +19,6 @@ export async function POST(req: NextRequest) {
   const stores = getStores();
   if ((await stores.passkeys.list()).length === 0) return jsonError(409, "no-passkey");
   const s = await createSession(stores.sessions, cfg, { stage: "pre", oauth: null });
-  const options = await authenticationOptions(stores, cfg, s.hash);
+  const options = await authenticationOptions(stores, cfg, s.hash, new Date(), { discoverable: true });
   return withSessionCookie(NextResponse.json(options, { headers: { "Cache-Control": "private, no-store" } }), cfg, s.id, cfg.preAuthMs);
 }
