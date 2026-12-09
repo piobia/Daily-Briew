@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Brand } from "@/components/Logo";
 import { SpeedControl } from "@/components/SpeedControl";
+import { ThemeControl } from "@/components/ThemeControl";
 
 /** Strony bez zalogowanej sesji: bez zębatki i strzałki. */
 const PUBLIC = ["/login", "/passkey", "/prywatnosc"];
@@ -32,7 +33,8 @@ export function AppHeader() {
       <Link href={isPublic ? "/login" : "/"} className="absolute left-1/2 -translate-x-1/2" aria-label="DailyBrief, strona główna">
         <Brand />
       </Link>
-      <div>
+      <div className="flex items-center">
+        {!isPublic && <ThemeControl />}
         {!isPublic && (
           <Link href="/ustawienia" className={iconBtn} aria-label="Ustawienia" aria-current={path === "/ustawienia" ? "page" : undefined}>
             <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>

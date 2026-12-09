@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+/* Tryb ciemny: z ustawienia telefonu, chyba że wybrano „Jasny” albo „Ciemny” (atrybut data-theme na <html>). */
+@custom-variant dark {
+  &:where(html[data-theme="dark"], html[data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(html:not([data-theme="light"]), html:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
 :root {
   color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
