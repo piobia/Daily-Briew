@@ -24,7 +24,7 @@ describe("nagłówki bezpieczeństwa", () => {
     expect(res.headers.get("content-security-policy")).toMatch(/nonce-/);
     expect(res.headers.get("strict-transport-security")).toContain("max-age=63072000");
     expect(res.headers.get("x-robots-tag")).toContain("noindex");
-    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(res.headers.get("referrer-policy")).toBe("same-origin");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });

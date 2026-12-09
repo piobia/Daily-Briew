@@ -2,7 +2,9 @@
 export function baseSecurityHeaders(isDev: boolean): Record<string, string> {
   const h: Record<string, string> = {
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    // "same-origin", nie "no-referrer": przy no-referrer przeglądarka wysyła w POST nagłówek
+    // `Origin: null`, a sprawdzenie Origin (CSRF) odrzuca wtedy każde żądanie. Na zewnątrz nic nie wycieka.
+    "Referrer-Policy": "same-origin",
     "X-Frame-Options": "DENY",
     "Permissions-Policy": "microphone=(self), camera=(), geolocation=(), payment=()",
     "Cross-Origin-Opener-Policy": "same-origin",
