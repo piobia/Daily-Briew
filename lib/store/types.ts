@@ -1,3 +1,5 @@
+import type { BriefRecord } from "../brief/types";
+
 export type Stage = "pre" | "google" | "full";
 
 export type OAuthPending = {
@@ -95,12 +97,27 @@ export type Settings = {
   exclusions: { senders: string[]; domains: string[]; labels: string[] };
   /** Próg „krótkiej przerwy” między spotkaniami w minutach. */
   shortGapMinutes: number;
+  /** Model Claude piszący brief. */
+  model: BriefModel;
+  /** Ile dni trzymamy briefy w historii (1–30). */
+  retentionDays: number;
+  /** Pełna treść (do 4000 znaków) tylko dla ważnych maili, poza kontami „tylko metadane”. */
+  fullContentEnabled: boolean;
+  /** Docelowa długość skryptu mówionego w minutach. */
+  scriptMinutes: number;
 };
+
+export const BRIEF_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"] as const;
+export type BriefModel = (typeof BRIEF_MODELS)[number];
 
 export const DEFAULT_SETTINGS: Settings = {
   vip: [],
   exclusions: { senders: [], domains: [], labels: [] },
   shortGapMinutes: 10,
+  model: "claude-sonnet-5-5",
+  retentionDays: 14,
+  fullContentEnabled: false,
+  scriptMinutes: 3,
 };
 
 export interface SettingsStore {
@@ -108,9 +125,44 @@ export interface SettingsStore {
   put(s: Settings): Promise<void>;
 }
 
+export type RunStatus = "queued" | "generating" | "done" | "failed";
+
+/** Jeden przebieg generowania. Klucz: {slotId}_{data} albo manual_{minuta}. */
+export type RunRecord = {
+  id: string;
+  briefId: string;
+  status: RunStatus;
+  attempts: number;
+  /** Do kiedy przebieg jest „zajęty” przez instancję, która go generuje. */
+  leaseUntil: Date | null;
+  error: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  expireAt: Date;
+};
+
+export interface RunStore {
+  /** Tworzy przebieg; false, gdy już istnieje (idempotencja). */
+  create(rec: RunRecord): Promise<boolean>;
+  get(id: string): Promise<RunRecord | null>;
+  /** Przejmuje przebieg do generowania (transakcja). null, gdy już skończony albo zajęty. */
+  claim(id: string, now: Date, leaseMs: number): Promise<RunRecord | null>;
+  update(id: string, patch: Partial<RunRecord>): Promise<void>;
+}
+
+export interface BriefStore {
+  create(rec: BriefRecord): Promise<void>;
+  get(id: string): Promise<BriefRecord | null>;
+  /** Najnowsze najpierw. cursor = createdAt ostatniego elementu poprzedniej strony (ms). */
+  list(p: { limit: number; before?: Date; now: Date }): Promise<BriefRecord[]>;
+  update(id: string, patch: Partial<BriefRecord>): Promise<void>;
+}
+
 export type Stores = {
   sessions: SessionStore;
   passkeys: PasskeyStore;
   accounts: AccountStore;
   settings: SettingsStore;
+  runs: RunStore;
+  briefs: BriefStore;
 };

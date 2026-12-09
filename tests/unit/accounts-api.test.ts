@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encryptToken } from "@/lib/crypto/envelope";
 import { setKmsForTests } from "@/lib/crypto";
-import type { AccountRecord, Stores } from "@/lib/store/types";
+import { DEFAULT_SETTINGS, type AccountRecord, type Stores } from "@/lib/store/types";
 import { fakeFetch, fakeGoogle, testKms } from "../fakes";
 import { apiRequest, fullSession, request, useTestEnv } from "../helpers";
 
@@ -138,6 +138,7 @@ describe("API kont i ustawień", () => {
     );
     expect(res.status).toBe(200);
     expect(await stores.settings.get()).toEqual({
+      ...DEFAULT_SETTINGS,
       vip: ["anna@klient.pl"],
       exclusions: { senders: [], domains: ["bank.pl"], labels: ["newslettery"] },
       shortGapMinutes: 15,
@@ -167,7 +168,7 @@ describe("API kont i ustawień", () => {
 
     it("wykluczone maile odpadają, VIP jest ważny, kalendarz z wybranych", async () => {
       await seedAccount(stores);
-      await stores.settings.put({ vip: ["@klient.pl"], exclusions: { senders: [], domains: ["bank.pl"], labels: [] }, shortGapMinutes: 10 });
+      await stores.settings.put({ ...DEFAULT_SETTINGS, vip: ["@klient.pl"], exclusions: { senders: [], domains: ["bank.pl"], labels: [] }, shortGapMinutes: 10 });
       const calls: string[] = [];
       vi.stubGlobal("fetch", gmailAndCalendar(calls));
       const res = await previewRoute.GET(apiRequest("/api/preview", s));

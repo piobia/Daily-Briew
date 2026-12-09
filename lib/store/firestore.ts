@@ -1,10 +1,14 @@
 import { Firestore, Timestamp } from "@google-cloud/firestore";
+import type { BriefRecord } from "../brief/types";
 import {
   DEFAULT_SETTINGS,
   type AccountRecord,
   type AccountStore,
   type PasskeyRecord,
+  type BriefStore,
   type PasskeyStore,
+  type RunRecord,
+  type RunStore,
   type SessionRecord,
   type SessionStore,
   type Settings,
@@ -109,6 +113,71 @@ class FirestoreSettingsStore implements SettingsStore {
   }
 }
 
+/** Kod Firestore dla „dokument już istnieje”. */
+const ALREADY_EXISTS = 6;
+
+class FirestoreRunStore implements RunStore {
+  constructor(private db: Firestore) {}
+  private ref(id: string) {
+    return this.db.collection("runs").doc(id);
+  }
+  async create(rec: RunRecord) {
+    try {
+      await this.ref(rec.id).create(rec);
+      return true;
+    } catch (err) {
+      if ((err as { code?: number }).code === ALREADY_EXISTS) return false;
+      throw err;
+    }
+  }
+  async get(id: string) {
+    const snap = await this.ref(id).get();
+    return snap.exists ? revive<RunRecord>(snap.data()) : null;
+  }
+  async claim(id: string, now: Date, leaseMs: number) {
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(this.ref(id));
+      if (!snap.exists) return null;
+      const r = revive<RunRecord>(snap.data());
+      if (r.status === "done" || r.status === "failed") return null;
+      if (r.status === "generating" && r.leaseUntil && r.leaseUntil > now) return null;
+      const patch = { status: "generating" as const, attempts: r.attempts + 1, leaseUntil: new Date(now.getTime() + leaseMs), updatedAt: now };
+      tx.update(this.ref(id), patch);
+      return { ...r, ...patch };
+    });
+  }
+  async update(id: string, patch: Partial<RunRecord>) {
+    await this.ref(id).update(patch);
+  }
+}
+
+class FirestoreBriefStore implements BriefStore {
+  constructor(private db: Firestore) {}
+  private col() {
+    return this.db.collection("briefs");
+  }
+  async create(rec: BriefRecord) {
+    await this.col().doc(rec.id).create(rec);
+  }
+  async get(id: string) {
+    const snap = await this.col().doc(id).get();
+    return snap.exists ? revive<BriefRecord>(snap.data()) : null;
+  }
+  async list(p: { limit: number; before?: Date; now: Date }) {
+    let q = this.col().orderBy("createdAt", "desc");
+    if (p.before) q = q.where("createdAt", "<", p.before);
+    // TTL Firestore kasuje z opóźnieniem, więc wygasłe odfiltrowujemy sami.
+    const snap = await q.limit(p.limit * 2).get();
+    return snap.docs
+      .map((d) => revive<BriefRecord>(d.data()))
+      .filter((r) => r.expireAt > p.now)
+      .slice(0, p.limit);
+  }
+  async update(id: string, patch: Partial<BriefRecord>) {
+    await this.col().doc(id).update(patch);
+  }
+}
+
 let db: Firestore | null = null;
 export function firestore(): Firestore {
   // Projekt i dane logowania pochodzą z Cloud Run (ADC) albo z emulatora
@@ -123,5 +192,7 @@ export function firestoreStores(instance: Firestore = firestore()): Stores {
     passkeys: new FirestorePasskeyStore(instance),
     accounts: new FirestoreAccountStore(instance),
     settings: new FirestoreSettingsStore(instance),
+    runs: new FirestoreRunStore(instance),
+    briefs: new FirestoreBriefStore(instance),
   };
 }

@@ -20,6 +20,10 @@ const schema = z.object({
   KMS_KEY_NAME: z.string().default(""),
   /** Tylko praca lokalna: klucz 32 bajty w base64 zamiast Cloud KMS. */
   LOCAL_KMS_KEY: z.string().default(""),
+  /** Klucz API Claude z Secret Managera. „PLACEHOLDER” = jeszcze nieustawiony. */
+  ANTHROPIC_API_KEY: z.string().trim().default(""),
+  /** Kolejka Cloud Tasks generowania. Pusta = generowanie w samym żądaniu (praca lokalna). */
+  TASKS_QUEUE: z.string().default(""),
 });
 
 export type AppConfig = {
@@ -36,6 +40,10 @@ export type AppConfig = {
   store: "firestore" | "memory";
   kmsKeyName: string;
   localKmsKey: string;
+  anthropicApiKey: string;
+  gcpProject: string;
+  gcpRegion: string;
+  tasksQueue: string;
   isDev: boolean;
 };
 
@@ -61,6 +69,10 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
       e.KMS_KEY_NAME ||
       (e.GCP_PROJECT_ID ? `projects/${e.GCP_PROJECT_ID}/locations/${e.GCP_REGION}/keyRings/brief/cryptoKeys/oauth-tokens` : ""),
     localKmsKey: e.LOCAL_KMS_KEY,
+    anthropicApiKey: e.ANTHROPIC_API_KEY === "PLACEHOLDER" ? "" : e.ANTHROPIC_API_KEY,
+    gcpProject: e.GCP_PROJECT_ID,
+    gcpRegion: e.GCP_REGION,
+    tasksQueue: e.TASKS_QUEUE,
     isDev: env.NODE_ENV === "development",
   };
 }

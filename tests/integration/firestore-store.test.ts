@@ -1,6 +1,7 @@
 import { Firestore } from "@google-cloud/firestore";
 import { describe, expect, it } from "vitest";
 import { firestoreStores } from "@/lib/store/firestore";
+import { DEFAULT_SETTINGS } from "@/lib/store/types";
 
 /** Uruchamiane przez `npm run test:emulator` (emulator Firestore). */
 const enabled = !!process.env.FIRESTORE_EMULATOR_HOST;
@@ -68,7 +69,55 @@ describe.skipIf(!enabled)("Firestore: sesje i passkeye", () => {
   it("ustawienia: domyślne wartości i zapis", async () => {
     const s = await stores.settings.get();
     expect(s.shortGapMinutes).toBeGreaterThanOrEqual(0);
-    await stores.settings.put({ vip: ["@k.pl"], exclusions: { senders: [], domains: ["bank.pl"], labels: [] }, shortGapMinutes: 5 });
-    expect(await stores.settings.get()).toEqual({ vip: ["@k.pl"], exclusions: { senders: [], domains: ["bank.pl"], labels: [] }, shortGapMinutes: 5 });
+    const next = { ...DEFAULT_SETTINGS, vip: ["@k.pl"], exclusions: { senders: [], domains: ["bank.pl"], labels: [] }, shortGapMinutes: 5 };
+    await stores.settings.put(next);
+    expect(await stores.settings.get()).toEqual(next);
+  });
+
+  it("przebiegi: create jest idempotentne, claim przejmuje raz", async () => {
+    const t = new Date("2026-12-10T06:50:00Z");
+    const run = { id: "poranny_2026-12-10", briefId: "b1", status: "queued" as const, attempts: 0, leaseUntil: null, error: null, createdAt: t, updatedAt: t, expireAt: new Date(t.getTime() + 86400_000) };
+    expect(await stores.runs.create(run)).toBe(true);
+    expect(await stores.runs.create(run)).toBe(false);
+    const claimed = await stores.runs.claim(run.id, t, 600_000);
+    expect(claimed).toMatchObject({ status: "generating", attempts: 1 });
+    expect(await stores.runs.claim(run.id, new Date(t.getTime() + 60_000), 600_000)).toBeNull();
+    // Po wygaśnięciu dzierżawy ponowienie może przejąć przebieg.
+    expect(await stores.runs.claim(run.id, new Date(t.getTime() + 700_000), 600_000)).toMatchObject({ attempts: 2 });
+    await stores.runs.update(run.id, { status: "done" });
+    expect(await stores.runs.claim(run.id, new Date(t.getTime() + 2_000_000), 600_000)).toBeNull();
+  });
+
+  it("briefy: lista od najnowszych, bez wygasłych, ze stronicowaniem", async () => {
+    const base = new Date("2026-12-10T07:00:00Z");
+    const mk = (id: string, minutes: number, expired = false) => ({
+      id,
+      runId: id,
+      trigger: "manual" as const,
+      status: "done" as const,
+      createdAt: new Date(base.getTime() + minutes * 60_000),
+      expireAt: expired ? new Date(base.getTime() - 1) : new Date(base.getTime() + 86400_000),
+      window: { mailsFrom: base, calendarFrom: base, calendarTo: base },
+      accounts: [],
+      content: null,
+      calendar: null,
+      refs: { m1: { accountId: "a", threadId: "t", subject: "s", from: "f" } },
+      screenText: null,
+      script: null,
+      source: null,
+      fallbackReason: null,
+      model: null,
+      usage: null,
+      stats: null,
+      error: null,
+    });
+    for (const b of [mk("bA", 1), mk("bB", 2), mk("bC", 3, true), mk("bD", 4)]) await stores.briefs.create(b);
+    const page = await stores.briefs.list({ limit: 2, now: base });
+    expect(page.map((b) => b.id)).toEqual(["bD", "bB"]);
+    const older = await stores.briefs.list({ limit: 2, before: page[1].createdAt, now: base });
+    expect(older.map((b) => b.id)).toEqual(["bA"]);
+    const got = await stores.briefs.get("bA");
+    expect(got?.window.mailsFrom).toBeInstanceOf(Date);
+    expect(got?.refs.m1.threadId).toBe("t");
   });
 });

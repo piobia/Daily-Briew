@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { BriefNow } from "@/components/BriefNow";
 import { HomeActions } from "@/components/HomeActions";
+import { getStores } from "@/lib/store";
 import { requireFullSession } from "@/lib/page-session";
 
 const SHORTCUT_NOTES: Record<string, string> = {
-  "brief-teraz": "„Brief teraz” zacznie działać w etapie 3.",
+  "brief-teraz": "Kliknij „Brief teraz” poniżej.",
   mow: "Komendy głosowe („Mów”) zaczną działać w etapie 6.",
 };
 
@@ -11,6 +13,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
   const s = await requireFullSession();
   const { akcja } = await searchParams;
   const note = akcja ? SHORTCUT_NOTES[akcja] : null;
+  const [latest] = await getStores().briefs.list({ limit: 1, now: new Date() });
   return (
     <div className="space-y-6">
       <header className="flex items-baseline justify-between">
@@ -20,9 +23,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       {note && <p className="rounded-lg bg-indigo-100 p-3 text-indigo-900 dark:bg-indigo-900/40 dark:text-indigo-100">{note}</p>}
       <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
         <h2 className="font-medium">Najnowszy brief</h2>
-        <p className="mt-1 text-slate-600 dark:text-slate-400">Pierwszy brief pojawi się po etapie 3. Na razie działa logowanie i wdrożenie.</p>
-        <div className="mt-4 flex gap-3">
-          <button disabled className="rounded-xl bg-indigo-700 px-4 py-2 text-white opacity-50">Brief teraz</button>
+        {latest ? (
+          <Link href={`/brief/${latest.id}`} className="mt-1 block">
+            <span className="text-sm text-slate-500">
+              {latest.createdAt.toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", hour: "2-digit", minute: "2-digit" })}
+            </span>
+            <span className="block underline">{latest.content?.headline ?? "Otwórz"}</span>
+          </Link>
+        ) : (
+          <p className="mt-1 text-slate-600 dark:text-slate-400">Jeszcze nie ma briefu. Kliknij „Brief teraz”.</p>
+        )}
+        <div className="mt-4 flex flex-wrap items-start gap-3">
+          <BriefNow />
+          <Link href="/historia" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Historia</Link>
           <button disabled className="rounded-xl border border-slate-300 px-4 py-2 opacity-50 dark:border-slate-700">Mów</button>
         </div>
       </section>

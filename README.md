@@ -4,7 +4,7 @@ Prywatna aplikacja PWA, która o ustawionych godzinach robi brief z dwóch kont 
 
 Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJU1fmUyeeekUSviUMww).
 
-**Stan: etap 2 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Brief, harmonogram, audio i komendy głosowe przychodzą w kolejnych etapach.
+**Stan: etap 3 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Etap 3: brief pisany przez Claude (cztery sekcje, skrypt mówiony), brief awaryjny bez modelu, historia z retencją, „Brief teraz” przez Cloud Tasks. Harmonogram, audio i komendy głosowe przychodzą w kolejnych etapach.
 
 ---
 
@@ -16,14 +16,15 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 4. [Praca lokalna](#praca-lokalna)
 5. [Jak sprawdzić etap 1](#jak-sprawdzić-etap-1)
 6. [Jak sprawdzić etap 2](#jak-sprawdzić-etap-2)
-7. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+7. [Jak sprawdzić etap 3](#jak-sprawdzić-etap-3)
+8. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
 | Katalog | Zawartość |
 | --- | --- |
 | `app/` | Next.js (App Router): strony i endpointy `/api/*` |
-| `lib/` | Sesja, logowanie Google, passkey, CSRF, nagłówki, logger, magazyny danych, konta Google (`accounts/`), szyfrowanie (`crypto/`), klienci Gmaila i Kalendarza (`google/`), filtry i analiza kalendarza (`data/`) |
+| `lib/` | Sesja, logowanie Google, passkey, CSRF, nagłówki, logger, magazyny danych, konta Google (`accounts/`), szyfrowanie (`crypto/`), klienci Gmaila i Kalendarza (`google/`), filtry i analiza kalendarza (`data/`), brief: prompt, Claude, schemat, skrypt mówiony (`brief/`), Cloud Tasks (`tasks.ts`) |
 | `components/` | Komponenty interfejsu |
 | `proxy.ts` | Nagłówki bezpieczeństwa, CSP z nonce, przekierowanie na logowanie |
 | `infra/` | Terraform: cała infrastruktura GCP |
@@ -157,6 +158,8 @@ npm run emulator                 # okno 1: emulator Firestore (wymaga Javy)
 npm run dev                      # okno 2: http://localhost:3000
 ```
 
+Bez `TASKS_QUEUE` „Brief teraz” generuje brief w samym żądaniu (lokalnie tak jest zawsze). Bez `ANTHROPIC_API_KEY` powstaje brief awaryjny, złożony przez kod bez Claude.
+
 Bez Javy ustaw w `.env.local` `STORE=memory`: dane (sesje, passkeye, konta) znikną po restarcie serwera, ale logowanie działa. Passkeye działają na `localhost`.
 
 Podłączanie kont lokalnie szyfruje tokeny kluczem z `LOCAL_KMS_KEY` zamiast Cloud KMS (ta zmienna działa tylko dla adresu `localhost`). Klucz wygenerujesz poleceniem `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
@@ -195,6 +198,24 @@ Przed pierwszym podłączeniem konta firmowego wykonaj **krok 5** (zaufanie dla 
 8. **Tokeny są zaszyfrowane.** W konsoli GCP **Firestore → Data → accounts → dokument konta**: pole `token` zawiera tylko szyfrogram (`ciphertext`, `wrappedDek`, `keyVersion` wskazujące klucz `oauth-tokens`), żadnego tokenu jawnym tekstem.
 9. **Logi bez danych.** W **Logging → Logs Explorer** wpisz `jsonPayload.message:"account"` albo `"preview.ok"`: wpisy zawierają tylko nazwę zdarzenia i liczby, bez adresów i tematów.
 
+## Jak sprawdzić etap 3
+
+Po scaleniu PR (wdrożenie trwa kilka minut) zrób raz:
+
+1. **Terraform.** W PowerShellu, w folderze `infra`: `terraform apply`. Dodaje do aplikacji klucz Claude i nazwę kolejki, a przy okazji ponawia utworzenie kolejki Cloud Tasks i Schedulera. Jeśli kolejka nadal kończy się błędem 403, brief i tak działa: generuje się wtedy w samym żądaniu (patrz tabela problemów).
+2. **Klucz Claude.** W folderze głównym repozytorium: `npm run secrets:set -- anthropic-api-key` i wklej klucz z [console.anthropic.com](https://console.anthropic.com) (Settings → API keys). Potem odśwież usługę, żeby wczytała nowy sekret: `gcloud run services update brief --region europe-central2 --update-labels=secrets-updated=v4`.
+
+Sprawdzenie:
+
+1. **Brief teraz.** Ekran główny → **Brief teraz**. Po 20–60 sekundach otwiera się brief z czterema sekcjami: Do załatwienia, Kalendarz, Pozostałe maile, Proponowane działania. Na górze jedno zdanie o najważniejszej sprawie dnia.
+2. **Kalendarz z danych.** Godziny i konflikty w sekcji Kalendarz zgadzają się z podglądem danych z etapu 2 (liczy je aplikacja, nie model). Uwagi modelu są pod wydarzeniami.
+3. **Skrypt mówiony.** **Pokaż skrypt mówiony**: pełne zdania, godziny słowami („o dziewiątej trzydzieści”), bez adresów e-mail i linków. Audio z tego skryptu powstanie w etapie 5.
+4. **Wykluczenia.** Wykluczony nadawca z etapu 2 nie pojawia się nigdzie w briefie.
+5. **Historia.** Kliknij **Brief teraz** drugi raz (po minucie), potem **Historia**: widać oba briefy, najnowszy na górze. Retencję (domyślnie 14 dni) zmienisz w **Konta i filtry → Brief**.
+6. **Model i koszt.** Pod briefem widać model i liczbę tokenów. Sonnet 5.5 kosztuje 2 USD za milion tokenów wejścia i 10 USD za milion wyjścia, więc typowy brief (ok. 10 tys. wejścia i 2 tys. wyjścia) to około 4 centów. Haiku 5.5 jest ok. 20 razy tańszy.
+7. **Brief awaryjny.** Gdy Claude jest niedostępny albo klucz nie jest ustawiony, brief i tak powstaje, z żółtą informacją „Brief awaryjny”: ważne maile jako sprawy, reszta jako lista tematów, kalendarz bez zmian.
+8. **Logi bez danych.** W **Logging → Logs Explorer** wpisz `jsonPayload.message:"brief"`: wpisy mają tylko identyfikatory przebiegu, liczby i powód, bez tematów, adresów i treści.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |
@@ -207,6 +228,9 @@ Przed pierwszym podłączeniem konta firmowego wykonaj **krok 5** (zaufanie dla 
 | Po podłączeniu „brak uprawnień” | Na ekranie zgody zostały odznaczone pola. Odłącz konto i podłącz ponownie, zaznaczając wszystkie. |
 | Konto oznaczone „Google cofnął dostęp” | Zgoda została cofnięta albo hasło zmienione. Kliknij **Podłącz ponownie** przy koncie: ustawienia konta zostają. |
 | Utrata telefonu z passkeyem | `npm run passkeys:reset` usuwa passkeye i wylogowuje wszystkie sesje. Przy następnym logowaniu utworzysz nowy passkey. |
+| Brief zawsze „awaryjny: klucz Claude nie jest jeszcze ustawiony” | Sekret `anthropic-api-key` ma wartość `PLACEHOLDER` albo usługa nie została odświeżona. Krok 2 w „Jak sprawdzić etap 3”. |
+| Brief „awaryjny: klucz Claude jest nieprawidłowy” | Wklej klucz ponownie (`npm run secrets:set -- anthropic-api-key`) i odśwież usługę tym samym poleceniem `gcloud run services update`. |
+| „Brief teraz” pisze „To trwa dłużej niż zwykle” | Kolejka Cloud Tasks nie istnieje (błąd 403 przy `terraform apply`), więc brief generuje się w samym żądaniu, a Firebase Hosting przerywa je po 60 s. Brief zwykle i tak powstaje: zajrzyj do **Historii** po minucie. Docelowo ponów `terraform apply`. |
 | `terraform apply` chce usunąć Cloud Run | Usługa ma `deletion_protection = true`. Obraz aplikacji ustawia CI i Terraform go nie nadpisuje. |
 
 ## Bezpieczeństwo w skrócie

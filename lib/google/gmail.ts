@@ -89,3 +89,53 @@ export function toMailMeta(m: MetaResponse): MailMeta {
     labelIds: m.labelIds ?? [],
   };
 }
+
+type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[] };
+
+function decodeBase64Url(data: string): string {
+  return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+}
+
+function findPart(p: Part | undefined, mime: string): Part | null {
+  if (!p) return null;
+  if (p.mimeType === mime && p.body?.data) return p;
+  for (const c of p.parts ?? []) {
+    const f = findPart(c, mime);
+    if (f) return f;
+  }
+  return null;
+}
+
+/** HTML → zwykły tekst: bez stylów, skryptów i znaczników, z podstawowymi encjami. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h\d)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Tekst maila: text/plain, a gdy go brak, HTML zamieniony na tekst. Obcięty do maxChars. */
+export function messageText(payload: Part | undefined, maxChars = 4000): string | null {
+  const plain = findPart(payload, "text/plain");
+  const html = plain ? null : findPart(payload, "text/html");
+  const raw = plain ? decodeBase64Url(plain.body!.data!) : html ? htmlToText(decodeBase64Url(html.body!.data!)) : null;
+  if (!raw) return null;
+  const text = raw.replace(/\r\n/g, "\n").trim();
+  return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
+}
+
+export async function getMessageText(fetcher: Fetcher, token: string, id: string, maxChars = 4000): Promise<string | null> {
+  const m = await googleGet<{ payload?: Part }>(fetcher, token, `${GMAIL}/messages/${encodeURIComponent(id)}?format=full`, "gmail-full");
+  return messageText(m.payload, maxChars);
+}

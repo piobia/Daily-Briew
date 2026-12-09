@@ -2,8 +2,8 @@ import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
 import type { GoogleOAuth } from "../auth/google";
 import type { Kms } from "../crypto/kms";
 import { listEvents, type CalEvent } from "../google/calendar";
-import { buildGmailQuery, listLabels, listMessages, type MailMeta } from "../google/gmail";
-import { GoogleApiError, type Fetcher } from "../google/http";
+import { buildGmailQuery, getMessageText, listLabels, listMessages, type MailMeta } from "../google/gmail";
+import { GoogleApiError, mapLimit, type Fetcher } from "../google/http";
 import { calendarWindow } from "../time";
 import type { AccountRecord, AccountStore, Settings } from "../store/types";
 import { applyExclusions, isImportant } from "./filters";
@@ -11,7 +11,13 @@ import { findConflicts, findShortGaps, mergeEvents } from "./schedule";
 
 export type Deps = { kms: Kms; google: GoogleOAuth; accounts: AccountStore; fetcher: Fetcher };
 
-export type PreviewMail = Omit<MailMeta, "labelIds"> & { accountId: string; important: boolean; labels: string[] };
+export type PreviewMail = Omit<MailMeta, "labelIds"> & {
+  accountId: string;
+  important: boolean;
+  labels: string[];
+  /** Pełna treść: tylko przy generowaniu briefu, tylko ważne maile, nigdy w podglądzie. */
+  body?: string | null;
+};
 
 export type AccountData = {
   accountId: string;
@@ -30,6 +36,7 @@ export async function fetchAccountData(
   account: AccountRecord,
   settings: Settings,
   window: { mailsFrom: Date; calendarFrom: Date; calendarTo: Date },
+  opts: { fullContent?: boolean } = {},
 ): Promise<AccountData> {
   const base = { accountId: account.id, mails: [], excludedCount: 0, events: [] };
   try {
@@ -47,6 +54,14 @@ export async function fetchAccountData(
         labels: labelIds.map((id) => labelNames.get(id) ?? id).filter((n) => labels.some((l) => l.name === n && l.type === "user")),
       }))
       .sort((a, b) => b.date.getTime() - a.date.getTime());
+
+    if (opts.fullContent && !account.metadataOnly) {
+      // Najwyżej 10 najnowszych ważnych maili, żeby brief nie urósł ponad miarę.
+      const important = mails.filter((m) => m.important).slice(0, 10);
+      await mapLimit(important, 3, async (m) => {
+        m.body = await getMessageText(deps.fetcher, token, m.id).catch(() => null);
+      });
+    }
 
     const selected = account.calendars.filter((c) => c.selected);
     const events = (
