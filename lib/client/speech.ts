@@ -213,18 +213,48 @@ export async function captureServer(maxMs: number, csrfToken: string): Promise<C
 }
 
 /** Odpowiedzi czyta lektor briefu (Speechify przez serwer, klucz zostaje na serwerze); głos telefonu tylko awaryjnie. */
+/** Szybkość mowy asystenta (ustawiana w nagłówku, wspólna dla wszystkich zakładek). */
+export const RATE_KEY = "brief.speech-rate";
+export const RATE_EVENT = "brief:rate";
+export const RATES = [1, 1.25, 1.5, 1.75, 2];
+export function speechRate(): number {
+  if (typeof window === "undefined") return 1;
+  const r = Number(localStorage.getItem(RATE_KEY));
+  return RATES.includes(r) ? r : 1;
+}
+export function setSpeechRate(r: number) {
+  localStorage.setItem(RATE_KEY, String(r));
+  if (current) current.audio.playbackRate = r;
+  window.dispatchEvent(new CustomEvent(RATE_EVENT, { detail: r }));
+}
+
+/** Aktualnie odtwarzana odpowiedź (żeby dotknięcie przycisku mogło ją od razu uciąć). */
+let current: { audio: HTMLAudioElement; done: () => void } | null = null;
+
 export async function speak(text: string, csrfToken: string): Promise<void> {
   if (!text) return;
+  stopSpeaking();
+  const mine = generation;
+  const rate = speechRate();
   if (text.length <= 1800) {
     try {
       const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken }, body: JSON.stringify({ text }) });
       if (res.ok) {
-        const url = URL.createObjectURL(await res.blob());
+        const blob = await res.blob();
+        // Ucięte w trakcie pobierania nagrania: nie odtwarzamy go później.
+        if (mine !== generation) return;
+        const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
+        audio.playbackRate = rate;
         await new Promise<void>((resolve) => {
-          audio.onended = () => resolve();
-          audio.onerror = () => resolve();
-          audio.play().catch(() => resolve());
+          const done = () => {
+            if (current?.audio === audio) current = null;
+            resolve();
+          };
+          current = { audio, done };
+          audio.onended = done;
+          audio.onerror = done;
+          audio.play().catch(done);
         });
         URL.revokeObjectURL(url);
         return;
@@ -233,11 +263,12 @@ export async function speak(text: string, csrfToken: string): Promise<void> {
       // dalej głos przeglądarki
     }
   }
-  if (!("speechSynthesis" in window)) return;
+  if (!("speechSynthesis" in window) || mine !== generation) return;
   const synth = window.speechSynthesis;
   synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = LANG;
+  u.rate = rate;
   const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("pl"));
   if (voice) u.voice = voice;
   await new Promise<void>((resolve) => {
@@ -247,7 +278,18 @@ export async function speak(text: string, csrfToken: string): Promise<void> {
   });
 }
 
+/** Rośnie przy każdym ucięciu mowy; mowa sprawdza go po pobraniu nagrania. */
+let generation = 0;
+
+/** Ucina mowę asystenta: nagranie lektora i głos przeglądarki. */
 export function stopSpeaking() {
+  generation++;
+  if (current) {
+    const c = current;
+    current = null;
+    c.audio.pause();
+    c.done();
+  }
   if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
 }
 

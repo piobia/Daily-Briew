@@ -1,6 +1,8 @@
 import { BriefHistory } from "@/components/BriefHistory";
 import { BriefNow } from "@/components/BriefNow";
+import Link from "next/link";
 import { CommandBar } from "@/components/CommandBar";
+import { DataPreview } from "@/components/DataPreview";
 import { LogoutButton } from "@/components/SecuritySettings";
 import { card } from "@/components/Ui";
 import { VoiceSettings } from "@/components/VoiceSettings";
@@ -15,9 +17,10 @@ function greeting(now: Date): string {
   return h < 5 ? "Dobranoc" : h < 12 ? "Dzień dobry" : h < 18 ? "Miłego popołudnia" : "Dobry wieczór";
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string; widok?: string }> }) {
   await requireFullSession();
-  const { akcja } = await searchParams;
+  const { akcja, widok } = await searchParams;
+  const mails = widok === "maile";
   const note = akcja ? SHORTCUT_NOTES[akcja] : null;
   const now = new Date();
   const today = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", day: "numeric", month: "long" });
@@ -29,23 +32,52 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       </div>
       {note && <p className="rounded-xl bg-indigo-100 p-3 text-indigo-900 dark:bg-indigo-900/40 dark:text-indigo-100">{note}</p>}
 
+      <nav className="grid grid-cols-2 gap-1 rounded-full border border-slate-200/80 bg-white/70 p-1 text-sm font-medium shadow-sm dark:border-slate-800 dark:bg-slate-900/70" aria-label="Widok">
+        <Tab href="/" active={!mails}>
+          Brief
+        </Tab>
+        <Tab href="/?widok=maile" active={mails}>
+          Maile
+        </Tab>
+      </nav>
+
       <CommandBar autoFocus={akcja === "mow"} />
 
-      <section className={card}>
-        <h2 className="font-medium">Twoje briefy</h2>
-        <div className="mt-3">
-          <BriefNow />
-        </div>
-        <div className="mt-4">
-          <BriefHistory limit={4} />
-        </div>
-      </section>
+      {mails ? (
+        <section className={card}>
+          <DataPreview mailsOnly />
+        </section>
+      ) : (
+        <>
+          <section className={card}>
+            <h2 className="font-medium">Twoje briefy</h2>
+            <div className="mt-3">
+              <BriefNow />
+            </div>
+            <div className="mt-4">
+              <BriefHistory limit={4} />
+            </div>
+          </section>
 
-      <VoiceSettings />
+          <VoiceSettings />
+        </>
+      )}
 
       <div className="flex justify-center pt-2">
         <LogoutButton />
       </div>
     </div>
+  );
+}
+
+function Tab({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={`rounded-full py-2 text-center transition ${active ? "bg-indigo-700 text-white shadow-sm" : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"}`}
+    >
+      {children}
+    </Link>
   );
 }

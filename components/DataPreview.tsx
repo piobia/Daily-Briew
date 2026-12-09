@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { AccountView } from "@/lib/accounts/view";
 import { getJson } from "@/lib/client/api";
+import { trashThread } from "@/lib/client/trash";
 
 type Mail = {
   id: string;
@@ -38,10 +39,12 @@ const ERRORS: Record<string, string> = {
 const time = (iso: string) => new Date(iso).toLocaleTimeString("pl-PL", { timeZone: "Europe/Warsaw", hour: "2-digit", minute: "2-digit" });
 const day = (iso: string) => new Date(iso).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", day: "numeric", month: "long" });
 
-export function DataPreview() {
+/** Podgląd danych briefu. `mailsOnly`: sama lista maili (zakładka „Maile” na ekranie głównym). */
+export function DataPreview({ mailsOnly = false }: { mailsOnly?: boolean }) {
   const [data, setData] = useState<Preview | null>(null);
   const [accounts, setAccounts] = useState<Map<string, AccountView>>(new Map());
   const [error, setError] = useState(false);
+  const [gone, setGone] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     Promise.all([getJson<Preview>("/api/preview"), getJson<{ accounts: AccountView[] }>("/api/accounts")]).then(([p, a]) => {
@@ -58,6 +61,25 @@ export function DataPreview() {
   const conflictIds = new Set(data.conflicts.flatMap((c) => [c.a, c.b]));
   const gapAfter = new Map(data.shortGaps.map((g) => [g.before, g.minutes]));
   const acc = (id: string) => accounts.get(id);
+  const mails = data.mails.filter((m) => !gone.has(`${m.accountId}:${m.threadId}`));
+  const mailList = (
+    <section>
+      <h2 className="text-lg font-medium">Maile z ostatnich 24 godzin</h2>
+      <ul className="mt-2 space-y-2">
+        {mails.length === 0 && <li className="text-slate-500">Brak nowych maili (po filtrach).</li>}
+        {mails.map((m) => (
+          <MailItem
+            key={`${m.accountId}-${m.id}`}
+            m={m}
+            color={acc(m.accountId)?.color}
+            email={acc(m.accountId)?.email}
+            onTrashed={() => setGone((g) => new Set(g).add(`${m.accountId}:${m.threadId}`))}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+  if (mailsOnly) return mailList;
 
   return (
     <div className="space-y-6">
@@ -111,15 +133,7 @@ export function DataPreview() {
         </ul>
       </section>
 
-      <section>
-        <h2 className="text-lg font-medium">Maile z ostatnich 24 godzin</h2>
-        <ul className="mt-2 space-y-2">
-          {data.mails.length === 0 && <li className="text-slate-500">Brak nowych maili (po filtrach).</li>}
-          {data.mails.map((m) => (
-            <MailItem key={`${m.accountId}-${m.id}`} m={m} color={acc(m.accountId)?.color} email={acc(m.accountId)?.email} />
-          ))}
-        </ul>
-      </section>
+      {mailList}
     </div>
   );
 }
@@ -131,8 +145,19 @@ const MAIL_ERRORS: Record<string, string> = {
 };
 
 /** Mail w podglądzie: dotknięcie rozwija treść w aplikacji; link do Gmaila obok. */
-function MailItem({ m, color, email }: { m: Mail; color?: string; email?: string }) {
+function MailItem({ m, color, email, onTrashed }: { m: Mail; color?: string; email?: string; onTrashed: () => void }) {
   const [open, setOpen] = useState(false);
+  const [trashing, setTrashing] = useState(false);
+  const [trashErr, setTrashErr] = useState<string | null>(null);
+
+  async function trash() {
+    setTrashing(true);
+    setTrashErr(null);
+    const e = await trashThread(m.accountId, m.threadId);
+    setTrashing(false);
+    if (e) setTrashErr(e);
+    else onTrashed();
+  }
   const [text, setText] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -151,20 +176,35 @@ function MailItem({ m, color, email }: { m: Mail; color?: string; email?: string
 
   return (
     <li className="rounded-xl border border-slate-200 transition hover:border-indigo-300 dark:border-slate-800 dark:hover:border-indigo-800">
-      <button onClick={toggle} aria-expanded={open} className="block w-full p-3 text-left">
-        <span className="flex items-center gap-2 text-sm text-slate-500">
-          <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />
-          {m.from.name} · {time(m.date)}
-          {m.important && <span className="rounded bg-indigo-100 px-1.5 text-indigo-900 dark:bg-indigo-900/50 dark:text-indigo-100">ważny</span>}
-          {m.labels.map((l) => (
-            <span key={l} className="rounded bg-slate-200 px-1.5 dark:bg-slate-800">
-              {l}
-            </span>
-          ))}
-        </span>
-        <span className="block font-medium">{m.subject}</span>
-        {!open && m.snippet && <span className="block text-sm text-slate-600 dark:text-slate-400">{m.snippet}</span>}
-      </button>
+      <div className="flex items-start">
+        <button onClick={toggle} aria-expanded={open} className="block min-w-0 flex-1 p-3 text-left">
+          <span className="flex items-center gap-2 text-sm text-slate-500">
+            <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color }} />
+            {m.from.name} · {time(m.date)}
+            {m.important && <span className="rounded bg-indigo-100 px-1.5 text-indigo-900 dark:bg-indigo-900/50 dark:text-indigo-100">ważny</span>}
+            {m.labels.map((l) => (
+              <span key={l} className="rounded bg-slate-200 px-1.5 dark:bg-slate-800">
+                {l}
+              </span>
+            ))}
+          </span>
+          <span className="block font-medium">{m.subject}</span>
+          {!open && m.snippet && <span className="block text-sm text-slate-600 dark:text-slate-400">{m.snippet}</span>}
+        </button>
+        <button
+          type="button"
+          onClick={() => void trash()}
+          disabled={trashing}
+          aria-label={`Do kosza: ${m.subject}`}
+          title="Do kosza (30 dni na przywrócenie w Gmailu)"
+          className="m-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-rose-600 transition hover:bg-rose-50 active:scale-95 disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-950/50"
+        >
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+          </svg>
+        </button>
+      </div>
+      {trashErr && <p className="px-3 pb-2 text-sm text-amber-700 dark:text-amber-400">{trashErr}</p>}
       {open && (
         <div className="border-t border-slate-200 px-3 pb-3 pt-2 dark:border-slate-800">
           {loading && <p className="text-sm text-slate-500">Wczytuję treść…</p>}

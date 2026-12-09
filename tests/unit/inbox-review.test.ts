@@ -3,6 +3,7 @@ import { SCOPE } from "@/lib/accounts/connect";
 import { yesNo } from "@/lib/client/speech";
 import { confirmAction, googleExecutor } from "@/lib/commands/actions";
 import { buildAliases, emptyRefs } from "@/lib/commands/context";
+import { reviewStep } from "@/lib/commands/review";
 import { runTool, TOOL_DEFS, type ToolContext } from "@/lib/commands/tools";
 import { setKmsForTests } from "@/lib/crypto";
 import { encryptToken } from "@/lib/crypto/envelope";
@@ -189,6 +190,38 @@ describe("przegląd maili głosem", () => {
     expect(r.isError).toBe(true);
     expect(r.content).not.toContain("TAJNE");
     expect(c.proposed).toEqual([]);
+  });
+
+  it("przyciski karty: „Zostaw” daje kartę bez treści wykluczonych, „Do kosza” tylko propozycję; rozmowa pamięta mail", async () => {
+    await seedAccount();
+    const deps = { stores, data: data() };
+    const next = await reviewStep(deps, { sessionHash: "sess-A", action: "next", now: new Date() });
+    expect(next.card?.subject).toBe("Oferta");
+    expect(next.card?.preview).toContain("Proszę o termin");
+    expect(next.card?.left).toBe(1);
+    const trash = await reviewStep(deps, { sessionHash: "sess-A", conversationId: next.conversationId, action: "trash", ref: next.card!.ref, now: new Date() });
+    expect(trash.action?.tool).toBe("trash_email");
+    expect(writes()).toEqual([]);
+    const conv = (await stores.conversations.get(next.conversationId))!;
+    expect(conv.messagesJson).toContain(next.card!.ref);
+    expect(conv.actionIds).toContain(trash.action!.id);
+    // Cudza sesja nie dostaje tej rozmowy.
+    const other = await reviewStep(deps, { sessionHash: "sess-B", conversationId: next.conversationId, action: "next", now: new Date() });
+    expect(other.conversationId).not.toBe(next.conversationId);
+  });
+
+  it("kosz z listy maili (konto + wątek): ta sama ścieżka, wykluczone odrzucone", async () => {
+    await seedAccount();
+    const deps = { stores, data: data() };
+    const ok = await reviewStep(deps, { sessionHash: "sess-A", action: "trash", thread: { accountId: "acc1", threadId: "tb" }, now: new Date() });
+    expect(ok.action?.summary).toContain("Promocja");
+    expect(await stores.conversations.get(ok.conversationId)).toBeNull();
+    const excluded = await reviewStep(deps, { sessionHash: "sess-A", action: "trash", thread: { accountId: "acc1", threadId: "tx" }, now: new Date() });
+    expect(excluded.action).toBeNull();
+    expect(excluded.note).not.toContain("TAJNE");
+    const unknown = await reviewStep(deps, { sessionHash: "sess-A", action: "trash", thread: { accountId: "nope", threadId: "ta" }, now: new Date() });
+    expect(unknown.action).toBeNull();
+    expect(writes()).toEqual([]);
   });
 
   it("model nadal nie ma narzędzia wysyłki ani trwałego usuwania", () => {

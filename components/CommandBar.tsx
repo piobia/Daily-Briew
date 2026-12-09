@@ -27,7 +27,9 @@ type ActionView = {
   expireAt: string;
 };
 
-type CommandResponse = { conversationId: string; reply: string; actions: ActionView[] };
+type MailCard = { ref: string; from: string; subject: string; preview: string | null; account: string; date: string; left: number };
+type CommandResponse = { conversationId: string; reply: string; actions: ActionView[]; mail?: MailCard | null };
+type ReviewResponse = { conversationId: string; card: MailCard | null; note: string | null; action: ActionView | null };
 type ConfirmResponse = { state: "needs-second" | "done" | "failed"; question?: string; action: ActionView };
 
 /** Jedna wypowiedź: limit synchronicznego Speech-to-Text to 60 s. Sama rozmowa trwa, dopóki jej nie zakończysz. */
@@ -35,8 +37,10 @@ const MAX_LISTEN_MS = 55_000;
 /** Zegar poza komponentem (używany tylko w obsłudze kliknięcia). */
 const elapsedClock = () => Date.now();
 
-const EXAMPLES = ["Przejrzyjmy maile", "Co mam jutro?", "Dodaj jutro o 15 dentystę"];
+const REVIEW_EXAMPLE = "Przejrzyjmy maile";
+const EXAMPLES = [REVIEW_EXAMPLE, "Co mam jutro?", "Dodaj jutro o 15 dentystę"];
 const YES_NO_MS = 5_000;
+const CONVERSATION_KEY = "brief.conversation";
 
 const ERRORS: Record<string, string> = {
   expired: "Minęło 5 minut. Powiedz polecenie jeszcze raz.",
@@ -55,6 +59,10 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [actions, setActions] = useState<ActionView[]>([]);
   const [second, setSecond] = useState<Record<string, string>>({});
+  const [card, setCard] = useState<MailCard | null>(null);
+  const [quickBusy, setQuickBusy] = useState(false);
+  /** Rośnie przy każdym dotknięciu przycisku karty: starsze wypowiedzi i odpowiedzi są wtedy pomijane. */
+  const epoch = useRef(0);
   const conversation = useRef<string | null>(null);
   const capture = useRef<Capture | null>(null);
   /** Trwa rozmowa: po każdej odpowiedzi znowu słuchamy, aż do ciszy albo dotknięcia „Zakończ”. */
@@ -66,6 +74,11 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
 
   useEffect(() => {
     getSession().then((s) => (csrf.current = s?.csrfToken ?? ""));
+    try {
+      conversation.current ??= sessionStorage.getItem(CONVERSATION_KEY);
+    } catch {
+      // brak dostępu do sessionStorage
+    }
     const onSuggest = (e: Event) => {
       setText(String((e as CustomEvent).detail ?? ""));
       input.current?.focus();
@@ -75,6 +88,17 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     if (autoFocus) input.current?.focus();
     return () => window.removeEventListener(COMMAND_EVENT, onSuggest);
   }, [autoFocus]);
+
+  /** Rozmowa przetrwa przejście między zakładkami i stronami (do zamknięcia karty przeglądarki). */
+  function setConversation(id: string | null) {
+    conversation.current = id;
+    try {
+      if (id) sessionStorage.setItem(CONVERSATION_KEY, id);
+      else sessionStorage.removeItem(CONVERSATION_KEY);
+    } catch {
+      // tryb prywatny: tylko w pamięci
+    }
+  }
 
   async function token() {
     if (!csrf.current) csrf.current = (await getSession())?.csrfToken ?? "";
@@ -132,8 +156,14 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     let quickFails = 0;
     while (talking.current) {
       const started = elapsedClock();
+      const at = epoch.current;
       const heard = await hear(MAX_LISTEN_MS);
       if (!talking.current) break;
+      // Dotknięto przycisku karty w trakcie słuchania: to, co padło, nie jest poleceniem.
+      if (at !== epoch.current) {
+        quickFails = 0;
+        continue;
+      }
       if (!heard) {
         quickFails = elapsedClock() - started < 1500 ? quickFails + 1 : 0;
         if (quickFails >= 3) {
@@ -166,22 +196,30 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     setBusy(true);
     setError(null);
     setReply(null);
+    const at = epoch.current;
     const r = await send<CommandResponse & { error?: string }>("POST", "/api/command", await token(), { text: t, conversationId: conversation.current });
     setBusy(false);
+    // W międzyczasie dotknięto przycisku karty: ta odpowiedź jest już nieaktualna.
+    if (at !== epoch.current) {
+      if (r.ok) setConversation(r.data.conversationId);
+      return null;
+    }
     if (!r.ok) {
       setError(r.status === 409 ? "Komendy wymagają klucza Claude." : "Nie udało się. Spróbuj jeszcze raz.");
       // Następna próba zaczyna nową rozmowę, żeby jeden błąd nie blokował kolejnych.
-      if (r.status !== 409) conversation.current = null;
+      if (r.status !== 409) setConversation(null);
       return null;
     }
-    conversation.current = r.data.conversationId;
+    setConversation(r.data.conversationId);
     setText("");
     setReply(r.data.reply);
+    if (r.data.mail !== undefined && r.data.mail !== null) setCard(r.data.mail);
     setActions((prev) => [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(0, 5));
     const only = r.data.actions.length === 1 ? r.data.actions[0] : null;
     const trash = only?.tool === "trash_email" && talking.current;
     // Przy koszu w rozmowie pytanie zada voiceDecision; nie czytamy dwa razy tego samego.
     if (!trash) await speak(r.data.reply, await token());
+    if (at !== epoch.current) return null;
     // Jedna nowa propozycja: czytamy ją i słuchamy „tak” albo „nie”.
     if (only && talking.current) {
       const decided = await voiceDecision(only, only.summary);
@@ -194,12 +232,65 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   async function voiceDecision(a: ActionView, question: string): Promise<boolean> {
     const m = modeRef.current;
     if (m !== "local" && m !== "server") return false;
+    const at = epoch.current;
     await speak(`${question}. Potwierdzasz?`, await token());
-    if (!talking.current) return false;
-    const d = yesNo(await hear(YES_NO_MS));
+    if (!talking.current || at !== epoch.current) return false;
+    const heard = await hear(YES_NO_MS);
+    if (at !== epoch.current) return false;
+    const d = yesNo(heard);
     if (d === "yes") await confirm(a);
     else if (d === "no") await reject(a);
     return d !== null;
+  }
+
+  /** Przycisk karty: ucina mowę i słuchanie, a odpowiedzi w drodze idą do kosza. */
+  function interrupt() {
+    epoch.current++;
+    stopSpeaking();
+    capture.current?.stop();
+  }
+
+  /** „Zostaw” albo po koszu: następny mail na karcie, krótko na głos. */
+  async function quickNext() {
+    interrupt();
+    const at = epoch.current;
+    setQuickBusy(true);
+    setError(null);
+    const r = await send<ReviewResponse & { error?: string }>("POST", "/api/review", await token(), { action: "next", conversationId: conversation.current });
+    setQuickBusy(false);
+    if (at !== epoch.current) return;
+    if (!r.ok) return setError("Nie udało się pobrać następnego maila.");
+    setConversation(r.data.conversationId);
+    setCard(r.data.card);
+    const say = r.data.card ? `Od ${r.data.card.from}. ${r.data.card.subject}` : (r.data.note ?? "Nie ma więcej maili.");
+    setReply(r.data.card ? null : say);
+    await speak(say, await token());
+  }
+
+  /** „Do kosza” na karcie: dotknięcie to potwierdzenie (jedno, kosz da się cofnąć przez 30 dni). */
+  async function quickTrash(c: MailCard) {
+    interrupt();
+    const at = epoch.current;
+    setQuickBusy(true);
+    setError(null);
+    // Głosowe propozycje kosza, które jeszcze czekają, przestają być aktualne.
+    for (const a of actions) if (a.status === "pending" && a.tool === "trash_email") void dismiss(a);
+    const r = await send<ReviewResponse & { error?: string }>("POST", "/api/review", await token(), { action: "trash", ref: c.ref, conversationId: conversation.current });
+    if (r.ok) setConversation(r.data.conversationId);
+    if (!r.ok || !r.data.action) {
+      setQuickBusy(false);
+      return setError(r.ok ? (r.data.note ?? "Nie udało się.") : "Nie udało się.");
+    }
+    const done = await send<ConfirmResponse & { error?: string }>("POST", `/api/actions/${r.data.action.id}/confirm`, await token(), { step: 0 });
+    setQuickBusy(false);
+    if (!done.ok || done.data.state !== "done") return setError(done.ok ? (done.data.action.result ?? "Nie udało się.") : "Nie udało się przenieść do kosza.");
+    if (at !== epoch.current) return;
+    await quickNext();
+  }
+
+  async function dismiss(a: ActionView) {
+    const r = await send<{ action: ActionView }>("POST", `/api/actions/${a.id}/reject`, await token());
+    if (r.ok) replace(r.data.action);
   }
 
   function replace(a: ActionView) {
@@ -305,13 +396,15 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
         </button>
       </form>
 
-      {!inConversation && !reply && (
+      {!inConversation && !reply && !card && (
         <div className="mt-3 flex flex-wrap gap-2">
           {EXAMPLES.map((ex) => (
             <button
               key={ex}
               type="button"
               onClick={() => {
+                // Przegląd maili od razu na karcie, bez czekania na Claude.
+                if (ex === REVIEW_EXAMPLE) return void quickNext();
                 setText(ex);
                 input.current?.focus();
               }}
@@ -333,6 +426,37 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
       )}
 
       {error && <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
+      {card && (
+        <article className="mt-3 rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/90" aria-label="Mail do przeglądu">
+          <p className="flex items-center justify-between gap-2 text-xs text-slate-500">
+            <span className="truncate">
+              {card.account} · {new Date(card.date).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+            </span>
+            <span className="shrink-0">{card.left > 0 ? `zostało ${card.left}` : "ostatni"}</span>
+          </p>
+          <p className="mt-1 truncate font-medium">{card.from}</p>
+          <p className="text-sm">{card.subject || "(bez tematu)"}</p>
+          {card.preview && <p className="mt-2 line-clamp-4 text-sm text-slate-600 dark:text-slate-400">{card.preview}</p>}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={quickBusy}
+              onClick={() => void quickNext()}
+              className="rounded-xl border border-slate-300 py-3 font-medium active:scale-[0.98] disabled:opacity-50 dark:border-slate-600"
+            >
+              Zostaw
+            </button>
+            <button
+              type="button"
+              disabled={quickBusy}
+              onClick={() => void quickTrash(card)}
+              className="rounded-xl bg-rose-600 py-3 font-medium text-white shadow-sm active:scale-[0.98] disabled:opacity-50"
+            >
+              Do kosza
+            </button>
+          </div>
+        </article>
+      )}
       {reply && <p className="mt-3 rounded-2xl rounded-tl-md bg-white/80 p-3 shadow-sm dark:bg-slate-800/80">{reply}</p>}
 
       {actions.length > 0 && (

@@ -22,6 +22,8 @@ export type Refs = {
   nextEvent: number;
   /** Przegląd maili: wątki już pokazane w tej rozmowie („idKonta:idWątku”). */
   reviewed?: string[];
+  /** Konto ostatnio użyte w tej rozmowie: domyślne dla nowych wydarzeń. */
+  lastAccountId?: string;
 };
 
 export function emptyRefs(): Refs {
