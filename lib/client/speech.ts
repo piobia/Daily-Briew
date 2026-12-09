@@ -308,3 +308,16 @@ export const COMMAND_EVENT = "brief:command";
 export function suggestCommand(text: string) {
   window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: text }));
 }
+
+export type ReviewIntent = "trash" | "keep" | "read" | "stop";
+
+/** Decyzja w trybie auto z krótkiej wypowiedzi, bez Claude (szybko). Stop wygrywa, potem kosz. */
+export function reviewIntent(text: string): ReviewIntent | null {
+  const words = new Set(text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean));
+  const any = (list: string[]) => list.some((w) => words.has(w));
+  if (any(["stop", "koniec", "zakończ", "wystarczy", "skończ", "kończymy"])) return "stop";
+  if (any(["usuń", "usun", "kosz", "kosza", "wyrzuć", "skasuj", "śmieci", "spam"])) return "trash";
+  if (any(["przeczytaj", "czytaj", "całość", "treść", "więcej"])) return "read";
+  if (any(["zostaw", "zostawić", "dalej", "następny", "następna", "pomiń", "nie", "zostaje", "kolejny"])) return "keep";
+  return null;
+}
