@@ -18,6 +18,7 @@ const patchBody = z
     scriptMinutes: z.number().int().min(1).max(10).optional(),
     audioEnabled: z.boolean().optional(),
     voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    voiceIdEn: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   })
   .strict();
 
@@ -53,6 +54,7 @@ export async function PATCH(req: NextRequest) {
     ...(p.scriptMinutes !== undefined ? { scriptMinutes: p.scriptMinutes } : {}),
     ...(p.audioEnabled !== undefined ? { audioEnabled: p.audioEnabled } : {}),
     ...(p.voiceId ? { voiceId: p.voiceId } : {}),
+    ...(p.voiceIdEn ? { voiceIdEn: p.voiceIdEn } : {}),
   };
   await g.stores.settings.put(next);
   return NextResponse.json({ settings: next });

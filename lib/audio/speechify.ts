@@ -7,6 +7,7 @@
 export const MAX_CHARS = 1800;
 export const SPEECH_MODEL = "simba-3.5";
 export const LANGUAGE = "pl-PL";
+export const LANGUAGES = { pl: "pl-PL", en: "en-US" } as const;
 
 export class SpeechError extends Error {
   constructor(
@@ -18,7 +19,7 @@ export class SpeechError extends Error {
   }
 }
 
-export type Synth = (text: string, voiceId: string) => Promise<{ audio: Buffer; chars: number }>;
+export type Synth = (text: string, voiceId: string, lang?: keyof typeof LANGUAGES) => Promise<{ audio: Buffer; chars: number }>;
 export type Voice = { id: string; name: string; gender: string };
 
 type Fetcher = typeof fetch;
@@ -33,14 +34,14 @@ function codeFor(status: number): SpeechError["code"] {
 }
 
 export function speechifySynth(apiKey: string, baseUrl: string, fetcher: Fetcher = fetch, retryDelayMs = 2000): Synth {
-  return async (text, voiceId) => {
+  return async (text, voiceId, lang = "pl") => {
     for (let attempt = 0; ; attempt++) {
       let res: Response;
       try {
         res = await fetcher(`${baseUrl}/v1/audio/speech`, {
           method: "POST",
           headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ input: text, voice_id: voiceId, audio_format: "mp3", model: SPEECH_MODEL, language: LANGUAGE }),
+          body: JSON.stringify({ input: text, voice_id: voiceId, audio_format: "mp3", model: SPEECH_MODEL, language: LANGUAGES[lang] }),
           signal: AbortSignal.timeout(60_000),
         });
       } catch {
@@ -68,18 +69,21 @@ export const POLISH_STAFF_PICKS: Voice[] = [
   { id: "jagna", name: "Jagna", gender: "female" },
 ];
 
+/** Angielski głos domyślny (pokazywany zawsze, nawet gdy lista z API się nie wczyta). */
+export const ENGLISH_STAFF_PICKS: Voice[] = [{ id: "george", name: "George", gender: "male" }];
+
 /** Polskie głosy: najpierw polecane, potem reszta z API (bez duplikatów). */
-export function mergeVoices(fromApi: Voice[]): Voice[] {
+export function mergeVoices(fromApi: Voice[], picks: Voice[] = POLISH_STAFF_PICKS): Voice[] {
   const seen = new Set<string>();
-  return [...POLISH_STAFF_PICKS, ...fromApi].filter((v) => !seen.has(v.id) && (seen.add(v.id), true));
+  return [...picks, ...fromApi].filter((v) => !seen.has(v.id) && (seen.add(v.id), true));
 }
 
 /** Głosy z API Speechify o polskim locale (wszystkie działają na simba-3.5). */
-export async function listPolishVoices(apiKey: string, baseUrl: string, fetcher: Fetcher = fetch): Promise<Voice[]> {
+export async function listPolishVoices(apiKey: string, baseUrl: string, fetcher: Fetcher = fetch, locale = "pl"): Promise<Voice[]> {
   const out: Voice[] = [];
   let cursor = "";
   for (let page = 0; page < 5; page++) {
-    const q = new URLSearchParams({ locale: "pl", limit: "200" });
+    const q = new URLSearchParams({ locale, limit: "200" });
     if (cursor) q.set("cursor", cursor);
     const res = await fetcher(`${baseUrl}/v1/voices?${q}`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new SpeechError(codeFor(res.status), res.status);

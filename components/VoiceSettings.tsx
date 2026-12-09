@@ -12,15 +12,18 @@ export function VoiceSettings() {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState("");
+  const [voicesEn, setVoicesEn] = useState<Voice[]>([]);
+  const [voiceIdEn, setVoiceIdEn] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const player = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
-    getJson<{ settings: { voiceId: string; audioEnabled: boolean } }>("/api/settings").then((r) => {
+    getJson<{ settings: { voiceId: string; voiceIdEn: string; audioEnabled: boolean } }>("/api/settings").then((r) => {
       if (r.ok) {
         setVoiceId(r.data.settings.voiceId);
+        setVoiceIdEn(r.data.settings.voiceIdEn);
         setEnabled(r.data.settings.audioEnabled);
       }
     });
@@ -29,20 +32,22 @@ export function VoiceSettings() {
       if (r.ok) setVoices(r.data.voices);
       else setNote("Nie udało się pobrać listy głosów Speechify.");
     });
+    getJson<{ voices: Voice[] }>("/api/audio/voices?lang=en").then((r) => r.ok && setVoicesEn(r.data.voices));
   }, []);
 
-  async function save(patch: { voiceId?: string; audioEnabled?: boolean }) {
+  async function save(patch: { voiceId?: string; voiceIdEn?: string; audioEnabled?: boolean }) {
     const s = await getSession();
     if (!s) return setNote("Sesja wygasła. Odśwież stronę.");
     const r = await send("PATCH", "/api/settings", s.csrfToken, patch);
     setNote(r.ok ? "Zapisano. Zmiana obowiązuje od następnego briefu." : "Nie udało się zapisać.");
   }
 
-  async function sample() {
+  async function sample(lang: "pl" | "en" = "pl") {
     const s = await getSession();
-    if (!s || !voiceId) return;
+    const id = lang === "en" ? voiceIdEn : voiceId;
+    if (!s || !id) return;
     setBusy(true);
-    const res = await fetch("/api/audio/sample", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": s.csrfToken }, body: JSON.stringify({ voiceId }) });
+    const res = await fetch("/api/audio/sample", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": s.csrfToken }, body: JSON.stringify({ voiceId: id, lang }) });
     setBusy(false);
     if (!res.ok) return setNote("Nie udało się nagrać próbki.");
     const url = URL.createObjectURL(await res.blob());
@@ -54,7 +59,9 @@ export function VoiceSettings() {
 
   if (configured === null) return null;
   // Gdy aktualnego głosu nie ma na liście (np. lista się nie wczytała), i tak go pokazujemy.
-  const options = voices.some((v) => v.id === voiceId) || !voiceId ? voices : [{ id: voiceId, name: voiceId, gender: "" }, ...voices];
+  const withCurrent = (list: Voice[], id: string) => (list.some((v) => v.id === id) || !id ? list : [{ id, name: id, gender: "" }, ...list]);
+  const options = withCurrent(voices, voiceId);
+  const optionsEn = withCurrent(voicesEn, voiceIdEn);
 
   return (
     <section className={card}>
@@ -92,8 +99,30 @@ export function VoiceSettings() {
                 </option>
               ))}
             </select>
-            <button onClick={sample} disabled={busy || !voiceId} className={btn}>
+            <button onClick={() => sample("pl")} disabled={busy || !voiceId} className={btn}>
               {busy ? "Nagrywam…" : "Odsłuchaj próbkę"}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-600 dark:text-slate-400">Angielski:</span>
+            <select
+              value={voiceIdEn}
+              aria-label="Głos wersji angielskiej"
+              onChange={(e) => {
+                setVoiceIdEn(e.target.value);
+                save({ voiceIdEn: e.target.value });
+              }}
+              className="rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700"
+            >
+              {optionsEn.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                  {GENDER[v.gender] ? ` (${GENDER[v.gender]})` : ""}
+                </option>
+              ))}
+            </select>
+            <button onClick={() => sample("en")} disabled={busy || !voiceIdEn} className={btn}>
+              Próbka EN
             </button>
           </div>
           <audio ref={player} />

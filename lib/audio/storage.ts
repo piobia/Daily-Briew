@@ -9,7 +9,7 @@ export interface AudioStorage {
 }
 
 /** Nazwa obiektu: {briefId}/{numer}.mp3 */
-export const partName = (briefId: string, index: number) => `${briefId}/${index}.mp3`;
+export const partName = (briefId: string, index: number, lang: "pl" | "en" = "pl") => `${briefId}/${lang === "en" ? "en-" : ""}${index}.mp3`;
 
 /** Przyjmujemy tylko prosty zakres „bytes=a-b” / „bytes=a-” (tak pyta <audio>). */
 export function parseRange(range: string | null, size: number): { start: number; end: number } | "invalid" | null {

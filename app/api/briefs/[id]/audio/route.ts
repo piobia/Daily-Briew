@@ -6,7 +6,7 @@ import { jsonError, requireSession } from "@/lib/guard";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-/** Nagrywa brief ponownie (gdy nagranie się nie udało albo wygasło). */
+/** Nagrywa brief (ponownie albo, z ?lang=en, wersję angielską). */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const g = await requireSession(req, { stages: ["full"] });
   if (!g.ok) return g.response;
@@ -14,11 +14,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!deps) return jsonError(409, "audio-not-configured");
   const { id } = await ctx.params;
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return jsonError(404, "not-found");
+  const lang = req.nextUrl.searchParams.get("lang") === "en" ? "en" : "pl";
   const b = await g.stores.briefs.get(id);
-  if (!b || b.expireAt <= new Date() || b.status !== "done" || !b.script) return jsonError(404, "not-found");
+  const script = lang === "en" ? b?.en?.script : b?.script;
+  if (!b || b.expireAt <= new Date() || b.status !== "done" || !script) return jsonError(404, "not-found");
+  const current = lang === "en" ? b.en?.audio : b.audio;
   // Nagrywanie w toku (inne żądanie): nie zaczynamy drugiego, chyba że utknęło.
-  if (b.audio?.status === "pending" && Date.now() - new Date(b.audio.updatedAt).getTime() < 3 * 60_000) return jsonError(409, "audio-pending");
+  if (current?.status === "pending" && Date.now() - new Date(current.updatedAt).getTime() < 3 * 60_000) return jsonError(409, "audio-pending");
   const settings = await g.stores.settings.get();
-  const audio = await generateAudio(g.stores, deps, id, settings.voiceId);
+  const audio = await generateAudio(g.stores, deps, id, lang === "en" ? settings.voiceIdEn : settings.voiceId, lang);
   return NextResponse.json({ audio });
 }
