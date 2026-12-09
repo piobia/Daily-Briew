@@ -1,54 +1,51 @@
-import Link from "next/link";
+import { BriefHistory } from "@/components/BriefHistory";
 import { BriefNow } from "@/components/BriefNow";
 import { CommandBar } from "@/components/CommandBar";
-import { HomeActions } from "@/components/HomeActions";
-import { getStores } from "@/lib/store";
+import { LogoutButton } from "@/components/SecuritySettings";
+import { card } from "@/components/Ui";
+import { VoiceSettings } from "@/components/VoiceSettings";
 import { requireFullSession } from "@/lib/page-session";
 
 const SHORTCUT_NOTES: Record<string, string> = {
   "brief-teraz": "Kliknij „Brief teraz” poniżej.",
 };
 
+function greeting(now: Date): string {
+  const h = Number(new Intl.DateTimeFormat("pl-PL", { timeZone: "Europe/Warsaw", hour: "numeric", hourCycle: "h23" }).format(now));
+  return h < 5 ? "Dobranoc" : h < 12 ? "Dzień dobry" : h < 18 ? "Miłego popołudnia" : "Dobry wieczór";
+}
+
 export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string }> }) {
-  const s = await requireFullSession();
+  await requireFullSession();
   const { akcja } = await searchParams;
   const note = akcja ? SHORTCUT_NOTES[akcja] : null;
-  const [latest] = await getStores().briefs.list({ limit: 1, now: new Date() });
+  const now = new Date();
+  const today = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", day: "numeric", month: "long" });
   return (
-    <div className="space-y-6">
-      <header className="flex items-baseline justify-between">
-        <h1 className="text-3xl font-semibold">Brief</h1>
-        <span className="text-sm text-slate-500">{s.record.email}</span>
-      </header>
-      {note && <p className="rounded-lg bg-indigo-100 p-3 text-indigo-900 dark:bg-indigo-900/40 dark:text-indigo-100">{note}</p>}
-      <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
-        <h2 className="font-medium">Najnowszy brief</h2>
-        {latest ? (
-          <Link href={`/brief/${latest.id}`} className="mt-1 block">
-            <span className="text-sm text-slate-500">
-              {latest.createdAt.toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", hour: "2-digit", minute: "2-digit" })}
-            </span>
-            <span className="block underline">{latest.content?.headline ?? "Otwórz"}</span>
-          </Link>
-        ) : (
-          <p className="mt-1 text-slate-600 dark:text-slate-400">Jeszcze nie ma briefu. Kliknij „Brief teraz”.</p>
-        )}
-        <div className="mt-4 flex flex-wrap items-start gap-3">
+    <div className="space-y-5">
+      <div className="text-center">
+        <p className="text-sm uppercase tracking-wide text-slate-500">{today}</p>
+        <p className="mt-1 text-xl font-medium">{greeting(now)}</p>
+      </div>
+      {note && <p className="rounded-xl bg-indigo-100 p-3 text-indigo-900 dark:bg-indigo-900/40 dark:text-indigo-100">{note}</p>}
+
+      <section className={card}>
+        <h2 className="font-medium">Twoje briefy</h2>
+        <div className="mt-3">
           <BriefNow />
-          <Link href="/historia" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Historia</Link>
-          <Link href="/harmonogram" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Harmonogram</Link>
+        </div>
+        <div className="mt-4">
+          <BriefHistory limit={4} />
         </div>
       </section>
+
       <CommandBar autoFocus={akcja === "mow"} />
-      <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
-        <h2 className="font-medium">Dane</h2>
-        <p className="mt-1 text-slate-600 dark:text-slate-400">Podłącz konta Google i sprawdź, co aplikacja z nich czyta.</p>
-        <div className="mt-4 flex gap-3">
-          <Link href="/konta" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Konta i filtry</Link>
-          <Link href="/podglad" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Podgląd danych</Link>
-        </div>
-      </section>
-      <HomeActions />
+
+      <VoiceSettings />
+
+      <div className="flex justify-center pt-2">
+        <LogoutButton />
+      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { getJson, getSession, send } from "@/lib/client/api";
 
 type Voice = { id: string; name: string; gender: string };
 const GENDER: Record<string, string> = { male: "męski", female: "żeński" };
-const card = "rounded-2xl border border-slate-200 p-5 dark:border-slate-800";
+const card = "rounded-3xl border border-slate-200/80 bg-white/80 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/70";
 const btn = "rounded-xl border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700 disabled:opacity-50";
 
 /** Głos briefu: włączenie nagrań Speechify, wybór polskiego głosu i próbka. */
@@ -58,7 +58,7 @@ export function VoiceSettings() {
 
   return (
     <section className={card}>
-      <h2 className="font-medium">Głos briefu</h2>
+      <h2 className="font-medium">Głos lektora</h2>
       {!configured ? (
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           Klucz Speechify nie jest jeszcze ustawiony (patrz README, etap 5). Do tego czasu brief czyta głos telefonu.

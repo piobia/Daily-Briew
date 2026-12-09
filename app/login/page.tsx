@@ -9,8 +9,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { blad } = await searchParams;
   const error = blad ? ERRORS[blad] : null;
   return (
-    <div className="mt-[15vh] space-y-6">
-      <h1 className="text-3xl font-semibold">Brief</h1>
+    <div className="mt-[8vh] space-y-6">
+      <h1 className="text-2xl font-semibold tracking-tight">Zaloguj się</h1>
       <p className="text-slate-600 dark:text-slate-400">Prywatna aplikacja. Na znanym urządzeniu wystarczy odcisk palca lub PIN, na nowym zaloguj się kontem Google z listy dozwolonych.</p>
       {error && <p className="rounded-lg bg-amber-100 p-3 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">{error}</p>}
       <PasskeyUnlock />

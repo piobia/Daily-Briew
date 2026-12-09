@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Brief",
-    short_name: "Brief",
+    name: "DailyBrief",
+    short_name: "DailyBrief",
     description: "Prywatny brief dnia z poczty i kalendarza",
     lang: "pl",
     start_url: "/",
