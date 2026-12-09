@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { HomeActions } from "@/components/HomeActions";
 import { requireFullSession } from "@/lib/page-session";
 
@@ -23,6 +24,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
         <div className="mt-4 flex gap-3">
           <button disabled className="rounded-xl bg-indigo-700 px-4 py-2 text-white opacity-50">Brief teraz</button>
           <button disabled className="rounded-xl border border-slate-300 px-4 py-2 opacity-50 dark:border-slate-700">Mów</button>
+        </div>
+      </section>
+      <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
+        <h2 className="font-medium">Dane</h2>
+        <p className="mt-1 text-slate-600 dark:text-slate-400">Podłącz konta Google i sprawdź, co aplikacja z nich czyta.</p>
+        <div className="mt-4 flex gap-3">
+          <Link href="/konta" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Konta i filtry</Link>
+          <Link href="/podglad" className="rounded-xl border border-slate-300 px-4 py-2 dark:border-slate-700">Podgląd danych</Link>
         </div>
       </section>
       <HomeActions />

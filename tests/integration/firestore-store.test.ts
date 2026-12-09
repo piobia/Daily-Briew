@@ -38,4 +38,37 @@ describe.skipIf(!enabled)("Firestore: sesje i passkeye", () => {
     const list = await stores.passkeys.list();
     expect(list.find((p) => p.id === "c1")?.counter).toBe(5);
   });
+  it("konta: zapis, aktualizacja, lista po dacie, usunięcie", async () => {
+    const base = {
+      email: "a@x.pl",
+      googleSub: "s",
+      label: "Firma",
+      color: "#4f46e5",
+      token: { ciphertext: "c", iv: "i", tag: "t", wrappedDek: "w", keyVersion: "k" },
+      grantedScopes: [],
+      calendars: [{ id: "primary", name: "Główny", primary: true, selected: true }],
+      gmailLabels: [],
+      metadataOnly: false,
+      status: "ok" as const,
+      lastBriefAt: null,
+      updatedAt: now,
+    };
+    await stores.accounts.put({ ...base, id: "a2", createdAt: new Date(now.getTime() + 1000) });
+    await stores.accounts.put({ ...base, id: "a1", createdAt: now });
+    await stores.accounts.update("a1", { metadataOnly: true });
+    const list = await stores.accounts.list();
+    expect(list.map((a) => a.id).filter((id) => id === "a1" || id === "a2")).toEqual(["a1", "a2"]);
+    expect(list.find((a) => a.id === "a1")?.metadataOnly).toBe(true);
+    expect(list[0].createdAt).toBeInstanceOf(Date);
+    await stores.accounts.delete("a1");
+    await stores.accounts.delete("a2");
+    expect(await stores.accounts.get("a1")).toBeNull();
+  });
+
+  it("ustawienia: domyślne wartości i zapis", async () => {
+    const s = await stores.settings.get();
+    expect(s.shortGapMinutes).toBeGreaterThanOrEqual(0);
+    await stores.settings.put({ vip: ["@k.pl"], exclusions: { senders: [], domains: ["bank.pl"], labels: [] }, shortGapMinutes: 5 });
+    expect(await stores.settings.get()).toEqual({ vip: ["@k.pl"], exclusions: { senders: [], domains: ["bank.pl"], labels: [] }, shortGapMinutes: 5 });
+  });
 });

@@ -4,7 +4,7 @@ Prywatna aplikacja PWA, która o ustawionych godzinach robi brief z dwóch kont 
 
 Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJU1fmUyeeekUSviUMww).
 
-**Stan: etap 1 z 7** (szkielet, logowanie Google z allowlistą + passkey, PWA, cała infrastruktura w Terraformie, CI/CD). Brief, harmonogram, audio i komendy głosowe przychodzą w kolejnych etapach.
+**Stan: etap 2 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Brief, harmonogram, audio i komendy głosowe przychodzą w kolejnych etapach.
 
 ---
 
@@ -15,14 +15,15 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 3. [Wdrożenie krok po kroku](#wdrożenie-krok-po-kroku)
 4. [Praca lokalna](#praca-lokalna)
 5. [Jak sprawdzić etap 1](#jak-sprawdzić-etap-1)
-6. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+6. [Jak sprawdzić etap 2](#jak-sprawdzić-etap-2)
+7. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
 | Katalog | Zawartość |
 | --- | --- |
 | `app/` | Next.js (App Router): strony i endpointy `/api/*` |
-| `lib/` | Sesja, logowanie Google, passkey, CSRF, nagłówki, logger, magazyny danych |
+| `lib/` | Sesja, logowanie Google, passkey, CSRF, nagłówki, logger, magazyny danych, konta Google (`accounts/`), szyfrowanie (`crypto/`), klienci Gmaila i Kalendarza (`google/`), filtry i analiza kalendarza (`data/`) |
 | `components/` | Komponenty interfejsu |
 | `proxy.ts` | Nagłówki bezpieczeństwa, CSP z nonce, przekierowanie na logowanie |
 | `infra/` | Terraform: cała infrastruktura GCP |
@@ -138,7 +139,7 @@ Scal pull request etapu 1 do `main`. W zakładce **Actions** zobaczysz job `test
 terraform output dns_records
 ```
 
-Dodaj pokazane rekordy (zwykle TXT do weryfikacji oraz A albo CNAME dla `dailybriew`) w strefie DNS domeny `certisec.net` (Google Cloud DNS). Jeśli wynik jest pusty, odczekaj kilka minut i powtórz polecenie albo sprawdź **konsolę Firebase → Hosting → strona `…-brief` → Custom domains**, gdzie są te same rekordy i stan certyfikatu. Certyfikat SSL wystawia się sam, zwykle w ciągu kilku godzin. Domena i certyfikat są bezpłatne.
+Dodaj pokazane rekordy (zwykle TXT do weryfikacji oraz A albo CNAME dla `dailybriew`) u dostawcy DNS domeny `certisec.net` (obecnie Squarespace Domains: **Domains → certisec.net → DNS → Custom records**). Jeśli wynik jest pusty, odczekaj kilka minut i powtórz polecenie albo sprawdź **konsolę Firebase → Hosting → strona `…-brief` → Custom domains**, gdzie są te same rekordy i stan certyfikatu. Certyfikat SSL wystawia się sam, zwykle w ciągu kilku godzin. Domena i certyfikat są bezpłatne.
 
 ### Krok 11. Instalacja na Androidzie
 
@@ -156,7 +157,9 @@ npm run emulator                 # okno 1: emulator Firestore (wymaga Javy)
 npm run dev                      # okno 2: http://localhost:3000
 ```
 
-Bez Javy ustaw w `.env.local` `STORE=memory`: dane (sesje, passkeye) znikną po restarcie serwera, ale logowanie działa. Passkeye działają na `localhost`.
+Bez Javy ustaw w `.env.local` `STORE=memory`: dane (sesje, passkeye, konta) znikną po restarcie serwera, ale logowanie działa. Passkeye działają na `localhost`.
+
+Podłączanie kont lokalnie szyfruje tokeny kluczem z `LOCAL_KMS_KEY` zamiast Cloud KMS (ta zmienna działa tylko dla adresu `localhost`). Klucz wygenerujesz poleceniem `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
 
 | Polecenie | Co robi |
 | --- | --- |
@@ -178,6 +181,20 @@ Po wdrożeniu i podpięciu DNS:
 7. **Nagłówki.** DevTools → Network → dokument strony → Response Headers: `content-security-policy` z `nonce-…` i `frame-ancestors 'none'`, `strict-transport-security`, `x-robots-tag: noindex`. `https://dailybriew.certisec.net/robots.txt` pokazuje `Disallow: /`.
 8. **Instalacja PWA** na Androidzie i skróty na ikonie (krok 11).
 
+## Jak sprawdzić etap 2
+
+Przed pierwszym podłączeniem konta firmowego wykonaj **krok 5** (zaufanie dla klienta OAuth w konsoli administratora Workspace), jeśli jeszcze go nie robiłeś.
+
+1. **Podłączenie konta prywatnego.** Ekran główny → **Konta i filtry** → **Podłącz konto Google** → wybierz `pbiadun@gmail.com`. Na ekranie „Google nie zweryfikował tej aplikacji” wybierz **Zaawansowane → Przejdź do Brief**. Zaznacz wszystkie uprawnienia. Wracasz na stronę kont z komunikatem „Konto podłączone”.
+2. **Podłączenie konta firmowego.** To samo dla `biuro@certisec.net`. Każde konto ma własny kolor i nazwę („Prywatne”, „Firma”), które możesz zmienić.
+3. **Kalendarze i etykiety.** Przy każdym koncie zaznacz kalendarze do briefu (domyślnie główny i własne). „Zmień” przy etykietach pokazuje Twoje etykiety Gmaila: zaznaczone dochodzą do skrzynki odbiorczej.
+4. **Podgląd.** Ekran główny → **Podgląd danych**: maile z ostatnich 24 godzin z obu kont (bez Promocji, Społeczności i Aktualizacji) i wydarzenia od dziś do jutra 12:00. Kolorowe kropki pokazują konto, „ważny” oznacza VIP albo etykietę Ważne od Gmaila, czerwona ramka oznacza konflikt.
+5. **Wykluczenia.** Na stronie kont dopisz domenę nadawcy jednego z maili z podglądu do „Wykluczone → Domeny” i zapisz. Po odświeżeniu podglądu tego maila nie ma, a licznik „wykluczono” rośnie.
+6. **Tylko metadane.** Zaznacz tę opcję przy koncie: w podglądzie znikają fragmenty treści maili z tego konta, zostają nadawca i temat.
+7. **Odłączenie.** **Odłącz konto** przy jednym z kont. Na [myaccount.google.com/permissions](https://myaccount.google.com/permissions) tego konta aplikacji Brief już nie ma. Podłącz konto ponownie (punkt 1 albo 2).
+8. **Tokeny są zaszyfrowane.** W konsoli GCP **Firestore → Data → accounts → dokument konta**: pole `token` zawiera tylko szyfrogram (`ciphertext`, `wrappedDek`, `keyVersion` wskazujące klucz `oauth-tokens`), żadnego tokenu jawnym tekstem.
+9. **Logi bez danych.** W **Logging → Logs Explorer** wpisz `jsonPayload.message:"account"` albo `"preview.ok"`: wpisy zawierają tylko nazwę zdarzenia i liczby, bez adresów i tematów.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |
@@ -186,6 +203,9 @@ Po wdrożeniu i podpięciu DNS:
 | Po Google wraca na logowanie z komunikatem o błędzie Google | Sekret klienta to nadal `PLACEHOLDER`: uruchom `npm run secrets:set -- google-oauth-client-secret`. |
 | Firebase Hosting zwraca 403 | Usługa Cloud Run musi mieć ingress „All” i publiczne wywołanie (Terraform to ustawia). |
 | Job `deploy` nie startuje | Brak zmiennych z kroku 8 (job jest pomijany, gdy `GCP_PROJECT_ID` jest pusty). |
+| Podłączanie konta firmowego: „Dostęp zablokowany” albo `admin_policy_enforced` | Brak zaufania dla klienta OAuth w Workspace: krok 5. |
+| Po podłączeniu „brak uprawnień” | Na ekranie zgody zostały odznaczone pola. Odłącz konto i podłącz ponownie, zaznaczając wszystkie. |
+| Konto oznaczone „Google cofnął dostęp” | Zgoda została cofnięta albo hasło zmienione. Kliknij **Podłącz ponownie** przy koncie: ustawienia konta zostają. |
 | Utrata telefonu z passkeyem | `npm run passkeys:reset` usuwa passkeye i wylogowuje wszystkie sesje. Przy następnym logowaniu utworzysz nowy passkey. |
 | `terraform apply` chce usunąć Cloud Run | Usługa ma `deletion_protection = true`. Obraz aplikacji ustawia CI i Terraform go nie nadpisuje. |
 

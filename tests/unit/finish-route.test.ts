@@ -63,6 +63,28 @@ describe("POST /api/auth/finish", () => {
     expect(setCookie).toContain("Secure");
   });
 
+  it("powrót z podłączania konta (pełna sesja) prowadzi do /konta i nie zmienia sesji", async () => {
+    const { createSession } = await import("@/lib/session");
+    const { startConnect } = await import("@/lib/accounts/connect");
+    const { getConfig } = await import("@/lib/config");
+    const full = await createSession(stores.sessions, getConfig(), { stage: "full", email: "owner@gmail.com" });
+    await startConnect(stores.sessions, getConfig(), full.hash);
+    const st = (await stores.sessions.get(full.hash))!.oauth!.state;
+    const res = await POST(
+      request("/api/auth/finish", {
+        method: "POST",
+        cookie: full.id,
+        headers: { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code: "kod", state: st }).toString(),
+      }),
+    );
+    expect(res.status).toBe(303);
+    // Ten fałszywy Google nie zwraca refresh tokenu, więc wynikiem jest błąd, ale już na stronie kont.
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/konta?wynik=blad`);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect((await stores.sessions.get(full.hash))!.stage).toBe("full");
+  });
+
   it("obcy Origin dostaje 403", async () => {
     const res = await POST(finishReq("https://evil.example"));
     expect(res.status).toBe(403);

@@ -23,8 +23,22 @@ for (const name of selected) {
     console.error(`Nieznany sekret: ${name}`);
     continue;
   }
-  const value = await ask(`${ALL[name]}\n  ${name} (Enter = pomiń): `, { hidden: true });
+  let value = await ask(`${ALL[name]}\n  ${name} (Enter = pomiń): `, { hidden: true });
   if (!value) continue;
+  if (name === "google-oauth-client-secret" && value.startsWith("{")) {
+    // Wklejony cały plik JSON klienta OAuth: bierzemy z niego samo pole client_secret.
+    try {
+      const j = JSON.parse(value);
+      value = (j.web ?? j.installed ?? j).client_secret ?? "";
+    } catch {
+      value = "";
+    }
+    if (!value) {
+      console.error("  To nie wygląda na client secret. Wklej samą wartość (zaczyna się od GOCSPX-).");
+      continue;
+    }
+    console.log("  Wykryto plik JSON klienta: zapisuję samo pole client_secret.");
+  }
   gcloud(["secrets", "versions", "add", name, "--data-file=-", `--project=${project}`], { input: value, quiet: true });
   console.log(`  zapisano nową wersję ${name}`);
   changed++;

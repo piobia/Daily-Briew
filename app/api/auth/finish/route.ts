@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { finishConnect } from "@/lib/accounts/connect";
 import { googleOAuth } from "@/lib/auth/google";
+import { getKms } from "@/lib/crypto";
 import { finishLogin } from "@/lib/auth/login-flow";
 import { getConfig } from "@/lib/config";
 import { simplePage, withClearedCookie, withSessionCookie } from "@/lib/http";
@@ -23,10 +25,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.redirect(`${cfg.appOrigin}/login?blad=sesja`, 303);
   }
   const form = await req.formData();
+  const code = form.get("code")?.toString() ?? null;
+  const state = form.get("state")?.toString() ?? null;
+
+  // Powrót z podłączania konta danych (sesja pełna, cel „connect”).
+  if (loaded.record.oauth?.purpose === "connect") {
+    try {
+      const r = await finishConnect(
+        { stores, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), kms: getKms() },
+        { hash: loaded.hash, session: loaded.record, code, state },
+      );
+      if (r.kind === "ok") {
+        log("INFO", "account.connect.ok", { count: r.missing.length });
+        const q = r.missing.length ? "brak-uprawnien" : "polaczono";
+        return NextResponse.redirect(`${cfg.appOrigin}/konta?wynik=${q}`, 303);
+      }
+      log("WARNING", "account.connect.invalid", { reason: r.kind === "invalid" ? r.reason : undefined });
+      return NextResponse.redirect(`${cfg.appOrigin}/konta?wynik=blad`, 303);
+    } catch (err) {
+      log("ERROR", "account.connect.error", errorFields(err));
+      return NextResponse.redirect(`${cfg.appOrigin}/konta?wynik=blad`, 303);
+    }
+  }
+
   try {
     const result = await finishLogin(
       { store: stores.sessions, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret) },
-      { hash: loaded.hash, session: loaded.record, code: form.get("code")?.toString() ?? null, state: form.get("state")?.toString() ?? null },
+      { hash: loaded.hash, session: loaded.record, code, state },
     );
     if (result.kind === "ok") {
       log("INFO", "login.google.ok");
