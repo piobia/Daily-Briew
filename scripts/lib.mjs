@@ -8,7 +8,9 @@ const isWin = process.platform === "win32";
 /** Uruchamia gcloud. Na Windowsie gcloud to gcloud.cmd, więc potrzebna jest powłoka. */
 export function gcloud(args, { input, allowFail = false, quiet = false } = {}) {
   const quoted = isWin ? args.map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)) : args;
-  const res = spawnSync("gcloud", quoted, {
+  // Na Windowsie jedno polecenie jako tekst (argumenty zacytowane wyżej): przekazanie tablicy
+  // argumentów razem z shell: true jest w Node przestarzałe (DEP0190).
+  const res = spawnSync(isWin ? `gcloud ${quoted.join(" ")}` : "gcloud", isWin ? [] : args, {
     shell: isWin,
     input,
     encoding: "utf8",

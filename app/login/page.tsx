@@ -18,6 +18,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       >
         Zaloguj się przez Google
       </a>
+      <p className="text-sm">
+        <a href="/prywatnosc" className="text-slate-500 underline">Polityka prywatności</a>
+      </p>
     </div>
   );
 }

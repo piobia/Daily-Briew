@@ -3,7 +3,7 @@ import { API_CSP, baseSecurityHeaders, newNonce, pageCsp } from "./lib/security/
 
 const SESSION_COOKIE = "__session";
 /** Strony dostępne bez sesji. Pozostałe przekierowują na /login, jeśli nie ma ciasteczka. */
-const PUBLIC_PAGES = new Set(["/login", "/robots.txt", "/manifest.webmanifest", "/sw.js"]);
+const PUBLIC_PAGES = new Set(["/login", "/prywatnosc", "/robots.txt", "/manifest.webmanifest", "/sw.js"]);
 
 /**
  * Proxy (dawniej middleware) działa przed każdą trasą:

@@ -34,6 +34,11 @@ describe("nagłówki bezpieczeństwa", () => {
     expect(res.status).toBe(200);
   });
 
+  it("polityka prywatności jest dostępna bez ciasteczka", () => {
+    const res = proxy(request("/prywatnosc"));
+    expect(res.status).toBe(200);
+  });
+
   it("API dostaje restrykcyjne CSP i no-store", () => {
     const res = proxy(request("/api/session"));
     expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
