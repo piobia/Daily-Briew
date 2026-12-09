@@ -158,6 +158,47 @@ export interface BriefStore {
   update(id: string, patch: Partial<BriefRecord>): Promise<void>;
 }
 
+/** Typ briefu w slocie: pełny, sam kalendarz albo tylko maile od poprzedniego briefu. */
+export type BriefKind = "full" | "calendar" | "new_mail";
+
+export type SlotRecord = {
+  id: string;
+  label: string;
+  /** Godzina lokalna (Europe/Warsaw) w formacie GG:MM. */
+  time: string;
+  /** Dni tygodnia 1–7 (poniedziałek = 1). */
+  days: number[];
+  enabled: boolean;
+  type: BriefKind;
+  /** Okno maili w godzinach (dla „full”; „new_mail” bierze maile od poprzedniego briefu). */
+  windowHours: number;
+  createdAt: Date;
+};
+
+export interface SlotStore {
+  list(): Promise<SlotRecord[]>;
+  get(id: string): Promise<SlotRecord | null>;
+  put(rec: SlotRecord): Promise<void>;
+  delete(id: string): Promise<void>;
+}
+
+/** Subskrypcja Web Push jednego urządzenia. Id = sha256(endpoint). */
+export type PushSubscriptionRecord = {
+  id: string;
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  deviceLabel: string;
+  createdAt: Date;
+  lastOkAt: Date | null;
+};
+
+export interface PushStore {
+  list(): Promise<PushSubscriptionRecord[]>;
+  put(rec: PushSubscriptionRecord): Promise<void>;
+  update(id: string, patch: Partial<PushSubscriptionRecord>): Promise<void>;
+  delete(id: string): Promise<void>;
+}
+
 export type Stores = {
   sessions: SessionStore;
   passkeys: PasskeyStore;
@@ -165,4 +206,6 @@ export type Stores = {
   settings: SettingsStore;
   runs: RunStore;
   briefs: BriefStore;
+  slots: SlotStore;
+  push: PushStore;
 };

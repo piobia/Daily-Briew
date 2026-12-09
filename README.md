@@ -4,7 +4,7 @@ Prywatna aplikacja PWA, która o ustawionych godzinach robi brief z dwóch kont 
 
 Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJU1fmUyeeekUSviUMww).
 
-**Stan: etap 3 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Etap 3: brief pisany przez Claude (cztery sekcje, skrypt mówiony), brief awaryjny bez modelu, historia z retencją, „Brief teraz” przez Cloud Tasks. Harmonogram, audio i komendy głosowe przychodzą w kolejnych etapach.
+**Stan: etap 4 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Etap 3: brief pisany przez Claude (cztery sekcje, skrypt mówiony), brief awaryjny bez modelu, historia z retencją, „Brief teraz” przez Cloud Tasks. Etap 4: godziny briefów (pełny, sam kalendarz, tylko nowe maile), uruchamianie co 5 minut przez Cloud Scheduler, powiadomienia Web Push. Audio i komendy głosowe przychodzą w kolejnych etapach.
 
 ---
 
@@ -17,7 +17,8 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 5. [Jak sprawdzić etap 1](#jak-sprawdzić-etap-1)
 6. [Jak sprawdzić etap 2](#jak-sprawdzić-etap-2)
 7. [Jak sprawdzić etap 3](#jak-sprawdzić-etap-3)
-8. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+8. [Jak sprawdzić etap 4](#jak-sprawdzić-etap-4)
+9. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
@@ -203,7 +204,7 @@ Przed pierwszym podłączeniem konta firmowego wykonaj **krok 5** (zaufanie dla 
 Po scaleniu PR (wdrożenie trwa kilka minut) zrób raz:
 
 1. **Terraform.** W PowerShellu, w folderze `infra`: `terraform apply`. Dodaje do aplikacji klucz Claude i nazwę kolejki, a przy okazji ponawia utworzenie kolejki Cloud Tasks i Schedulera. Jeśli kolejka nadal kończy się błędem 403, brief i tak działa: generuje się wtedy w samym żądaniu (patrz tabela problemów).
-2. **Klucz Claude.** W folderze głównym repozytorium: `npm run secrets:set -- anthropic-api-key` i wklej klucz z [console.anthropic.com](https://console.anthropic.com) (Settings → API keys). Potem odśwież usługę, żeby wczytała nowy sekret: `gcloud run services update brief --region europe-central2 --update-labels=secrets-updated=v4`.
+2. **Klucz Claude.** W folderze głównym repozytorium: `npm run secrets:set -- anthropic-api-key` i wklej klucz z [console.anthropic.com](https://console.anthropic.com) (Settings → API keys). Skrypt sam odświeża usługę, żeby wczytała nowy sekret.
 
 Sprawdzenie:
 
@@ -215,6 +216,25 @@ Sprawdzenie:
 6. **Model i koszt.** Pod briefem widać model i liczbę tokenów. Sonnet 5.5 kosztuje 2 USD za milion tokenów wejścia i 10 USD za milion wyjścia, więc typowy brief (ok. 10 tys. wejścia i 2 tys. wyjścia) to około 4 centów. Haiku 5.5 jest ok. 20 razy tańszy.
 7. **Brief awaryjny.** Gdy Claude jest niedostępny albo klucz nie jest ustawiony, brief i tak powstaje, z żółtą informacją „Brief awaryjny”: ważne maile jako sprawy, reszta jako lista tematów, kalendarz bez zmian.
 8. **Logi bez danych.** W **Logging → Logs Explorer** wpisz `jsonPayload.message:"brief"`: wpisy mają tylko identyfikatory przebiegu, liczby i powód, bez tematów, adresów i treści.
+
+## Jak sprawdzić etap 4
+
+Po scaleniu PR (wdrożenie trwa kilka minut) zrób raz, w PowerShellu:
+
+1. **Pobierz zmiany.** W folderze repozytorium: `git checkout main`, potem `git pull origin main`, potem `npm install`.
+2. **Terraform.** W folderze `infra`: `terraform apply` (potwierdź małym `yes`). Dodaje do aplikacji klucze powiadomień i ponawia utworzenie kolejki i Schedulera.
+3. **Klucze powiadomień.** W folderze głównym: `npm run vapid:init`. Skrypt sam generuje klucze, zapisuje je w Secret Managerze i odświeża usługę. Nic nie wpisujesz.
+
+Sprawdzenie (na telefonie, w zainstalowanej aplikacji):
+
+1. **Powiadomienia.** Ekran główny → **Harmonogram** → **Włącz na tym urządzeniu** → zezwól. Potem **Wyślij testowe**: po kilku sekundach przychodzi „Powiadomienia działają.”.
+2. **Godzina briefu.** **Dodaj godzinę**: ustaw godzinę za 15 minut, dzisiejszy dzień tygodnia, typ **Pełny**, zapisz.
+3. **Brief o czasie.** Kilka minut przed tą godziną przychodzi powiadomienie „Brief GG:MM gotowy” z liczbą spraw i wydarzeń (bez tematów i nadawców). **Pokaż** otwiera brief, **Historia** pokazuje go z nazwą slotu.
+4. **Typy.** Typ **Sam kalendarz** nie czyta maili, **Tylko nowe maile** bierze maile od poprzedniego briefu.
+5. **Bez powtórek.** Jeden slot daje jeden brief dziennie, nawet gdy Scheduler wywoła aplikację kilka razy.
+6. **Logi bez danych.** W **Logs Explorer** wpisz `jsonPayload.message:"push"` albo `"tick"`: tylko liczby i identyfikatory.
+
+**Uwaga:** godziny briefów działają tylko wtedy, gdy istnieje Cloud Scheduler (to on co 5 minut woła aplikację). Dopóki `terraform apply` kończy się dla niego błędem 403, działają powiadomienia testowe i „Brief teraz”, ale briefy o godzinach nie przyjdą.
 
 ## Rozwiązywanie problemów
 
@@ -228,9 +248,12 @@ Sprawdzenie:
 | Po podłączeniu „brak uprawnień” | Na ekranie zgody zostały odznaczone pola. Odłącz konto i podłącz ponownie, zaznaczając wszystkie. |
 | Konto oznaczone „Google cofnął dostęp” | Zgoda została cofnięta albo hasło zmienione. Kliknij **Podłącz ponownie** przy koncie: ustawienia konta zostają. |
 | Utrata telefonu z passkeyem | `npm run passkeys:reset` usuwa passkeye i wylogowuje wszystkie sesje. Przy następnym logowaniu utworzysz nowy passkey. |
-| Brief zawsze „awaryjny: klucz Claude nie jest jeszcze ustawiony” | Sekret `anthropic-api-key` ma wartość `PLACEHOLDER` albo usługa nie została odświeżona. Krok 2 w „Jak sprawdzić etap 3”. |
-| Brief „awaryjny: klucz Claude jest nieprawidłowy” | Wklej klucz ponownie (`npm run secrets:set -- anthropic-api-key`) i odśwież usługę tym samym poleceniem `gcloud run services update`. |
+| Brief zawsze „awaryjny: klucz Claude nie jest jeszcze ustawiony” | Sekret `anthropic-api-key` ma wartość `PLACEHOLDER`. Krok 2 w „Jak sprawdzić etap 3”. |
+| Brief „awaryjny: klucz Claude jest nieprawidłowy” | Wklej klucz ponownie: `npm run secrets:set -- anthropic-api-key`. |
 | „Brief teraz” pisze „To trwa dłużej niż zwykle” | Kolejka Cloud Tasks nie istnieje (błąd 403 przy `terraform apply`), więc brief generuje się w samym żądaniu, a Firebase Hosting przerywa je po 60 s. Brief zwykle i tak powstaje: zajrzyj do **Historii** po minucie. Docelowo ponów `terraform apply`. |
+| Harmonogram: „Powiadomienia nie są jeszcze skonfigurowane” | Nie uruchomiono `npm run vapid:init` (krok 3 w „Jak sprawdzić etap 4”). |
+| Powiadomienie testowe nie przychodzi | Na Androidzie: Ustawienia → Aplikacje → Brief (albo Chrome) → Powiadomienia muszą być włączone. Tryb oszczędzania baterii może je opóźniać. |
+| Briefy o ustawionych godzinach nie przychodzą | Brak Cloud Schedulera (błąd 403 przy `terraform apply`). Ponów `terraform apply`. |
 | `terraform apply` chce usunąć Cloud Run | Usługa ma `deletion_protection = true`. Obraz aplikacji ustawia CI i Terraform go nie nadpisuje. |
 
 ## Bezpieczeństwo w skrócie

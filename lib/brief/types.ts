@@ -1,4 +1,4 @@
-import type { RunStatus } from "../store/types";
+import type { BriefKind, RunStatus } from "../store/types";
 
 export const SCRIPT_SECTIONS = ["intro", "actionRequired", "calendar", "otherEmails", "proposedActions"] as const;
 export type ScriptSection = (typeof SCRIPT_SECTIONS)[number];
@@ -48,10 +48,14 @@ export type BriefRecord = {
   id: string;
   runId: string;
   trigger: "manual" | "slot";
+  kind: BriefKind;
+  /** Slot, z którego powstał brief (null dla „Brief teraz”). */
+  slot: { id: string; label: string; time: string } | null;
   status: RunStatus;
   createdAt: Date;
   expireAt: Date;
-  window: { mailsFrom: Date; calendarFrom: Date; calendarTo: Date };
+  /** mailsFrom = null: brief bez maili (sam kalendarz). Dla „new_mail” każde konto liczy od swojego poprzedniego briefu. */
+  window: { mailsFrom: Date | null; calendarFrom: Date; calendarTo: Date };
   /** Etykiety kont z chwili generowania (np. a1 → „Prywatne”). */
   accounts: { id: string; label: string; color: string; email: string }[];
   content: BriefContent | null;

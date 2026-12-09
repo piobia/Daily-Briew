@@ -94,6 +94,8 @@ describe.skipIf(!enabled)("Firestore: sesje i passkeye", () => {
       id,
       runId: id,
       trigger: "manual" as const,
+      kind: "full" as const,
+      slot: null,
       status: "done" as const,
       createdAt: new Date(base.getTime() + minutes * 60_000),
       expireAt: expired ? new Date(base.getTime() - 1) : new Date(base.getTime() + 86400_000),
@@ -119,5 +121,30 @@ describe.skipIf(!enabled)("Firestore: sesje i passkeye", () => {
     const got = await stores.briefs.get("bA");
     expect(got?.window.mailsFrom).toBeInstanceOf(Date);
     expect(got?.refs.m1.threadId).toBe("t");
+  });
+});
+
+describe.skipIf(!enabled)("Firestore: harmonogram i powiadomienia", () => {
+  const db = new Firestore({ projectId: "demo-brief", ignoreUndefinedProperties: true });
+  const stores = firestoreStores(db);
+  const now = new Date("2026-12-09T08:00:00Z");
+
+  it("sloty: zapis, lista, usunięcie", async () => {
+    const s = { id: "rano", label: "Poranny", time: "07:00", days: [1, 2, 3], enabled: true, type: "full" as const, windowHours: 24, createdAt: now };
+    await stores.slots.put(s);
+    await stores.slots.put({ ...s, id: "wieczor", time: "19:00", type: "calendar" as const });
+    expect((await stores.slots.get("rano"))?.createdAt).toBeInstanceOf(Date);
+    expect((await stores.slots.list()).map((x) => x.id).sort()).toEqual(["rano", "wieczor"]);
+    await stores.slots.delete("wieczor");
+    expect(await stores.slots.get("wieczor")).toBeNull();
+  });
+
+  it("subskrypcje push: zapis, aktualizacja, usunięcie", async () => {
+    await stores.push.put({ id: "p1", endpoint: "https://fcm.googleapis.com/x", keys: { p256dh: "B", auth: "a" }, deviceLabel: "Pixel", createdAt: now, lastOkAt: null });
+    await stores.push.update("p1", { lastOkAt: now });
+    const list = await stores.push.list();
+    expect(list.find((p) => p.id === "p1")?.lastOkAt?.getTime()).toBe(now.getTime());
+    await stores.push.delete("p1");
+    expect((await stores.push.list()).find((p) => p.id === "p1")).toBeUndefined();
   });
 });
