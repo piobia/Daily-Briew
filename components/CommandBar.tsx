@@ -30,7 +30,10 @@ type ActionView = {
 type CommandResponse = { conversationId: string; reply: string; actions: ActionView[] };
 type ConfirmResponse = { state: "needs-second" | "done" | "failed"; question?: string; action: ActionView };
 
-const MAX_LISTEN_MS = 30_000;
+/** Jedna wypowiedź: limit synchronicznego Speech-to-Text to 60 s. Sama rozmowa trwa, dopóki jej nie zakończysz. */
+const MAX_LISTEN_MS = 55_000;
+/** Zegar poza komponentem (używany tylko w obsłudze kliknięcia). */
+const elapsedClock = () => Date.now();
 const YES_NO_MS = 5_000;
 
 const ERRORS: Record<string, string> = {
@@ -122,15 +125,22 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     setError(null);
     talking.current = true;
     setInConversation(true);
-    let first = true;
+    // Rozmowa trwa, aż dotkniesz „Zakończ”. Cisza nie kończy rozmowy: po prostu słuchamy dalej.
+    // Wyjątek: mikrofon, który od razu i kilka razy z rzędu nic nie zwraca (błąd), kończy pętlę.
+    let quickFails = 0;
     while (talking.current) {
+      const started = elapsedClock();
       const heard = await hear(MAX_LISTEN_MS);
       if (!talking.current) break;
       if (!heard) {
-        if (first) setError("Nic nie usłyszałem. Dotknij „Mów” i powiedz polecenie.");
-        break;
+        quickFails = elapsedClock() - started < 1500 ? quickFails + 1 : 0;
+        if (quickFails >= 3) {
+          setError("Mikrofon nie odpowiada. Dotknij „Mów” jeszcze raz albo wpisz polecenie.");
+          break;
+        }
+        continue;
       }
-      first = false;
+      quickFails = 0;
       setText(heard);
       await submit(heard);
     }
@@ -245,7 +255,7 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
         </p>
       )}
       {mode === "none" && <p className="mt-2 text-sm text-slate-500">Ta przeglądarka nie nagrywa dźwięku. Wpisz polecenie.</p>}
-      <p className="mt-1 text-xs text-slate-500">Dotknij „Mów” i mów. Gdy skończysz, od razu odpowiem i znowu posłucham. Dotknij jeszcze raz, żeby zakończyć. {mode === "local" ? "Mowa rozpoznawana na urządzeniu." : mode === "server" ? "Mowa rozpoznawana w Twoim projekcie Google Cloud." : ""}</p>
+      <p className="mt-1 text-xs text-slate-500">Dotknij „Mów” i mów. Gdy skończysz, od razu odpowiem i znowu posłucham. Rozmowa trwa, dopóki nie dotkniesz „Zakończ”. {mode === "local" ? "Mowa rozpoznawana na urządzeniu." : mode === "server" ? "Mowa rozpoznawana w Twoim projekcie Google Cloud." : ""}</p>
 
       {error && <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
       {reply && <p className="mt-3 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">{reply}</p>}
