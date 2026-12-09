@@ -1,0 +1,69 @@
+import type { RunStatus } from "../store/types";
+
+export const SCRIPT_SECTIONS = ["intro", "actionRequired", "calendar", "otherEmails", "proposedActions"] as const;
+export type ScriptSection = (typeof SCRIPT_SECTIONS)[number];
+export type Script = Record<ScriptSection, string>;
+
+/** Treść briefu zapisana w historii (version 1). */
+export type BriefContent = {
+  version: 1;
+  headline: string;
+  actionRequired: {
+    ref: string;
+    accountId: string;
+    from: string;
+    ask: string;
+    deadline: { date: string | null; text: string };
+    vip: boolean;
+  }[];
+  calendarNotes: { eventRef: string; note: string }[];
+  otherEmails: { group: string; items: { ref: string; accountId: string; summary: string }[] }[];
+  proposedActions: {
+    kind: "create_event" | "reply_draft" | "reschedule";
+    description: string;
+    sourceRef: string;
+    suggestedCommand: string;
+  }[];
+};
+
+/** Kalendarz policzony przez kod: to on, a nie model, decyduje o godzinach. */
+export type CalendarView = {
+  events: {
+    ref: string;
+    title: string;
+    start: string; // ISO
+    end: string; // ISO
+    allDay: boolean;
+    location: string | null;
+    accountIds: string[];
+    conflict: boolean;
+  }[];
+  shortGaps: { beforeRef: string; afterRef: string; minutes: number }[];
+};
+
+/** Odnośnik m1 → wątek w Gmailu (do linku „Otwórz w Gmailu”). Zostaje na serwerze i w Twojej historii. */
+export type MailRef = { accountId: string; threadId: string; subject: string; from: string };
+
+export type BriefRecord = {
+  id: string;
+  runId: string;
+  trigger: "manual" | "slot";
+  status: RunStatus;
+  createdAt: Date;
+  expireAt: Date;
+  window: { mailsFrom: Date; calendarFrom: Date; calendarTo: Date };
+  /** Etykiety kont z chwili generowania (np. a1 → „Prywatne”). */
+  accounts: { id: string; label: string; color: string; email: string }[];
+  content: BriefContent | null;
+  calendar: CalendarView | null;
+  refs: Record<string, MailRef>;
+  screenText: string | null;
+  script: Script | null;
+  /** model = odpowiedź Claude, fallback = brief złożony przez kod. */
+  source: "model" | "fallback" | null;
+  fallbackReason: string | null;
+  model: string | null;
+  usage: { inputTokens: number; outputTokens: number } | null;
+  stats: { mailCount: number; excludedCount: number; accountErrors: { accountId: string; error: string }[] } | null;
+  error: string | null;
+};

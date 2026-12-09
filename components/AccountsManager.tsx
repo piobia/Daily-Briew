@@ -230,7 +230,15 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
   );
 }
 
-type SettingsData = { vip: string[]; exclusions: { senders: string[]; domains: string[]; labels: string[] }; shortGapMinutes: number };
+type SettingsData = {
+  vip: string[];
+  exclusions: { senders: string[]; domains: string[]; labels: string[] };
+  shortGapMinutes: number;
+  model: "claude-sonnet-5-5" | "claude-haiku-5-5";
+  retentionDays: number;
+  fullContentEnabled: boolean;
+  scriptMinutes: number;
+};
 
 function lines(s: string) {
   return s.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -255,6 +263,10 @@ function SettingsForm({ csrf }: { csrf: string }) {
         labels: lines(String(form.get("labels"))),
       },
       shortGapMinutes: Number(form.get("gap")),
+      model: String(form.get("model")),
+      retentionDays: Number(form.get("retention")),
+      scriptMinutes: Number(form.get("minutes")),
+      fullContentEnabled: form.get("fullContent") === "on",
     });
     if (r.ok) setS(r.data.settings);
     setNote(r.ok ? "Zapisano." : "Nie udało się zapisać (sprawdź wartości).");
@@ -286,6 +298,31 @@ function SettingsForm({ csrf }: { csrf: string }) {
         Krótka przerwa między spotkaniami: poniżej
         <input name="gap" type="number" min={0} max={120} defaultValue={s.shortGapMinutes} className="w-16 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700" />
         minut
+      </label>
+      <h2 className="mt-6 font-medium">Brief</h2>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        Model
+        <select name="model" defaultValue={s.model} className="rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700">
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (lepszy)</option>
+          <option value="claude-haiku-5-5">Claude Haiku 5.5 (tańszy)</option>
+        </select>
+      </label>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        Długość nagrania: około
+        <input name="minutes" type="number" min={1} max={10} defaultValue={s.scriptMinutes} className="w-16 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700" />
+        min
+      </label>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        Historia briefów:
+        <input name="retention" type="number" min={1} max={30} defaultValue={s.retentionDays} className="w-16 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700" />
+        dni
+      </label>
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input name="fullContent" type="checkbox" defaultChecked={s.fullContentEnabled} className="mt-1" />
+        <span>
+          Dla ważnych maili wysyłaj do Claude pełną treść (do 4000 znaków). Bez tego Claude widzi tylko temat, nadawcę i krótki fragment. Konta w
+          trybie „tylko metadane” i maile wykluczone nigdy nie wysyłają treści.
+        </span>
       </label>
       {note && <p className="mt-3 text-sm">{note}</p>}
       <button type="submit" disabled={!csrf} className="mt-4 rounded-xl bg-indigo-700 px-4 py-2 text-white disabled:opacity-50">

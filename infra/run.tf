@@ -58,6 +58,21 @@ resource "google_cloud_run_v2_service" "brief" {
           }
         }
       }
+      env {
+        # Etap 3: klucz Claude. Dopóki sekret ma wartość PLACEHOLDER, aplikacja składa brief awaryjny.
+        name = "ANTHROPIC_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.s["anthropic-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        # Nazwa wpisana na sztywno, żeby usługa nie zależała od utworzenia kolejki.
+        name  = "TASKS_QUEUE"
+        value = "brief-generate"
+      }
     }
   }
 

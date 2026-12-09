@@ -16,7 +16,7 @@ export default async function PreviewPage() {
         </Link>
       </header>
       <p className="text-sm text-slate-600 dark:text-slate-400">
-        To są dane, z których od etapu 3 powstanie brief. Wykluczone maile są już odfiltrowane i nigdzie nie trafiają.
+        To są dane, z których powstaje brief. Wykluczone maile są już odfiltrowane i nigdzie nie trafiają.
       </p>
       <DataPreview />
     </div>

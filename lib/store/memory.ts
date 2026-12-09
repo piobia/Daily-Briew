@@ -1,9 +1,13 @@
+import type { BriefRecord } from "../brief/types";
 import {
   DEFAULT_SETTINGS,
   type AccountRecord,
   type AccountStore,
   type PasskeyRecord,
+  type BriefStore,
   type PasskeyStore,
+  type RunRecord,
+  type RunStore,
   type SessionRecord,
   type SessionStore,
   type Settings,
@@ -82,11 +86,63 @@ export class MemorySettingsStore implements SettingsStore {
   }
 }
 
+export class MemoryRunStore implements RunStore {
+  readonly data = new Map<string, RunRecord>();
+  async create(rec: RunRecord) {
+    if (this.data.has(rec.id)) return false;
+    this.data.set(rec.id, structuredClone(rec));
+    return true;
+  }
+  async get(id: string) {
+    const r = this.data.get(id);
+    return r ? structuredClone(r) : null;
+  }
+  async claim(id: string, now: Date, leaseMs: number) {
+    const r = this.data.get(id);
+    if (!r || r.status === "done" || r.status === "failed") return null;
+    if (r.status === "generating" && r.leaseUntil && r.leaseUntil > now) return null;
+    const next: RunRecord = { ...r, status: "generating", attempts: r.attempts + 1, leaseUntil: new Date(now.getTime() + leaseMs), updatedAt: now };
+    this.data.set(id, next);
+    return structuredClone(next);
+  }
+  async update(id: string, patch: Partial<RunRecord>) {
+    const r = this.data.get(id);
+    if (!r) throw new Error("not-found");
+    this.data.set(id, { ...r, ...structuredClone(patch) });
+  }
+}
+
+export class MemoryBriefStore implements BriefStore {
+  readonly data = new Map<string, BriefRecord>();
+  async create(rec: BriefRecord) {
+    if (this.data.has(rec.id)) throw new Error("exists");
+    this.data.set(rec.id, structuredClone(rec));
+  }
+  async get(id: string) {
+    const r = this.data.get(id);
+    return r ? structuredClone(r) : null;
+  }
+  async list(p: { limit: number; before?: Date; now: Date }) {
+    return [...this.data.values()]
+      .filter((r) => r.expireAt > p.now && (!p.before || r.createdAt < p.before))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, p.limit)
+      .map((r) => structuredClone(r));
+  }
+  async update(id: string, patch: Partial<BriefRecord>) {
+    const r = this.data.get(id);
+    if (!r) throw new Error("not-found");
+    this.data.set(id, { ...r, ...structuredClone(patch) });
+  }
+}
+
 export function memoryStores(): Stores {
   return {
     sessions: new MemorySessionStore(),
     passkeys: new MemoryPasskeyStore(),
     accounts: new MemoryAccountStore(),
     settings: new MemorySettingsStore(),
+    runs: new MemoryRunStore(),
+    briefs: new MemoryBriefStore(),
   };
 }
