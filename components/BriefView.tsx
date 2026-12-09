@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { BriefPlayer } from "@/components/BriefPlayer";
 import type { BriefAudio, BriefContent, CalendarView, MailRef, Script } from "@/lib/brief/types";
 import { getJson } from "@/lib/client/api";
+import { suggestCommand } from "@/lib/client/speech";
 
 type Brief = {
   id: string;
@@ -194,7 +195,9 @@ export function BriefView({ id, autoPlay = false }: { id: string; autoPlay?: boo
           {c.proposedActions.map((p, i) => (
             <li key={i}>
               {p.description}
-              <p className="text-slate-500">Polecenie: „{p.suggestedCommand}” (komendy zadziałają w etapie 6)</p>
+              <button onClick={() => suggestCommand(p.suggestedCommand)} className="mt-1 block text-left text-indigo-700 underline dark:text-indigo-300">
+                Użyj polecenia: „{p.suggestedCommand}”
+              </button>
             </li>
           ))}
         </ul>

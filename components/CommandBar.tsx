@@ -1,0 +1,257 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { getSession, send } from "@/lib/client/api";
+import {
+  captureLocal,
+  captureServer,
+  COMMAND_EVENT,
+  detectMode,
+  installLocal,
+  speak,
+  stopSpeaking,
+  yesNo,
+  type Capture,
+  type SpeechMode,
+} from "@/lib/client/speech";
+
+type ActionView = {
+  id: string;
+  tool: string;
+  summary: string;
+  warning: string | null;
+  destructive: boolean;
+  confirmationsNeeded: number;
+  confirmationsGiven: number;
+  status: "pending" | "executing" | "done" | "failed" | "rejected" | "expired";
+  result: string | null;
+  expireAt: string;
+};
+
+type CommandResponse = { conversationId: string; reply: string; actions: ActionView[] };
+type ConfirmResponse = { state: "needs-second" | "done" | "failed"; question?: string; action: ActionView };
+
+const MAX_LISTEN_MS = 30_000;
+const YES_NO_MS = 5_000;
+
+const ERRORS: Record<string, string> = {
+  expired: "Minęło 5 minut. Powiedz polecenie jeszcze raz.",
+  "not-pending": "Ta akcja jest już zakończona.",
+  "stale-step": "To potwierdzenie już przyszło.",
+  "not-found": "Nie ma już tej akcji.",
+};
+
+/** Pasek komend: przycisk „Mów” (przytrzymaj), pole tekstowe i karty potwierdzeń. */
+export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
+  const [text, setText] = useState("");
+  const [mode, setMode] = useState<SpeechMode | null>(null);
+  const [listening, setListening] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [reply, setReply] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [actions, setActions] = useState<ActionView[]>([]);
+  const [second, setSecond] = useState<Record<string, string>>({});
+  const conversation = useRef<string | null>(null);
+  const capture = useRef<Capture | null>(null);
+  const held = useRef(false);
+  const csrf = useRef<string>("");
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    detectMode().then(setMode);
+    getSession().then((s) => (csrf.current = s?.csrfToken ?? ""));
+    const onSuggest = (e: Event) => {
+      setText(String((e as CustomEvent).detail ?? ""));
+      input.current?.focus();
+      input.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    window.addEventListener(COMMAND_EVENT, onSuggest);
+    if (autoFocus) input.current?.focus();
+    return () => window.removeEventListener(COMMAND_EVENT, onSuggest);
+  }, [autoFocus]);
+
+  async function token() {
+    if (!csrf.current) csrf.current = (await getSession())?.csrfToken ?? "";
+    return csrf.current;
+  }
+
+  async function listen(maxMs: number): Promise<Capture | null> {
+    try {
+      if (mode === "local") return captureLocal(maxMs);
+      if (mode === "server" || mode === "downloadable") return await captureServer(maxMs, await token());
+    } catch {
+      setError("Brak dostępu do mikrofonu. Zezwól na mikrofon w przeglądarce albo wpisz polecenie.");
+    }
+    return null;
+  }
+
+  async function startListening() {
+    if (busy || listening) return;
+    stopSpeaking();
+    setError(null);
+    held.current = true;
+    const c = await listen(MAX_LISTEN_MS);
+    if (!c) return;
+    capture.current = c;
+    setListening(true);
+    // Puszczony przycisk w czasie pytania o mikrofon: kończymy od razu.
+    if (!held.current) c.stop();
+    try {
+      const heard = (await c.result).trim();
+      setListening(false);
+      if (!heard) return setError("Nic nie usłyszałem. Przytrzymaj „Mów” i powiedz polecenie.");
+      setText(heard);
+      await submit(heard);
+    } catch {
+      setListening(false);
+      setError("Nie udało się rozpoznać mowy. Wpisz polecenie.");
+    }
+  }
+
+  function stopListening() {
+    held.current = false;
+    capture.current?.stop();
+    capture.current = null;
+  }
+
+  async function submit(command: string) {
+    const t = command.trim();
+    if (!t || busy) return;
+    setBusy(true);
+    setError(null);
+    setReply(null);
+    const r = await send<CommandResponse & { error?: string }>("POST", "/api/command", await token(), { text: t, conversationId: conversation.current });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.status === 409 ? "Komendy wymagają klucza Claude." : "Nie udało się. Spróbuj jeszcze raz.");
+      return;
+    }
+    conversation.current = r.data.conversationId;
+    setText("");
+    setReply(r.data.reply);
+    setActions((prev) => [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(0, 5));
+    await speak(r.data.reply, await token());
+    // Jedna nowa propozycja: czytamy ją i słuchamy „tak” albo „nie”.
+    if (r.data.actions.length === 1) await voiceDecision(r.data.actions[0], r.data.actions[0].summary);
+  }
+
+  async function voiceDecision(a: ActionView, question: string) {
+    if (mode !== "local" && mode !== "server") return;
+    await speak(`${question}. Potwierdzasz?`, await token());
+    const c = await listen(YES_NO_MS);
+    if (!c) return;
+    setListening(true);
+    const heard = await c.result.catch(() => "");
+    setListening(false);
+    const d = yesNo(heard);
+    if (d === "yes") await confirm(a);
+    else if (d === "no") await reject(a);
+  }
+
+  function replace(a: ActionView) {
+    setActions((prev) => prev.map((x) => (x.id === a.id ? a : x)));
+  }
+
+  async function confirm(a: ActionView) {
+    const r = await send<ConfirmResponse & { error?: string }>("POST", `/api/actions/${a.id}/confirm`, await token(), { step: a.confirmationsGiven });
+    if (!r.ok) {
+      const msg = ERRORS[r.data.error ?? ""] ?? "Nie udało się potwierdzić.";
+      setError(msg);
+      if (r.data.error === "expired") replace({ ...a, status: "expired" });
+      return;
+    }
+    replace(r.data.action);
+    if (r.data.state === "needs-second") {
+      const q = r.data.question ?? "Na pewno usunąć?";
+      setSecond((s) => ({ ...s, [a.id]: q }));
+      await voiceDecision(r.data.action, q);
+      return;
+    }
+    await speak(r.data.action.result ?? "", await token());
+  }
+
+  async function reject(a: ActionView) {
+    const r = await send<{ action: ActionView }>("POST", `/api/actions/${a.id}/reject`, await token());
+    if (r.ok) replace(r.data.action);
+    await speak("Anulowane.", await token());
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800" aria-label="Komendy głosowe">
+      <h2 className="font-medium">Polecenie</h2>
+      <p className="mt-1 text-sm text-slate-500">Np. „dodaj jutro o 15 dentystę na godzinę” albo „przesuń spotkanie z Anną na piątek”.</p>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit(text);
+        }}
+      >
+        <button
+          type="button"
+          disabled={busy || mode === "none" || mode === null}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            void startListening();
+          }}
+          onPointerUp={stopListening}
+          onPointerLeave={() => listening && stopListening()}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`touch-none select-none rounded-xl px-4 py-2 text-white disabled:opacity-50 ${listening ? "bg-rose-600" : "bg-indigo-700"}`}
+          aria-pressed={listening}
+        >
+          {listening ? "Słucham…" : "Mów"}
+        </button>
+        <input
+          ref={input}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={1000}
+          placeholder="albo wpisz polecenie"
+          className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
+        />
+        <button type="submit" disabled={busy || !text.trim()} className="rounded-xl border border-slate-300 px-4 py-2 disabled:opacity-50 dark:border-slate-700">
+          {busy ? "…" : "Wyślij"}
+        </button>
+      </form>
+      {mode === "downloadable" && (
+        <p className="mt-2 text-sm text-slate-500">
+          Polski można rozpoznawać na tym urządzeniu, bez wysyłania dźwięku.{" "}
+          <button className="underline" onClick={() => installLocal().then(() => detectMode().then(setMode))}>
+            Pobierz polski
+          </button>
+        </p>
+      )}
+      {mode === "none" && <p className="mt-2 text-sm text-slate-500">Ta przeglądarka nie nagrywa dźwięku. Wpisz polecenie.</p>}
+      <p className="mt-1 text-xs text-slate-500">Przytrzymaj „Mów” (najwyżej 30 s). {mode === "local" ? "Mowa rozpoznawana na urządzeniu." : mode === "server" ? "Mowa rozpoznawana w Twoim projekcie Google Cloud." : ""}</p>
+
+      {error && <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
+      {reply && <p className="mt-3 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">{reply}</p>}
+
+      {actions.length > 0 && (
+        <ul className="mt-3 space-y-2">
+          {actions.map((a) => (
+            <li key={a.id} className={`rounded-xl border p-3 ${a.destructive ? "border-rose-300 dark:border-rose-800" : "border-indigo-300 dark:border-indigo-800"}`}>
+              <p>{a.summary}</p>
+              {a.warning && <p className="mt-1 text-sm text-amber-700 dark:text-amber-400">{a.warning}</p>}
+              {a.status === "pending" ? (
+                <div className="mt-2 flex items-center gap-2">
+                  {second[a.id] && a.confirmationsGiven > 0 && <span className="font-medium text-rose-700 dark:text-rose-400">{second[a.id]}</span>}
+                  <button onClick={() => confirm(a)} className={`rounded-lg px-3 py-1 text-white ${a.destructive ? "bg-rose-700" : "bg-indigo-700"}`}>
+                    {a.destructive && a.confirmationsGiven === 0 ? "Usuń" : "Tak"}
+                  </button>
+                  <button onClick={() => reject(a)} className="rounded-lg border border-slate-300 px-3 py-1 dark:border-slate-700">
+                    Nie
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-slate-500">
+                  {a.status === "done" ? `✓ ${a.result ?? "Zrobione."}` : a.status === "rejected" ? "Odrzucone." : a.status === "expired" ? "Wygasło." : a.result ?? "Nie udało się."}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

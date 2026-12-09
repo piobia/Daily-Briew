@@ -9,13 +9,25 @@ import { getKms } from "./crypto";
 import type { Stores } from "./store/types";
 import { webPushSender, type PushSender } from "./push";
 import { cloudTasksEnqueue, type Enqueue } from "./tasks";
+import { googleExecutor, type Executor } from "./commands/actions";
+import { anthropicCommandCall, type CommandModelCall } from "./commands/run";
+import { googleTranscribe, type Transcribe } from "./speech/stt";
 
 /** Zależności kodu, który rozmawia z Google w imieniu kont danych. */
 export function dataDeps(cfg: AppConfig, stores: Stores) {
   return { kms: getKms(), google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), accounts: stores.accounts, fetcher: fetch };
 }
 
-let overrides: { generate?: Partial<GenerateDeps>; enqueue?: Enqueue | null; push?: PushSender | null; audio?: AudioDeps | null } = {};
+let overrides: {
+  generate?: Partial<GenerateDeps>;
+  enqueue?: Enqueue | null;
+  push?: PushSender | null;
+  audio?: AudioDeps | null;
+  commandModel?: CommandModelCall | null;
+  executor?: Executor;
+  data?: ReturnType<typeof dataDeps>;
+  transcribe?: Transcribe | null;
+} = {};
 /** Tylko dla testów: podstawienie modelu i kolejki. */
 export function setBriefDepsForTests(o: typeof overrides) {
   overrides = o;
@@ -65,4 +77,25 @@ export function audioStorage(cfg: AppConfig): AudioStorage | null {
   if (!cfg.audioBucket) return null;
   storageInstance ??= new GcsAudioStorage(cfg.audioBucket);
   return storageInstance;
+}
+
+/** Komendy głosowe: Claude z narzędziami albo null bez klucza Anthropic. */
+export function commandDeps(cfg: AppConfig, stores: Stores) {
+  const modelCall = "commandModel" in overrides ? (overrides.commandModel ?? null) : cfg.anthropicApiKey ? anthropicCommandCall(cfg.anthropicApiKey) : null;
+  if (!modelCall) return null;
+  return { stores, data: overrides.data ?? dataDeps(cfg, stores), modelCall };
+}
+
+/** Wykonawca potwierdzonych akcji (Kalendarz, wersje robocze Gmaila). */
+export function actionExecutor(cfg: AppConfig, stores: Stores): Executor {
+  return overrides.executor ?? googleExecutor(stores, overrides.data ?? dataDeps(cfg, stores));
+}
+
+let transcribeInstance: Transcribe | null = null;
+/** Speech-to-Text w projekcie GCP; null lokalnie bez projektu. */
+export function transcriber(cfg: AppConfig): Transcribe | null {
+  if ("transcribe" in overrides) return overrides.transcribe ?? null;
+  if (!cfg.gcpProject) return null;
+  transcribeInstance ??= googleTranscribe(cfg.gcpProject);
+  return transcribeInstance;
 }

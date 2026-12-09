@@ -213,5 +213,69 @@ export type Stores = {
   runs: RunStore;
   briefs: BriefStore;
   slots: SlotStore;
+  actions: PendingActionStore;
+  conversations: ConversationStore;
   push: PushStore;
 };
+
+/** Narzędzia zapisu, które tworzą oczekujące akcje (etap 6). */
+export type ActionTool = "create_event" | "update_event" | "delete_event" | "create_reply_draft";
+export type ActionStatus = "pending" | "executing" | "done" | "failed" | "rejected";
+
+/**
+ * Oczekująca akcja: model może ją tylko zaproponować. Wykonuje ją wyłącznie
+ * POST /api/actions/{id}/confirm z tej samej sesji, przed terminem ważności.
+ */
+export type PendingActionRecord = {
+  id: string;
+  tool: ActionTool;
+  accountId: string;
+  /** Sprawdzone argumenty (Zod) w postaci gotowej do wykonania. */
+  args: Record<string, unknown>;
+  /** Opis do potwierdzenia, zbudowany przez serwer z argumentów (nie przez model). */
+  summary: string;
+  /** Ostrzeżenie, np. „spotkanie ma gości, nie dostaną powiadomienia”. */
+  warning: string | null;
+  destructive: boolean;
+  confirmationsNeeded: 1 | 2;
+  confirmationsGiven: number;
+  status: ActionStatus;
+  sessionHash: string;
+  conversationId: string;
+  result: string | null;
+  createdAt: Date;
+  expireAt: Date;
+};
+
+export interface PendingActionStore {
+  create(rec: PendingActionRecord): Promise<void>;
+  get(id: string): Promise<PendingActionRecord | null>;
+  /**
+   * Atomowa zmiana (transakcja): `check` dostaje aktualny rekord i zwraca łatkę albo
+   * powód odmowy. Dzięki temu podwójne kliknięcie nie wykona akcji dwa razy.
+   */
+  transition(id: string, check: (r: PendingActionRecord) => Partial<PendingActionRecord> | { refuse: string }): Promise<
+    { ok: true; record: PendingActionRecord } | { ok: false; reason: string }
+  >;
+  update(id: string, patch: Partial<PendingActionRecord>): Promise<void>;
+}
+
+/** Rozmowa z modelem (komendy głosowe), ważna 24 godziny. */
+export type ConversationRecord = {
+  id: string;
+  sessionHash: string;
+  /** Wiadomości API Claude jako JSON (zagnieżdżone tablice nie mieszczą się w Firestore). */
+  messagesJson: string;
+  /** Krótkie odnośniki e1, m1 → wydarzenie/mail (zostają na serwerze). */
+  refsJson: string;
+  /** Akcje zaproponowane w tej rozmowie (model widzi potem, czy je wykonano). */
+  actionIds: string[];
+  createdAt: Date;
+  updatedAt: Date;
+  expireAt: Date;
+};
+
+export interface ConversationStore {
+  get(id: string): Promise<ConversationRecord | null>;
+  put(rec: ConversationRecord): Promise<void>;
+}

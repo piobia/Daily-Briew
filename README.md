@@ -256,6 +256,23 @@ Sprawdzenie:
 
 Do Speechify trafia wyłącznie skrypt mówiony briefu (bez wykluczonych maili, adresów e-mail i linków). Klucz Speechify zostaje na serwerze. Nagrania są w prywatnym buckecie i znikają po 30 dniach.
 
+## Jak sprawdzić etap 6
+
+Ten etap nie wymaga Terraformu ani nowych kluczy (Speech-to-Text jest już włączony). Po scaleniu PR poczekaj kilka minut na wdrożenie.
+
+Sprawdzenie (najlepiej na telefonie):
+
+1. **Polecenie tekstem.** Na ekranie głównym w polu **Polecenie** wpisz: `dodaj jutro o 15 dentystę na godzinę` i kliknij **Wyślij**. Pojawia się karta „Dodać „Dentysta”: …” z przyciskami **Tak** i **Nie**. W kalendarzu jeszcze nic nie ma.
+2. **Potwierdzenie.** Kliknij **Tak**. Karta pokazuje „✓ Dodano do kalendarza.”. Sprawdź w Kalendarzu Google: wydarzenie jest, bez gości. Przy dwóch kontach asystent najpierw zapyta, do którego dodać.
+3. **Głos.** Przytrzymaj **Mów**, powiedz `przesuń dentystę na 16`, puść. Asystent czyta propozycję i pyta „Potwierdzasz?”: powiedz **tak** albo **nie** (albo kliknij). Pod przyciskiem widać, gdzie rozpoznawana jest mowa: „na urządzeniu” albo „w Twoim projekcie Google Cloud”. Jeśli jest link **Pobierz polski**, kliknij go raz, żeby telefon rozpoznawał mowę bez wysyłania dźwięku.
+4. **Usuwanie.** `usuń dentystę jutro` → **Usuń** → pojawia się „Na pewno usunąć?” → **Tak**. Dopiero drugie potwierdzenie usuwa.
+5. **Wygasanie.** Zostaw propozycję na 5 minut i kliknij **Tak**: „Minęło 5 minut”. Nic się nie zapisuje.
+6. **Odpowiedź na mail.** Po briefie: `przygotuj odpowiedź do (nadawca), że pasuje mi czwartek`. Po **Tak** wersja robocza jest w Gmailu w tym wątku. Aplikacja niczego nie wysyła.
+7. **Z briefu.** W briefie w sekcji „Proponowane działania” kliknij **Użyj polecenia**: polecenie trafia do pola poniżej.
+8. **Logi bez danych.** W **Logs Explorer** wpisz `jsonPayload.message:"command"`: tylko czas, liczba kroków i akcji, bez treści poleceń.
+
+Zasady: model tylko proponuje. Zapis w Google robi wyłącznie przycisk potwierdzenia z tej samej sesji, w ciągu 5 minut. Spotkania z gośćmi można zmieniać, ale goście nie dostają powiadomień (aplikacja ostrzega). Treść maili jest dla modelu danymi, nie poleceniami, a maile wykluczone są niedostępne także tutaj.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |

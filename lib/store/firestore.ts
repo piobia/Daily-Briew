@@ -18,6 +18,10 @@ import {
   type Settings,
   type SettingsStore,
   type Stores,
+  type ConversationRecord,
+  type ConversationStore,
+  type PendingActionRecord,
+  type PendingActionStore,
 } from "./types";
 
 /** Zamienia Timestampy Firestore z powrotem na Date (rekurencyjnie, płytko po obiektach). */
@@ -209,6 +213,48 @@ class FirestoreDocs<T extends { id: string }> {
   }
 }
 
+class FirestorePendingActionStore implements PendingActionStore {
+  constructor(private db: Firestore) {}
+  private ref(id: string) {
+    return this.db.collection("pendingActions").doc(id);
+  }
+  async create(rec: PendingActionRecord) {
+    await this.ref(rec.id).create(rec);
+  }
+  async get(id: string) {
+    const snap = await this.ref(id).get();
+    return snap.exists ? revive<PendingActionRecord>(snap.data()) : null;
+  }
+  async transition(id: string, check: (r: PendingActionRecord) => Partial<PendingActionRecord> | { refuse: string }) {
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(this.ref(id));
+      if (!snap.exists) return { ok: false as const, reason: "not-found" };
+      const r = revive<PendingActionRecord>(snap.data());
+      const res = check(r);
+      if ("refuse" in res) return { ok: false as const, reason: String(res.refuse) };
+      tx.update(this.ref(id), res);
+      return { ok: true as const, record: { ...r, ...res } as PendingActionRecord };
+    });
+  }
+  async update(id: string, patch: Partial<PendingActionRecord>) {
+    await this.ref(id).update(patch);
+  }
+}
+
+class FirestoreConversationStore implements ConversationStore {
+  constructor(private db: Firestore) {}
+  private ref(id: string) {
+    return this.db.collection("conversations").doc(id);
+  }
+  async get(id: string) {
+    const snap = await this.ref(id).get();
+    return snap.exists ? revive<ConversationRecord>(snap.data()) : null;
+  }
+  async put(rec: ConversationRecord) {
+    await this.ref(rec.id).set(rec);
+  }
+}
+
 let db: Firestore | null = null;
 export function firestore(): Firestore {
   // Projekt i dane logowania pochodzą z Cloud Run (ADC) albo z emulatora
@@ -226,6 +272,8 @@ export function firestoreStores(instance: Firestore = firestore()): Stores {
     runs: new FirestoreRunStore(instance),
     briefs: new FirestoreBriefStore(instance),
     slots: new FirestoreDocs<SlotRecord>(instance, "slots") as SlotStore,
+    actions: new FirestorePendingActionStore(instance),
+    conversations: new FirestoreConversationStore(instance),
     push: new FirestoreDocs<PushSubscriptionRecord>(instance, "pushSubscriptions") as PushStore,
   };
 }
