@@ -1,0 +1,92 @@
+import { GoogleAuth } from "google-auth-library";
+
+/** Odczyt pliku (cały albo zakres bajtów) w kształcie gotowym do odpowiedzi HTTP. */
+export type AudioRead = { status: 200 | 206 | 404 | 416; body: ReadableStream<Uint8Array> | null; headers: Record<string, string> };
+
+export interface AudioStorage {
+  put(name: string, data: Buffer): Promise<void>;
+  read(name: string, range: string | null): Promise<AudioRead>;
+}
+
+/** Nazwa obiektu: {briefId}/{numer}.mp3 */
+export const partName = (briefId: string, index: number) => `${briefId}/${index}.mp3`;
+
+/** Przyjmujemy tylko prosty zakres „bytes=a-b” / „bytes=a-” (tak pyta <audio>). */
+export function parseRange(range: string | null, size: number): { start: number; end: number } | "invalid" | null {
+  if (!range) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  if (!m || (!m[1] && !m[2])) return "invalid";
+  let start: number;
+  let end: number;
+  if (!m[1]) {
+    const n = Number(m[2]);
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  }
+  if (start >= size || start > end) return "invalid";
+  return { start, end };
+}
+
+const MP3 = { "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes" };
+
+export class MemoryAudioStorage implements AudioStorage {
+  readonly files = new Map<string, Buffer>();
+  async put(name: string, data: Buffer) {
+    this.files.set(name, Buffer.from(data));
+  }
+  async read(name: string, range: string | null): Promise<AudioRead> {
+    const f = this.files.get(name);
+    if (!f) return { status: 404, body: null, headers: {} };
+    const r = parseRange(range, f.length);
+    if (r === "invalid") return { status: 416, body: null, headers: { "Content-Range": `bytes */${f.length}` } };
+    const slice = r ? f.subarray(r.start, r.end + 1) : f;
+    const body = new Blob([new Uint8Array(slice)]).stream();
+    const headers: Record<string, string> = { ...MP3, "Content-Length": String(slice.length) };
+    if (r) headers["Content-Range"] = `bytes ${r.start}-${r.end}/${f.length}`;
+    return { status: r ? 206 : 200, body, headers };
+  }
+}
+
+/** Cloud Storage przez REST (konto usługi Cloud Run ma objectAdmin na bucket nagrań). */
+export class GcsAudioStorage implements AudioStorage {
+  constructor(
+    private bucket: string,
+    private auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/devstorage.read_write"] }),
+  ) {}
+
+  private async token() {
+    const t = await this.auth.getAccessToken();
+    if (!t) throw new Error("no-access-token");
+    return t;
+  }
+
+  async put(name: string, data: Buffer) {
+    const url = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(this.bucket)}/o?uploadType=media&name=${encodeURIComponent(name)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await this.token()}`, "Content-Type": "audio/mpeg" },
+      body: new Uint8Array(data),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) throw new Error(`gcs-upload-${res.status}`);
+  }
+
+  async read(name: string, range: string | null): Promise<AudioRead> {
+    const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(this.bucket)}/o/${encodeURIComponent(name)}?alt=media`;
+    const headers: Record<string, string> = { Authorization: `Bearer ${await this.token()}` };
+    if (range && /^bytes=\d*-\d*$/.test(range.trim())) headers.Range = range.trim();
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
+    if (res.status === 404) return { status: 404, body: null, headers: {} };
+    if (res.status === 416) return { status: 416, body: null, headers: { "Content-Range": res.headers.get("content-range") ?? "bytes */0" } };
+    if (res.status !== 200 && res.status !== 206) throw new Error(`gcs-read-${res.status}`);
+    const out: Record<string, string> = { ...MP3 };
+    for (const h of ["content-length", "content-range"]) {
+      const v = res.headers.get(h);
+      if (v) out[h === "content-length" ? "Content-Length" : "Content-Range"] = v;
+    }
+    return { status: res.status as 200 | 206, body: res.body, headers: out };
+  }
+}

@@ -16,6 +16,8 @@ const patchBody = z
     retentionDays: z.number().int().min(1).max(30).optional(),
     fullContentEnabled: z.boolean().optional(),
     scriptMinutes: z.number().int().min(1).max(10).optional(),
+    audioEnabled: z.boolean().optional(),
+    voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   })
   .strict();
 
@@ -49,6 +51,8 @@ export async function PATCH(req: NextRequest) {
     ...(p.retentionDays !== undefined ? { retentionDays: p.retentionDays } : {}),
     ...(p.fullContentEnabled !== undefined ? { fullContentEnabled: p.fullContentEnabled } : {}),
     ...(p.scriptMinutes !== undefined ? { scriptMinutes: p.scriptMinutes } : {}),
+    ...(p.audioEnabled !== undefined ? { audioEnabled: p.audioEnabled } : {}),
+    ...(p.voiceId ? { voiceId: p.voiceId } : {}),
   };
   await g.stores.settings.put(next);
   return NextResponse.json({ settings: next });

@@ -2,6 +2,7 @@
 import { startRegistration } from "@simplewebauthn/browser";
 import { useEffect, useState } from "react";
 import { deviceLabel, getSession, post, type SessionInfo } from "@/lib/client/api";
+import { markPasskeyDevice } from "@/components/PasskeyUnlock";
 
 export function HomeActions() {
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -20,6 +21,7 @@ export function HomeActions() {
       const response = await startRegistration({ optionsJSON: opt.data as never });
       const v = await post("/api/auth/passkey/register-verify", session.csrfToken, { response, deviceLabel: deviceLabel() });
       if (!v.ok) throw new Error();
+      markPasskeyDevice();
       setMsg("Dodano passkey na tym urządzeniu.");
       setSession(await getSession());
     } catch {
