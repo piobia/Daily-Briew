@@ -111,7 +111,10 @@ export async function verifyAuthentication(
   now = new Date(),
 ): Promise<{ ok: true; cookieId: string } | { ok: false }> {
   const challenge = pendingChallenge(session, "authenticate", now);
-  if (!challenge || session.stage !== "google") return { ok: false };
+  // Etap `google` (nowe urządzenie: Google, potem passkey) albo sesja odblokowania
+  // samym passkeyem (`pre` bez rozpoczętego logowania Google).
+  const unlock = session.stage === "pre" && !session.oauth;
+  if (!challenge || (session.stage !== "google" && !unlock)) return { ok: false };
   const passkey = await stores.passkeys.get(response.id);
   if (!passkey) return { ok: false };
   const result = await verifyAuthenticationResponse({

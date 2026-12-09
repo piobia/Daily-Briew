@@ -137,6 +137,39 @@ describe("generowanie briefu", () => {
     expect(prompt).toContain("<dane_niezaufane>");
   });
 
+  it("do Speechify trafia tylko skrypt: bez wykluczonych maili i adresów; nagranie gotowe po tekście", async () => {
+    const { MemoryAudioStorage } = await import("@/lib/audio/storage");
+    const storage = new MemoryAudioStorage();
+    const spoken: string[] = [];
+    const audio = { synth: async (t: string) => (spoken.push(t), { audio: Buffer.from("mp3"), chars: t.length }), storage };
+    const now = new Date();
+    const run = await createRun(stores, { runId: `${manualRunId(now)}_audio`, trigger: "manual", now });
+    expect(await runGeneration({ ...deps(modelCall), audio }, run.runId)).toBe("done");
+    const brief = (await stores.briefs.get(run.briefId))!;
+    expect(brief.audio?.status).toBe("ready");
+    expect(brief.audio?.parts.length).toBe(storage.files.size);
+    const all = spoken.join(" ");
+    expect(all.length).toBeGreaterThan(0);
+    expect(all).not.toMatch(/Saldo|SEKRET-BANK|bank\.pl|@/);
+  });
+
+  it("nagranie wyłączone w ustawieniach: brief bez audio; błąd Speechify nie psuje briefu", async () => {
+    const { MemoryAudioStorage } = await import("@/lib/audio/storage");
+    const { SpeechError } = await import("@/lib/audio/speechify");
+    const failing = { synth: async () => Promise.reject(new SpeechError("payment", 402)), storage: new MemoryAudioStorage() };
+    const now = new Date();
+    const r1 = await createRun(stores, { runId: `${manualRunId(now)}_a1`, trigger: "manual", now });
+    expect(await runGeneration({ ...deps(modelCall), audio: failing }, r1.runId)).toBe("done");
+    const b1 = (await stores.briefs.get(r1.briefId))!;
+    expect(b1.status).toBe("done");
+    expect(b1.audio).toMatchObject({ status: "failed", error: "payment" });
+
+    await stores.settings.put({ ...(await stores.settings.get()), audioEnabled: false });
+    const r2 = await createRun(stores, { runId: `${manualRunId(now)}_a2`, trigger: "manual", now });
+    await runGeneration({ ...deps(modelCall), audio: failing }, r2.runId);
+    expect((await stores.briefs.get(r2.briefId))!.audio ?? null).toBeNull();
+  });
+
   it("zapisuje brief z modelu: odnośniki sprawdzone, dane kont z kodu, skrypt znormalizowany", async () => {
     const b = await generate();
     expect(b.status).toBe("done");

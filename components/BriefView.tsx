@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { BriefContent, CalendarView, MailRef, Script } from "@/lib/brief/types";
+import { BriefPlayer } from "@/components/BriefPlayer";
+import type { BriefAudio, BriefContent, CalendarView, MailRef, Script } from "@/lib/brief/types";
 import { getJson } from "@/lib/client/api";
 
 type Brief = {
@@ -13,6 +14,8 @@ type Brief = {
   calendar: CalendarView | null;
   refs: Record<string, MailRef>;
   script: Script | null;
+  audio: (Omit<BriefAudio, "updatedAt"> & { updatedAt: string }) | null;
+  slot: { label: string; time: string } | null;
   screenText: string | null;
   source: "model" | "fallback" | null;
   fallbackReason: string | null;
@@ -36,25 +39,31 @@ const FALLBACK: Record<string, string> = {
 
 const card = "rounded-2xl border border-slate-200 p-5 dark:border-slate-800";
 
-export function BriefView({ id }: { id: string }) {
+export function BriefView({ id, autoPlay = false }: { id: string; autoPlay?: boolean }) {
   const [brief, setBrief] = useState<Brief | null>(null);
+  const [audioConfigured, setAudioConfigured] = useState(false);
+  const [reload, setReload] = useState(0);
   const [missing, setMissing] = useState(false);
   const [showScript, setShowScript] = useState(false);
 
   useEffect(() => {
     let stop = false;
     async function load() {
-      const r = await getJson<{ brief?: Brief }>(`/api/briefs/${id}`);
+      const r = await getJson<{ brief?: Brief; audioConfigured?: boolean }>(`/api/briefs/${id}`);
       if (stop) return;
       if (!r.ok || !r.data.brief) return setMissing(true);
       setBrief(r.data.brief);
-      if (r.data.brief.status === "queued" || r.data.brief.status === "generating") setTimeout(load, 2000);
+      setAudioConfigured(!!r.data.audioConfigured);
+      const b = r.data.brief;
+      // Odpytujemy, dopóki pisze się tekst albo nagranie (nagranie powstaje po tekście).
+      const audioPending = r.data.audioConfigured && b.status === "done" && (!b.audio || b.audio.status === "pending") && Date.now() - new Date(b.createdAt).getTime() < 5 * 60_000;
+      if (b.status === "queued" || b.status === "generating" || audioPending) setTimeout(load, 3000);
     }
     load();
     return () => {
       stop = true;
     };
-  }, [id]);
+  }, [id, reload]);
 
   if (missing) return <p>Nie ma takiego briefu (mógł wygasnąć z historii).</p>;
   if (!brief) return <p className="text-slate-500">Wczytuję…</p>;
@@ -93,6 +102,17 @@ export function BriefView({ id }: { id: string }) {
         </p>
       ))}
       <p className="text-lg font-medium">{c.headline}</p>
+      {brief.script && (
+        <BriefPlayer
+          briefId={brief.id}
+          title={brief.slot ? `Brief ${brief.slot.time}` : `Brief ${time(brief.createdAt)}`}
+          audio={brief.audio}
+          audioConfigured={audioConfigured}
+          script={brief.script}
+          autoPlay={autoPlay}
+          onAudioChange={() => setReload((n) => n + 1)}
+        />
+      )}
 
       <section className={card}>
         <h2 className="font-medium">Do załatwienia</h2>

@@ -4,7 +4,7 @@ Prywatna aplikacja PWA, która o ustawionych godzinach robi brief z dwóch kont 
 
 Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJU1fmUyeeekUSviUMww).
 
-**Stan: etap 4 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Etap 3: brief pisany przez Claude (cztery sekcje, skrypt mówiony), brief awaryjny bez modelu, historia z retencją, „Brief teraz” przez Cloud Tasks. Etap 4: godziny briefów (pełny, sam kalendarz, tylko nowe maile), uruchamianie co 5 minut przez Cloud Scheduler, powiadomienia Web Push. Audio i komendy głosowe przychodzą w kolejnych etapach.
+**Stan: etap 5 z 7.** Etap 1: szkielet, logowanie Google z allowlistą + passkey, PWA, infrastruktura w Terraformie, CI/CD. Etap 2: podłączanie kont Google z danymi (Gmail, Kalendarz), szyfrowanie tokenów w Cloud KMS, filtry VIP i wykluczeń, podgląd danych. Etap 3: brief pisany przez Claude (cztery sekcje, skrypt mówiony), brief awaryjny bez modelu, historia z retencją, „Brief teraz” przez Cloud Tasks. Etap 4: godziny briefów (pełny, sam kalendarz, tylko nowe maile), uruchamianie co 5 minut przez Cloud Scheduler, powiadomienia Web Push. Etap 5: brief czytany głosem (Speechify, polski głos, nagrania w Cloud Storage, odtwarzacz z podziałem na części i sterowaniem z ekranu blokady; bez klucza czyta głos telefonu) oraz logowanie samym odciskiem palca lub PIN-em na urządzeniu z passkeyem. Komendy głosowe przychodzą w kolejnych etapach.
 
 ---
 
@@ -18,7 +18,8 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 6. [Jak sprawdzić etap 2](#jak-sprawdzić-etap-2)
 7. [Jak sprawdzić etap 3](#jak-sprawdzić-etap-3)
 8. [Jak sprawdzić etap 4](#jak-sprawdzić-etap-4)
-9. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+9. [Jak sprawdzić etap 5](#jak-sprawdzić-etap-5)
+10. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
@@ -236,6 +237,25 @@ Sprawdzenie (na telefonie, w zainstalowanej aplikacji):
 
 **Uwaga:** godziny briefów działają tylko wtedy, gdy istnieje Cloud Scheduler (to on co 5 minut woła aplikację). Dopóki `terraform apply` kończy się dla niego błędem 403, działają powiadomienia testowe i „Brief teraz”, ale briefy o godzinach nie przyjdą.
 
+## Jak sprawdzić etap 5
+
+Po scaleniu PR (wdrożenie trwa kilka minut) zrób raz, w PowerShellu:
+
+1. **Pobierz zmiany.** W folderze repozytorium: `git checkout main`, potem `git pull origin main`, potem `npm install`.
+2. **Terraform.** W folderze `infra`: `terraform apply` (potwierdź małym `yes`). Dodaje do aplikacji klucz Speechify i nazwę bucketu nagrań. Błędy 403 dla kolejki i Schedulera mogą się powtórzyć.
+3. **Klucz Speechify.** W folderze głównym: `npm run secrets:set -- speechify-api-key` i wklej klucz z panelu Speechify API. Skrypt sam odświeża usługę.
+
+Sprawdzenie:
+
+1. **Logowanie odciskiem.** Wyloguj się. Na ekranie logowania kliknij **To urządzenie ma już passkey Brief? Odblokuj…** i przyłóż palec (albo wpisz PIN). Od tej chwili to urządzenie pokazuje duży przycisk **Odblokuj odciskiem palca lub PIN-em**, bez Google. Na nowym urządzeniu nadal: **Zaloguj się przez Google**, potem passkey.
+2. **Głos.** **Konta i filtry → Głos briefu**: wybierz głos z listy polskich głosów i kliknij **Odsłuchaj próbkę**.
+3. **Brief z nagraniem.** **Brief teraz**. Po tekście pojawia się „Przygotowuję nagranie briefu…”, a po kilkunastu sekundach odtwarzacz: **Odtwórz**, przejście do poprzedniej i następnej części, prędkość 1×/1,25×/1,5×. Na zablokowanym telefonie sterujesz z ekranu blokady.
+4. **Powiadomienie.** Przycisk **Odtwórz** w powiadomieniu otwiera brief i włącza nagranie (jeśli telefon zablokuje autostart, wystarczy dotknąć **Odtwórz**).
+5. **Bez Speechify.** Gdy nagranie się nie uda albo klucz nie jest ustawiony, jest przycisk **Czytaj głosem telefonu** i **Nagraj ponownie**.
+6. **Logi bez danych.** W **Logs Explorer** wpisz `jsonPayload.message:"audio"`: tylko identyfikator briefu, liczba części i znaków.
+
+Do Speechify trafia wyłącznie skrypt mówiony briefu (bez wykluczonych maili, adresów e-mail i linków). Klucz Speechify zostaje na serwerze. Nagrania są w prywatnym buckecie i znikają po 30 dniach.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |
@@ -254,6 +274,9 @@ Sprawdzenie (na telefonie, w zainstalowanej aplikacji):
 | Harmonogram: „Powiadomienia nie są jeszcze skonfigurowane” | Nie uruchomiono `npm run vapid:init` (krok 3 w „Jak sprawdzić etap 4”). |
 | Powiadomienie testowe nie przychodzi | Na Androidzie: Ustawienia → Aplikacje → Brief (albo Chrome) → Powiadomienia muszą być włączone. Tryb oszczędzania baterii może je opóźniać. |
 | Briefy o ustawionych godzinach nie przychodzą | Brak Cloud Schedulera (błąd 403 przy `terraform apply`). Ponów `terraform apply`. |
+| „Głos briefu”: klucz Speechify nie jest ustawiony | Krok 3 w „Jak sprawdzić etap 5”. Bez klucza brief czyta głos telefonu. |
+| „Nagranie Speechify się nie udało” | Sprawdź klucz i środki na koncie Speechify, potem **Nagraj ponownie**. W logach `audio.failed` pole `reason` mówi, co się stało (`auth`, `payment`, `rate-limit`). |
+| Przycisk „Odblokuj” mówi, że się nie udało | To urządzenie nie ma passkeya Brief: zaloguj się przez Google. Passkey dodasz potem na ekranie głównym. |
 | `terraform apply` chce usunąć Cloud Run | Usługa ma `deletion_protection = true`. Obraz aplikacji ustawia CI i Terraform go nie nadpisuje. |
 
 ## Bezpieczeństwo w skrócie

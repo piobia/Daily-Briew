@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccountsManager } from "@/components/AccountsManager";
+import { VoiceSettings } from "@/components/VoiceSettings";
 import { requireFullSession } from "@/lib/page-session";
 
 export const metadata: Metadata = { title: "Konta · Brief" };
@@ -17,6 +18,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
         </Link>
       </header>
       <AccountsManager result={wynik} />
+      <VoiceSettings />
     </div>
   );
 }
