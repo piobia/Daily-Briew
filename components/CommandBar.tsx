@@ -170,6 +170,8 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     setBusy(false);
     if (!r.ok) {
       setError(r.status === 409 ? "Komendy wymagają klucza Claude." : "Nie udało się. Spróbuj jeszcze raz.");
+      // Następna próba zaczyna nową rozmowę, żeby jeden błąd nie blokował kolejnych.
+      if (r.status !== 409) conversation.current = null;
       return null;
     }
     conversation.current = r.data.conversationId;
