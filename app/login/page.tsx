@@ -1,3 +1,4 @@
+import { alertBox, AuthCard, GoogleIcon, secondaryBtn } from "@/components/AuthCard";
 import { PasskeyUnlock } from "@/components/PasskeyUnlock";
 
 const ERRORS: Record<string, string> = {
@@ -9,21 +10,21 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { blad } = await searchParams;
   const error = blad ? ERRORS[blad] : null;
   return (
-    <div className="mt-[8vh] space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Zaloguj się</h1>
-      <p className="text-slate-600 dark:text-slate-400">Prywatna aplikacja. Na znanym urządzeniu wystarczy odcisk palca lub PIN, na nowym zaloguj się kontem Google z listy dozwolonych.</p>
-      {error && <p className="rounded-lg bg-amber-100 p-3 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">{error}</p>}
-      <PasskeyUnlock />
-      {/* Zwykły link (GET): logowanie zaczyna się od przekierowania do Google. */}
-      <a
-        href="/api/auth/login"
-        className="inline-block rounded-xl border border-slate-300 px-5 py-3 font-medium dark:border-slate-700"
-      >
-        Zaloguj się przez Google (nowe urządzenie)
-      </a>
-      <p className="text-sm">
-        <a href="/prywatnosc" className="text-slate-500 underline">Polityka prywatności</a>
-      </p>
-    </div>
+    <AuthCard title="Zaloguj się" subtitle="Na tym urządzeniu wystarczy odcisk palca lub PIN. Na nowym urządzeniu użyj konta Google.">
+      <div className="space-y-4">
+        {error && <p className={alertBox}>{error}</p>}
+        <PasskeyUnlock />
+        <div className="flex items-center gap-3 text-xs uppercase tracking-wider text-slate-400">
+          <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+          nowe urządzenie
+          <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+        </div>
+        {/* Zwykły link (GET): logowanie zaczyna się od przekierowania do Google. */}
+        <a href="/api/auth/login" className={secondaryBtn}>
+          <GoogleIcon />
+          Zaloguj się przez Google
+        </a>
+      </div>
+    </AuthCard>
   );
 }

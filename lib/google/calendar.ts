@@ -121,7 +121,7 @@ export async function getEvent(fetcher: Fetcher, token: string, calendarId: stri
   return toEditable(e, calendarId);
 }
 
-export type NewEvent = { title: string; start: Date; end: Date; location?: string | null; description?: string | null };
+export type NewEvent = { title: string; start: Date; end: Date; location?: string | null; description?: string | null; recurrence?: string | null };
 
 function timeBody(at: Date) {
   return { dateTime: at.toISOString(), timeZone: "Europe/Warsaw" };
@@ -135,6 +135,7 @@ export async function insertEvent(fetcher: Fetcher, token: string, calendarId: s
     end: timeBody(ev.end),
     ...(ev.location ? { location: ev.location } : {}),
     ...(ev.description ? { description: ev.description } : {}),
+    ...(ev.recurrence ? { recurrence: [ev.recurrence] } : {}),
   };
   const r = await googleWrite<RawEvent>(fetcher, token, "POST", `${eventUrl(calendarId)}?${NO_UPDATES}`, "calendar-insert", body);
   return r ? toEditable(r, calendarId) : null;

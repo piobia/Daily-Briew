@@ -1,3 +1,4 @@
+import { AppVersion } from "@/components/AppVersion";
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { AppHeader } from "@/components/AppHeader";
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
   applicationName: "DailyBrief",
   description: "Prywatny brief dnia",
   robots: { index: false, follow: false, nocache: true },
-  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+  icons: { icon: "/icons/icon-192-v2.png", apple: "/icons/apple-touch-icon-v2.png" },
 };
 
 export const viewport: Viewport = {
@@ -30,6 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <main className="mx-auto max-w-xl px-5 pb-12 pt-5">
           <AppHeader />
           {children}
+          <AppVersion />
         </main>
       </body>
     </html>

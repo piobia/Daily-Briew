@@ -57,8 +57,8 @@ export function googleExecutor(stores: Stores, data: DataDeps): Executor {
     const a = rec.args as Record<string, string | null | undefined>;
     switch (rec.tool) {
       case "create_event":
-        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null });
-        return "Dodano do kalendarza.";
+        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, recurrence: a.recurrence ?? null });
+        return a.recurrence ? "Dodano wydarzenie cykliczne do kalendarza." : "Dodano do kalendarza.";
       case "update_event":
         await patchEvent(data.fetcher, token, a.calendarId!, a.eventId!, {
           title: a.title ?? undefined,
