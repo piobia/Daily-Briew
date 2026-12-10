@@ -15,14 +15,17 @@ export const SCOPE = {
   gmailModify: "https://www.googleapis.com/auth/gmail.modify",
   calendarEvents: "https://www.googleapis.com/auth/calendar.events",
   calendarList: "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+  /** Wyłącznie zaproszenie na spotkanie i potwierdzenie terminu, po Twoim potwierdzeniu (zakładka „Spotkanie”). */
+  gmailSend: "https://www.googleapis.com/auth/gmail.send",
 } as const;
 
 /**
  * Scope'y konta danych. gmail.compose służy wyłącznie do wersji roboczych (etap 6),
- * gmail.modify wyłącznie do przenoszenia do kosza w przeglądzie maili. Wysyłki w kodzie nie ma.
+ * gmail.modify wyłącznie do przenoszenia do kosza w przeglądzie maili. gmail.send wyłącznie do zaproszeń
+ * na spotkanie i potwierdzeń terminu (lib/meeting/send-mail.ts), zawsze po potwierdzeniu na ekranie.
  */
-export const DATA_SCOPES = ["openid", "email", SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.gmailModify, SCOPE.calendarEvents, SCOPE.calendarList];
-const REQUIRED = [SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.gmailModify, SCOPE.calendarEvents, SCOPE.calendarList];
+export const DATA_SCOPES = ["openid", "email", SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.gmailModify, SCOPE.calendarEvents, SCOPE.calendarList, SCOPE.gmailSend];
+const REQUIRED = [SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.gmailModify, SCOPE.calendarEvents, SCOPE.calendarList, SCOPE.gmailSend];
 
 const COLORS = ["#4f46e5", "#059669", "#d97706", "#db2777", "#0891b2", "#65a30d"];
 

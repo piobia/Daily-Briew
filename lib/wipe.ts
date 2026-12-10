@@ -20,6 +20,7 @@ export async function wipeAll(deps: { stores: Stores; data: DataDeps; audio: Aud
   }
   const subs = await stores.push.list();
   for (const s of subs) await stores.push.delete(s.id);
+  for (const m of await stores.meetings.list()) await stores.meetings.delete(m.id);
   const [briefs, runs, actions, conversations, audio] = await Promise.all([
     stores.briefs.clear(),
     stores.runs.clear(),

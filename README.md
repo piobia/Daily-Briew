@@ -304,7 +304,7 @@ Kod etapu 7 wdraża się sam po scaleniu PR. Jedyny krok do zrobienia ręcznie t
 | --- | --- |
 | Logowanie tylko z allowlisty | Spróbuj zalogować się innym kontem Google: odmowa. |
 | Passkey jako drugi składnik | Na nowym urządzeniu po Google aplikacja żąda passkeya. |
-| Brak wysyłki maili | Asystent tworzy tylko wersje robocze; test w CI blokuje każde wywołanie wysyłki. |
+| Wysyłka maili tylko przy umawianiu spotkań | Odpowiedzi to tylko wersje robocze. Jedyne maile, jakie wychodzą, to prośba o termin i potwierdzenie spotkania, każdy po „Potwierdź”. Test w CI blokuje wysyłkę w każdym innym pliku niż `lib/meeting/send-mail.ts`. |
 | Zapis w Google tylko po potwierdzeniu | Propozycje asystenta wygasają po 5 minutach; usunięcie wydarzenia wymaga dwóch potwierdzeń. |
 | Wykluczone maile nie wychodzą | Dodaj nadawcę do wykluczeń: znika z podglądu, briefu, przeglądu i propozycji kalendarza. |
 | Logi bez treści | Logs Explorer: wpisy mają tylko nazwę zdarzenia, czas, liczby i kody błędów. |
@@ -336,6 +336,15 @@ Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników
 - Trzecia zakładka na ekranie głównym: dziś i 13 kolejnych dni ze wszystkich wybranych kalendarzy. „+ Dodaj”, a po dotknięciu wydarzenia zmiana tytułu, dnia, godziny i długości albo usunięcie.
 - Każda zmiana to propozycja, którą potwierdzasz dotknięciem (usunięcie dwa razy), tak samo jak przy komendach głosowych. Zapis w Google robi tylko `/api/actions/{id}/confirm`.
 - Kalendarz i asystent dzielą rozmowę: przy otwartym wydarzeniu można powiedzieć „przesuń to na piątek”, a po potwierdzonej zmianie głosem lista odświeża się sama.
+
+## Zakładka „Spotkanie”
+
+- Czwarta zakładka na ekranie głównym. Wpisujesz adres e-mail, temat, długość i zakres dni. Aplikacja liczy Twoje wolne okna (tylko z Twoich kont, tych z allowlisty) i po **Potwierdź** wysyła z Twojego Gmaila mail z linkiem `/spotkanie/…`.
+- Druga osoba otwiera link bez logowania, widzi tylko proponowane godziny (bez tytułów i szczegółów Twoich spotkań), zaznacza te, które jej pasują, i odsyła. Dostajesz powiadomienie (bez adresu i tytułu).
+- W zakładce dotykasz jednego z wybranych terminów i potwierdzasz: wpis trafia do Twojego kalendarza, a druga osoba dostaje mail z potwierdzeniem.
+- Link działa 14 dni. W bazie jest tylko skrót tokenu z linku. Asystent też to umie: „poproś anna@firma.pl o termin spotkania w przyszłym tygodniu”.
+- Konta innych osób podłączone do aplikacji (np. żony) dają od razu wspólne wolne okna w tej samej zakładce, bez maila.
+- Wymaga uprawnienia `gmail.send`: po wdrożeniu dotknij **Podłącz ponownie** przy swoim koncie w **Konta**.
 
 ## Ustawienia (zębatka)
 
@@ -377,5 +386,5 @@ Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników
 - CSRF: `SameSite=Strict`, kontrola `Origin` i `Sec-Fetch-Site`, token w nagłówku `X-CSRF-Token`.
 - `/api/tick` przyjmuje wyłącznie token OIDC konta `brief-invoker`.
 - Logger z listą dozwolonych pól: żadnych adresów, treści ani tokenów w Cloud Logging.
-- Test w CI blokuje każde wywołanie wysyłki maili.
+- Maile wychodzą tylko z zakładki „Spotkanie” (prośba o termin, potwierdzenie), zawsze po „Potwierdź”. Test w CI blokuje wysyłkę w każdym innym miejscu.
 - Limity żądań (po sesji albo po skrócie adresu IP), „Wyczyść wszystko” z unieważnieniem tokenów Google, alerty błędów i budżetu.

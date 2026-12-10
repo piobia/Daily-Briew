@@ -48,7 +48,7 @@ describe("podłączanie konta danych", () => {
     expect(url.searchParams.get("scope")!.split(" ")).toEqual(DATA_SCOPES);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("login_hint")).toBe("biuro@certisec.net");
-    expect(url.searchParams.get("scope")).not.toContain("gmail.send");
+    expect(url.searchParams.get("scope")).toContain("gmail.send");
   });
 
   it("zapisuje konto z zaszyfrowanym refresh tokenem i domyślnymi kalendarzami", async () => {
@@ -106,7 +106,7 @@ describe("podłączanie konta danych", () => {
     google = fakeGoogle({ scope: "openid https://www.googleapis.com/auth/gmail.readonly" });
     const { session, state } = await begin();
     const r = await finish(session, state);
-    expect(r.kind === "ok" && r.missing.length).toBe(4);
+    expect(r.kind === "ok" && r.missing.length).toBe(5);
   });
 
   it("ponowne podłączenie zachowuje ustawienia i przywraca status", async () => {
