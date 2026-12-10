@@ -37,6 +37,14 @@ export function buildGmailQuery(p: { after: Date; labels?: string[] }): string {
   return `${where} -category:promotions -category:social -category:updates after:${after}`;
 }
 
+/**
+ * Kandydaci do przypomnienia „bez odpowiedzi”: skrzynka odbiorcza bez kategorii,
+ * maile starsze niż `days` dni, ale nie starsze niż dwa tygodnie ponad to.
+ */
+export function buildFollowUpQuery(days: number): string {
+  return `in:inbox -category:promotions -category:social -category:updates older_than:${days}d newer_than:${days + 14}d`;
+}
+
 /** „Jan Kowalski <jan@firma.pl>” → nazwa, adres, domena (małymi literami). */
 export function parseFrom(header: string): Sender {
   const m = header.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
@@ -222,4 +230,14 @@ export async function getMessageWithText(fetcher: Fetcher, token: string, id: st
 /** Przenosi cały wątek do kosza (Gmail usuwa go sam po 30 dniach; do tego czasu można go przywrócić). */
 export async function trashThread(fetcher: Fetcher, token: string, threadId: string): Promise<void> {
   await googleWrite(fetcher, token, "POST", `${GMAIL}/threads/${encodeURIComponent(threadId)}/trash`, "gmail-trash");
+}
+
+/** Ostatnia (nie robocza) wiadomość wątku, same nagłówki: do sprawdzenia, czy odpowiedziałeś. */
+export async function getThreadLastMeta(fetcher: Fetcher, token: string, threadId: string): Promise<(MailMeta & { count: number }) | null> {
+  const params = new URLSearchParams({ format: "metadata" });
+  for (const h of ["From", "Subject", "Date"]) params.append("metadataHeaders", h);
+  const t = await googleGet<{ messages?: MetaResponse[] }>(fetcher, token, `${GMAIL}/threads/${encodeURIComponent(threadId)}?${params}`, "gmail-thread-meta");
+  const msgs = (t.messages ?? []).filter((m) => !(m.labelIds ?? []).includes("DRAFT"));
+  const last = msgs[msgs.length - 1];
+  return last ? { ...toMailMeta(last), count: msgs.length } : null;
 }

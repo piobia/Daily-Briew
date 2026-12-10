@@ -111,7 +111,39 @@ export type Settings = {
   voiceId: string;
   /** Głos Speechify do angielskiej wersji briefu. */
   voiceIdEn: string;
+  /** Automatyczne przypomnienia z harmonogramu (Cloud Scheduler co 5 minut). */
+  extras: Extras;
 };
+
+export type Extras = {
+  /** Raz dziennie: powiadomienie o ważnych mailach bez Twojej odpowiedzi od `days` dni. */
+  followUp: { enabled: boolean; days: number; time: string };
+  /** Powiadomienie `minutes` minut przed spotkaniem z krótką notatką do odsłuchania. */
+  meetingNote: { enabled: boolean; minutes: number };
+  /** W piątek o `time`: brief tygodniowy (maile z 7 dni i plan na przyszły tydzień). */
+  weekly: { enabled: boolean; time: string };
+};
+
+export const DEFAULT_EXTRAS: Extras = {
+  followUp: { enabled: true, days: 3, time: "09:00" },
+  meetingNote: { enabled: true, minutes: 10 },
+  weekly: { enabled: true, time: "15:00" },
+};
+
+/** Ustawienia zapisane przed dodaniem przypomnień dostają brakujące pola z wartości domyślnych. */
+export function withDefaults(data: Partial<Settings>): Settings {
+  const ex = (data.extras ?? {}) as Partial<Extras>;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...data,
+    exclusions: { ...DEFAULT_SETTINGS.exclusions, ...(data.exclusions ?? {}) },
+    extras: {
+      followUp: { ...DEFAULT_EXTRAS.followUp, ...(ex.followUp ?? {}) },
+      meetingNote: { ...DEFAULT_EXTRAS.meetingNote, ...(ex.meetingNote ?? {}) },
+      weekly: { ...DEFAULT_EXTRAS.weekly, ...(ex.weekly ?? {}) },
+    },
+  };
+}
 
 export const BRIEF_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"] as const;
 export type BriefModel = (typeof BRIEF_MODELS)[number];
@@ -127,6 +159,7 @@ export const DEFAULT_SETTINGS: Settings = {
   audioEnabled: true,
   voiceId: "kajetan",
   voiceIdEn: "george",
+  extras: DEFAULT_EXTRAS,
 };
 
 export interface SettingsStore {
@@ -171,7 +204,7 @@ export interface BriefStore {
 }
 
 /** Typ briefu w slocie: pełny, sam kalendarz albo tylko maile od poprzedniego briefu. */
-export type BriefKind = "full" | "calendar" | "new_mail";
+export type BriefKind = "full" | "calendar" | "new_mail" | "weekly";
 
 export type SlotRecord = {
   id: string;
@@ -223,7 +256,14 @@ export type Stores = {
   conversations: ConversationStore;
   push: PushStore;
   limits: RateLimitStore;
+  notices: NoticeStore;
 };
+
+/** Znaczniki „to przypomnienie już poszło” (np. notatka do konkretnego spotkania). */
+export interface NoticeStore {
+  /** true przy pierwszym wywołaniu dla danego id; kolejne zwracają false. */
+  claim(id: string, expireAt: Date): Promise<boolean>;
+}
 
 /** Licznik żądań w oknie czasowym (limity żądań, etap 7). Klucz nie zawiera danych osobowych. */
 export interface RateLimitStore {

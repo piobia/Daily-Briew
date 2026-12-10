@@ -30,7 +30,8 @@ type RawEvent = {
   transparency?: string;
   start?: RawTime;
   end?: RawTime;
-  attendees?: { self?: boolean; responseStatus?: string }[];
+  attendees?: { self?: boolean; responseStatus?: string; email?: string; displayName?: string }[];
+  description?: string;
 };
 
 /** Wydarzenie do zmian: wiemy, czy ma gości (wtedy ostrzegamy, że nie dostaną powiadomienia). */
@@ -119,6 +120,21 @@ function toEditable(e: RawEvent, calendarId: string): EditableEvent | null {
 export async function getEvent(fetcher: Fetcher, token: string, calendarId: string, eventId: string): Promise<EditableEvent | null> {
   const e = await googleGet<RawEvent>(fetcher, token, eventUrl(calendarId, eventId), "calendar-get");
   return toEditable(e, calendarId);
+}
+
+/** Szczegóły do notatki przed spotkaniem: goście (bez Ciebie) i opis (skrócony). */
+export type EventDetails = CalEvent & { attendees: { name: string; email: string }[]; description: string | null };
+
+export async function getEventDetails(fetcher: Fetcher, token: string, calendarId: string, eventId: string): Promise<EventDetails | null> {
+  const e = await googleGet<RawEvent>(fetcher, token, eventUrl(calendarId, eventId), "calendar-get");
+  const ev = toCalEvent(e, calendarId);
+  if (!ev) return null;
+  const attendees = (e.attendees ?? [])
+    .filter((a) => !a.self && a.email && !a.email.endsWith("resource.calendar.google.com"))
+    .slice(0, 20)
+    .map((a) => ({ name: a.displayName?.trim() || a.email!, email: a.email!.toLowerCase() }));
+  const description = e.description ? e.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1500) || null : null;
+  return { ...ev, attendees, description };
 }
 
 export type NewEvent = { title: string; start: Date; end: Date; location?: string | null; description?: string | null; recurrence?: string | null };

@@ -21,7 +21,8 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 9. [Jak sprawdzić etap 5](#jak-sprawdzić-etap-5)
 10. [Jak sprawdzić etap 6](#jak-sprawdzić-etap-6)
 11. [Etap 7: zabezpieczenia i lista kontrolna](#etap-7-zabezpieczenia-i-lista-kontrolna)
-12. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+12. [Przypomnienia: maile bez odpowiedzi, notatka przed spotkaniem, brief tygodniowy](#przypomnienia-maile-bez-odpowiedzi-notatka-przed-spotkaniem-brief-tygodniowy)
+13. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
@@ -310,6 +311,18 @@ Kod etapu 7 wdraża się sam po scaleniu PR. Jedyny krok do zrobienia ręcznie t
 | Limity | Kilkadziesiąt szybkich prób logowania z jednego adresu kończy się kodem 429. |
 | Alerty | Po `terraform apply` w Monitoring → Alerting widać „DailyBrief: błędy aplikacji”, a w Płatnościach → Budżety „DailyBrief: budżet miesięczny”. |
 | Klucze tylko w Secret Manager | Klucze Claude i Speechify nie trafiają do przeglądarki ani do repozytorium. |
+
+## Przypomnienia: maile bez odpowiedzi, notatka przed spotkaniem, brief tygodniowy
+
+Działają razem z harmonogramem (Cloud Scheduler wywołuje `/api/tick` co 5 minut). Włączasz je i ustawiasz w **Harmonogram → Przypomnienia**. Powiadomienia nie pokazują tematów maili, nadawców ani tytułów spotkań.
+
+| Przypomnienie | Jak działa | Jak sprawdzić |
+| --- | --- | --- |
+| Maile bez odpowiedzi | Raz dziennie o wybranej godzinie (domyślnie 9:00) sprawdza ważne maile (VIP albo „ważne” w Gmailu) z ostatnich tygodni, w których ostatnie słowo ma ktoś inny od co najmniej N dni (domyślnie 3). Wykluczone maile są pomijane. | Zakładka **Maile → Czekają na odpowiedź** pokazuje tę samą listę na żywo. |
+| Notatka przed spotkaniem | N minut przed spotkaniem (domyślnie 10) przychodzi powiadomienie. Po dotknięciu aplikacja przygotowuje krótką notatkę (kto, ostatnie maile z gośćmi, co przygotować) i czyta ją lektorem. Claude jest wołany dopiero po otwarciu notatki. | Dodaj sobie spotkanie za 12 minut z gościem, z którym ostatnio pisałeś. |
+| Brief tygodniowy | W piątek o wybranej godzinie (domyślnie 15:00): maile z 7 dni i kalendarz do końca przyszłej niedzieli. | Po piątkowej godzinie brief „Tygodniowy” pojawia się w historii. |
+
+Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników przypomnień (kolekcja `notices`, pole TTL). Bez tego wszystko działa, znaczniki są tylko małymi dokumentami.
 
 ## Rozwiązywanie problemów
 

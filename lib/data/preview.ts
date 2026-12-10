@@ -37,7 +37,7 @@ export async function fetchAccountData(
   settings: Settings,
   /** mailsFrom = null: brief „sam kalendarz”, maile w ogóle nie są pobierane. */
   window: { mailsFrom: Date | null; calendarFrom: Date; calendarTo: Date },
-  opts: { fullContent?: boolean } = {},
+  opts: { fullContent?: boolean; maxMails?: number } = {},
 ): Promise<AccountData> {
   const base = { accountId: account.id, mails: [], excludedCount: 0, events: [] };
   try {
@@ -45,7 +45,7 @@ export async function fetchAccountData(
     const labels = window.mailsFrom ? await listLabels(deps.fetcher, token) : [];
     const labelNames = new Map(labels.map((l) => [l.id, l.name]));
     const all = window.mailsFrom
-      ? await listMessages(deps.fetcher, token, buildGmailQuery({ after: window.mailsFrom, labels: account.gmailLabels }))
+      ? await listMessages(deps.fetcher, token, buildGmailQuery({ after: window.mailsFrom, labels: account.gmailLabels }), opts.maxMails)
       : [];
     const { kept, excludedCount } = applyExclusions(all, settings.exclusions, labelNames);
     const mails: PreviewMail[] = kept

@@ -14,6 +14,7 @@ import { cloudTasksEnqueue, type Enqueue } from "./tasks";
 import { googleExecutor, type Executor } from "./commands/actions";
 import { anthropicCommandCall, type CommandModelCall } from "./commands/run";
 import { googleTranscribe, type Transcribe } from "./speech/stt";
+import { anthropicTextCall, type TextCall } from "./meeting/note";
 
 /** Zależności kodu, który rozmawia z Google w imieniu kont danych. */
 export function dataDeps(cfg: AppConfig, stores: Stores) {
@@ -31,6 +32,7 @@ let overrides: {
   transcribe?: Transcribe | null;
   translate?: TranslateCall | null;
   suggest?: SuggestCall | null;
+  note?: TextCall | null;
 } = {};
 /** Tylko dla testów: podstawienie modelu i kolejki. */
 export function setBriefDepsForTests(o: typeof overrides) {
@@ -114,4 +116,10 @@ export function translateCall(cfg: AppConfig): TranslateCall | null {
 export function suggestCall(cfg: AppConfig): SuggestCall | null {
   if ("suggest" in overrides) return overrides.suggest ?? null;
   return cfg.anthropicApiKey ? anthropicSuggestCall(cfg.anthropicApiKey) : null;
+}
+
+/** Notatka przed spotkaniem; null bez klucza Anthropic (wtedy notatkę składa kod). */
+export function noteCall(cfg: AppConfig): TextCall | null {
+  if ("note" in overrides) return overrides.note ?? null;
+  return cfg.anthropicApiKey ? anthropicTextCall(cfg.anthropicApiKey) : null;
 }

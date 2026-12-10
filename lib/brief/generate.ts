@@ -4,7 +4,7 @@ import { fetchAccountData, type Deps } from "../data/preview";
 import { mergeEvents } from "../data/schedule";
 import { errorFields, log } from "../log";
 import { briefPayload, sendToAll, type PushSender } from "../push";
-import { calendarWindow } from "../time";
+import { calendarWindow, weekAheadWindow } from "../time";
 import type { SlotRecord, Settings, Stores } from "../store/types";
 import { contentFromModel, fallbackBrief, scriptFromModel, screenText } from "./compose";
 import { buildInput, buildUserPrompt, SYSTEM_PROMPT } from "./input";
@@ -54,8 +54,8 @@ export async function createRun(
     const existing = await stores.runs.get(p.runId);
     return { runId: p.runId, briefId: existing?.briefId ?? "", created: false };
   }
-  const cal = calendarWindow(p.now);
   const kind = p.slot?.type ?? "full";
+  const cal = kind === "weekly" ? weekAheadWindow(p.now) : calendarWindow(p.now);
   const windowHours = p.slot?.windowHours ?? 24;
   const brief: BriefRecord = {
     id: briefId,
@@ -125,7 +125,10 @@ export async function runGeneration(deps: GenerateDeps, runId: string): Promise<
         // „Tylko nowe maile”: od poprzedniego briefu danego konta, nie dalej niż okno slotu.
         const from =
           brief.kind === "new_mail" && a.lastBriefAt && window.mailsFrom && a.lastBriefAt > window.mailsFrom ? a.lastBriefAt : window.mailsFrom;
-        return fetchAccountData(deps.data, a, settings, { ...window, mailsFrom: from }, { fullContent: settings.fullContentEnabled });
+        return fetchAccountData(deps.data, a, settings, { ...window, mailsFrom: from }, {
+          fullContent: settings.fullContentEnabled,
+          maxMails: brief.kind === "weekly" ? 100 : undefined,
+        });
       }),
     );
     const events = mergeEvents(data.map((d) => ({ accountId: d.accountId, events: d.events })));
@@ -144,7 +147,7 @@ export async function runGeneration(deps: GenerateDeps, runId: string): Promise<
     let usage: BriefRecord["usage"] = null;
     let result = fallbackBrief(input);
     if (deps.modelCall) {
-      const r = await generateWithRetry(deps.modelCall, { model: settings.model, system: SYSTEM_PROMPT, user: buildUserPrompt(input, settings) });
+      const r = await generateWithRetry(deps.modelCall, { model: settings.model, system: SYSTEM_PROMPT, user: buildUserPrompt(input, { scriptMinutes: settings.scriptMinutes, kind: brief.kind }) });
       if (r.ok) {
         result = { content: contentFromModel(input, r.brief), script: scriptFromModel(r.brief) };
         source = "model";

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getConfig } from "@/lib/config";
-import { briefEnqueue, generateDeps } from "@/lib/deps";
+import { briefEnqueue, dataDeps, generateDeps, pushSender } from "@/lib/deps";
 import { errorFields, log } from "@/lib/log";
+import { runExtras } from "@/lib/schedule/extras";
 import { runTick } from "@/lib/schedule/tick";
 import { checkServiceToken } from "@/lib/security/oidc";
 import { getStores } from "@/lib/store";
@@ -22,9 +23,12 @@ export async function POST(req: NextRequest) {
   }
   const stores = getStores();
   try {
-    const r = await runTick({ stores, enqueue: briefEnqueue(cfg), generate: () => generateDeps(cfg, stores), now: new Date() });
+    const now = new Date();
+    const r = await runTick({ stores, enqueue: briefEnqueue(cfg), generate: () => generateDeps(cfg, stores), now });
+    // Przypomnienia osobno: ich błąd nie może zatrzymać briefów (runExtras łapie własne błędy).
+    const extras = await runExtras({ stores, data: dataDeps(cfg, stores), push: pushSender(cfg), now });
     log("INFO", "tick.ok", { count: r.due });
-    return NextResponse.json(r);
+    return NextResponse.json({ ...r, ...extras });
   } catch (err) {
     log("ERROR", "tick.error", errorFields(err));
     return NextResponse.json({ error: "tick-failed" }, { status: 500 });

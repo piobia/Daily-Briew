@@ -1,6 +1,6 @@
 /* Service worker Briefu.
  * Nie przechowuje żadnych danych prywatnych w cache: wszystkie żądania idą do sieci.
- * Powiadomienia push zawierają tylko godzinę i liczby, bez tematów i nadawców. */
+ * Powiadomienia push zawierają tylko godzinę i liczby, bez tematów, nadawców i tytułów spotkań. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 // Pusty handler fetch jest potrzebny, żeby Chrome uznał aplikację za instalowalną.
@@ -35,7 +35,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const base = event.notification.data?.url ?? "/";
-  const url = event.action === "play" ? `${base}?play=1` : base;
+  const url = event.action === "play" ? `${base}${base.includes("?") ? "&" : "?"}play=1` : base;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
       for (const w of wins) {

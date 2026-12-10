@@ -39,7 +39,8 @@ export function briefPayload(brief: BriefRecord): PushPayload {
   const parts = [brief.kind === "calendar" ? null : plural(actions, "sprawa do załatwienia", "sprawy do załatwienia", "spraw do załatwienia"), plural(events, "wydarzenie", "wydarzenia", "wydarzeń")]
     .filter(Boolean)
     .join(", ");
-  return { title: `Brief ${time} gotowy`, body: `${parts}.`, url: `/brief/${brief.id}`, tag: `brief-${brief.id}`, actions: true };
+  const title = brief.kind === "weekly" ? "Brief tygodniowy gotowy" : `Brief ${time} gotowy`;
+  return { title, body: `${parts}.`, url: `/brief/${brief.id}`, tag: `brief-${brief.id}`, actions: true };
 }
 
 /** Wysyła do wszystkich urządzeń. 404/410 od usługi push usuwa martwą subskrypcję. */
