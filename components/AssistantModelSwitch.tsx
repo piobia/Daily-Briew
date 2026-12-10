@@ -9,7 +9,7 @@ const OPTIONS: { id: Model; label: string; hint: string }[] = [
 ];
 
 /** Przełącznik modelu asystenta przy pasku „Asystent”. Zapis od razu, bez przycisku „Zapisz”. */
-export function AssistantModelSwitch() {
+export function AssistantModelSwitch({ large = false }: { large?: boolean }) {
   const [model, setModel] = useState<Model | null>(null);
   const [busy, setBusy] = useState(false);
   const csrf = useRef("");
@@ -30,6 +30,25 @@ export function AssistantModelSwitch() {
   }
 
   if (!model) return null;
+  if (large)
+    return (
+      <div role="radiogroup" aria-label="Model asystenta" className="mt-3 grid grid-cols-2 gap-2">
+        {OPTIONS.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={model === o.id}
+            disabled={busy}
+            onClick={() => void pick(o.id)}
+            className={`rounded-2xl border-2 p-3 text-left transition ${model === o.id ? "border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50" : "border-slate-200 dark:border-slate-700"}`}
+          >
+            <span className="block font-medium">Claude {o.label} 5.5</span>
+            <span className="block text-sm text-slate-500">{o.hint}</span>
+          </button>
+        ))}
+      </div>
+    );
   return (
     <div role="radiogroup" aria-label="Model asystenta" className="flex shrink-0 rounded-full border border-slate-300 p-0.5 text-xs dark:border-slate-700">
       {OPTIONS.map((o) => (

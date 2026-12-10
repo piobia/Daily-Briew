@@ -16,12 +16,19 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageTitle>Ustawienia</PageTitle>
-      <nav className="divide-y divide-slate-200 overflow-hidden rounded-3xl border border-slate-200/80 bg-white/80 shadow-sm backdrop-blur dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900/70">
-        <SettingsLink href="/konta" title="Konta i filtry" text="Konta Google, kalendarze, VIP i wykluczenia" icon={i("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75")} />
-        <SettingsLink href="/bezpieczenstwo" title="Bezpieczeństwo" text="Passkeye i logowanie odciskiem palca" icon={i("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z")} />
-        <SettingsLink href="/podglad" title="Podgląd danych" text="Co aplikacja czyta z poczty i kalendarza" icon={i("M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z")} />
-        <SettingsLink href="/harmonogram" title="Harmonogram i powiadomienia" text="Godziny briefów i powiadomienia na telefon" icon={i("M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-16v6l4 2")} />
+      <nav aria-label="Ustawienia" className="divide-y divide-slate-200 overflow-hidden rounded-3xl border border-slate-200/80 bg-white/80 shadow-sm backdrop-blur dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900/70">
+        <SettingsLink href="/ustawienia/asystent" title="Asystent" text="Model AI asystenta, głos lektora, szybkość mowy" icon={i("M12 2.5a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0v-6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3.5")} />
+        <SettingsLink href="/ustawienia/brief" title="Brief" text="Godziny briefów, model, długość nagrania, historia" icon={i("M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6ZM14 3v6h6M8 13h8M8 17h5")} />
+        <SettingsLink href="/konta" title="Konta" text="Konta Google, kalendarze, VIP i wykluczenia" icon={i("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75")} />
+        <SettingsLink href="/ustawienia/powiadomienia" title="Powiadomienia" text="Powiadomienia na telefon, maile bez odpowiedzi, notatka przed spotkaniem" icon={i("M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0")} />
       </nav>
+      <div>
+        <h2 className="mb-2 px-1 text-sm font-medium uppercase tracking-wide text-slate-500">Bezpieczeństwo i dane</h2>
+        <nav aria-label="Bezpieczeństwo i dane" className="divide-y divide-slate-200 overflow-hidden rounded-3xl border border-slate-200/80 bg-white/80 shadow-sm backdrop-blur dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900/70">
+          <SettingsLink href="/bezpieczenstwo" title="Bezpieczeństwo" text="Klucze dostępu i logowanie odciskiem palca lub PIN-em" icon={i("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z")} />
+          <SettingsLink href="/podglad" title="Podgląd danych" text="Co aplikacja czyta z poczty i kalendarza" icon={i("M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z")} />
+        </nav>
+      </div>
       <WipeAll />
       <p className="text-center text-sm">
         <a href="/prywatnosc" className="text-slate-500 underline">Polityka prywatności</a>
