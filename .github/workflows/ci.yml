@@ -65,3 +65,35 @@ jobs:
           npx --yes firebase-tools@15.38.1 deploy --only hosting --project ${{ vars.GCP_PROJECT_ID }} --non-interactive
         env:
           SITE: ${{ vars.FIREBASE_SITE }}
+
+  # Każdy PR z tego repozytorium trafia na środowisko testowe (brief-test, baza „test”).
+  # Produkcja dalej wdraża się wyłącznie z main, z osobnej puli tożsamości.
+  deploy-test:
+    needs: test
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.GCP_TEST_DEPLOYER_SA != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-test
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/brief/app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_TEST_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TEST_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+      - name: Budowa i wysyłka obrazu
+        run: |
+          gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+          TAG="test-${{ github.event.pull_request.head.sha }}"
+          docker build --build-arg APP_BUILD=${{ github.run_number }} --build-arg APP_SHA=${{ github.event.pull_request.head.sha }} -t "$IMAGE:$TAG" .
+          docker push "$IMAGE:$TAG"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$TAG")
+          echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
+      - name: Wdrożenie na test
+        run: gcloud run deploy brief-test --image "$DIGEST" --region ${{ vars.GCP_REGION }} --quiet

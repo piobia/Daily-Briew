@@ -22,7 +22,9 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 10. [Jak sprawdzić etap 6](#jak-sprawdzić-etap-6)
 11. [Etap 7: zabezpieczenia i lista kontrolna](#etap-7-zabezpieczenia-i-lista-kontrolna)
 12. [Przypomnienia: maile bez odpowiedzi, notatka przed spotkaniem, brief tygodniowy](#przypomnienia-maile-bez-odpowiedzi-notatka-przed-spotkaniem-brief-tygodniowy)
-13. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+13. [Kopie zapasowe i odtworzenie](#kopie-zapasowe-i-odtworzenie)
+14. [Środowisko testowe](#środowisko-testowe)
+15. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
@@ -364,6 +366,56 @@ Konta Gmail, kalendarze i dane zostają bez zmian.
 - **Konta**: konta Google, kalendarze, VIP i wykluczenia.
 - **Powiadomienia**: powiadomienia na telefon oraz przypomnienia (maile bez odpowiedzi, notatka przed spotkaniem, brief tygodniowy).
 - Niżej: **Bezpieczeństwo**, **Podgląd danych** i „Usuń wszystkie dane”. Stary adres `/harmonogram` przekierowuje do **Brief**.
+
+## Kopie zapasowe i odtworzenie
+
+Baza produkcyjna ma trzy zabezpieczenia (Terraform: `infra/data.tf`, `infra/backups.tf`):
+
+- **Odzyskiwanie do punktu w czasie (PITR):** dowolna minuta z ostatnich 7 dni.
+- **Codzienna kopia całej bazy**, trzymana 14 dni.
+- **Eksport przed każdą migracją danych:** `npm run backup` zapisuje bazę do `gs://PROJEKT-firestore-exports/RRRR-MM-DD-GGMM` (trzymane 90 dni). `npm run backup -- --list` pokazuje kopie i eksporty.
+
+Odtwarzamy zawsze do **nowej** bazy, produkcja zostaje nietknięta. Potem wystarczy wskazać aplikacji nową bazę zmienną `FIRESTORE_DATABASE` i wrócić do starej, gdyby coś było nie tak:
+
+```powershell
+# z eksportu przed migracją (ścieżkę podał npm run backup):
+gcloud firestore databases create --database=odtworzona --location=europe-central2 --project=daily-briew-4821
+gcloud firestore import gs://daily-briew-4821-firestore-exports/RRRR-MM-DD-GGMM --database=odtworzona --project=daily-briew-4821
+# albo z codziennej kopii (nazwę pokaże npm run backup -- --list):
+gcloud firestore databases restore --source-backup=projects/daily-briew-4821/locations/europe-central2/backups/NAZWA --destination-database=odtworzona --project=daily-briew-4821
+# przełączenie aplikacji na odtworzoną bazę (i z powrotem: FIRESTORE_DATABASE=(default)):
+gcloud run services update brief --region=europe-central2 --project=daily-briew-4821 --update-env-vars=FIRESTORE_DATABASE=odtworzona
+```
+
+Wycofanie samej aplikacji (bez danych): w konsoli Cloud Run → usługa `brief` → Wersje → poprzednia wersja → „Zarządzaj ruchem” → 100%.
+
+## Środowisko testowe
+
+Każdy etap sprawdzamy najpierw na teście, dopiero potem na produkcji. Test działa w tym samym projekcie, ale na osobnych zasobach (`infra/test-env.tf`):
+
+| Co | Produkcja | Test |
+| --- | --- | --- |
+| Adres | https://dailybrief.certisec.net | https://brief-test-198038451096.europe-central2.run.app |
+| Usługa Cloud Run | `brief` | `brief-test` (najwyżej 1 instancja) |
+| Baza Firestore | `(default)` | `test` |
+| Nagrania | `…-brief-audio` | `…-brief-audio-test` (14 dni) |
+| Klucz KMS | `oauth-tokens` | `oauth-tokens-test` |
+| Klient OAuth | produkcyjny | osobny „Brief TEST” |
+| Klucze Claude, Speechify | wspólne | wspólne |
+| Harmonogram | Cloud Scheduler co 5 min | brak (briefy ręcznie) |
+| Wdrożenie | po scaleniu do `main` | z każdego PR, automatycznie |
+
+Konto serwisowe testu nie ma dostępu do bazy, nagrań, klucza ani sekretów logowania produkcji. Na górze aplikacji testowej widać żółty pasek „ŚRODOWISKO TESTOWE”.
+
+Uruchomienie (raz):
+
+1. Konsola Google Cloud → Google Auth Platform → Clients → „Create client” → typ „Web application”, nazwa `Brief TEST`, „Authorized redirect URIs”: `https://brief-test-198038451096.europe-central2.run.app/api/auth/callback`. Skopiuj Client ID.
+2. W `infra/terraform.tfvars` dopisz `test_google_oauth_client_id = "SKOPIOWANY_CLIENT_ID"`.
+3. W folderze `infra`: `terraform apply` (tworzy zasoby testu i włącza kopie zapasowe produkcji).
+4. W folderze repozytorium: `npm run secrets:set -- --test google-oauth-client-secret` (wklej Client secret klienta TEST), potem `npm run vapid:init -- --test`.
+5. GitHub → Settings → Secrets and variables → Actions → Variables: dodaj `GCP_TEST_WIF_PROVIDER` i `GCP_TEST_DEPLOYER_SA` z `terraform output test_env`.
+
+Logowanie na teście: te same adresy co na produkcji, osobny passkey (inna domena). Skrzynki podłączasz na teście osobno; dane testu nie mieszają się z produkcją. Konto `biuro@certisec.net` wymaga na teście dodania klienta TEST jako zaufanego w konsoli administratora Workspace (jak w kroku 5 wdrożenia), więc do testów wystarczy `pbiadun@gmail.com`.
 
 ## Rozwiązywanie problemów
 

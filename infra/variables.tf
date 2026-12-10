@@ -69,3 +69,9 @@ variable "budget_currency" {
   default     = "PLN"
   description = "Waluta konta rozliczeniowego (musi się zgadzać z kontem)."
 }
+
+variable "test_google_oauth_client_id" {
+  type        = string
+  default     = ""
+  description = "Client ID osobnego klienta OAuth dla środowiska testowego. Puste = bez środowiska testowego."
+}

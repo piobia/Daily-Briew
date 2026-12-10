@@ -5,12 +5,18 @@ resource "google_firestore_database" "default" {
   type                    = "FIRESTORE_NATIVE"
   delete_protection_state = "DELETE_PROTECTION_ENABLED"
   deletion_policy         = "ABANDON"
-  depends_on              = [google_project_service.apis]
+  # Odtworzenie bazy z dowolnej minuty ostatnich 7 dni (kopie zapasowe: backups.tf).
+  point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_ENABLED"
+  depends_on                        = [google_project_service.apis]
 }
 
 # Polityki TTL: Firestore sam kasuje dokumenty po dacie w polu expireAt.
+locals {
+  ttl_collections = ["sessions", "runs", "briefs", "pendingActions", "conversations", "rateLimits", "notices", "meetings"]
+}
+
 resource "google_firestore_field" "ttl" {
-  for_each   = toset(["sessions", "runs", "briefs", "pendingActions", "conversations", "rateLimits", "notices", "meetings"])
+  for_each   = toset(local.ttl_collections)
   database   = google_firestore_database.default.name
   collection = each.value
   field      = "expireAt"
