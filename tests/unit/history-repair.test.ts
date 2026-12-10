@@ -59,6 +59,7 @@ describe("naprawa historii rozmowy", () => {
     };
     const r = await runCommand({ stores, data: { kms: testKms(), google: fakeGoogle(), accounts: stores.accounts, fetcher: fetch }, modelCall: model }, { sessionHash: "s", text: "przejrzyj maile", conversationId: conv.id, now: new Date() });
     expect(r.reply).toBe("Dobrze.");
-    expect(seen).toEqual([3, 1]);
+    // Najpierw próba bez wyszukiwarki (ta sama historia), potem od nowa.
+    expect(seen).toEqual([3, 3, 1]);
   });
 });

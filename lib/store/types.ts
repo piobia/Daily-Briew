@@ -111,6 +111,8 @@ export type Settings = {
   voiceId: string;
   /** Głos Speechify do angielskiej wersji briefu. */
   voiceIdEn: string;
+  /** Model asystenta (komendy głosowe i pisane). */
+  assistantModel: AssistantModel;
   /** Automatyczne przypomnienia z harmonogramu (Cloud Scheduler co 5 minut). */
   extras: Extras;
 };
@@ -146,6 +148,8 @@ export function withDefaults(data: Partial<Settings>): Settings {
 }
 
 export const BRIEF_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5"] as const;
+export const ASSISTANT_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5"] as const;
+export type AssistantModel = (typeof ASSISTANT_MODELS)[number];
 export type BriefModel = (typeof BRIEF_MODELS)[number];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -159,6 +163,7 @@ export const DEFAULT_SETTINGS: Settings = {
   audioEnabled: true,
   voiceId: "kajetan",
   voiceIdEn: "george",
+  assistantModel: "claude-opus-5-5",
   extras: DEFAULT_EXTRAS,
 };
 

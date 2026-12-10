@@ -239,6 +239,7 @@ type SettingsData = {
   exclusions: { senders: string[]; domains: string[]; labels: string[] };
   shortGapMinutes: number;
   model: "claude-sonnet-5-5" | "claude-haiku-5-5";
+  assistantModel: "claude-opus-5-5" | "claude-sonnet-5-5";
   retentionDays: number;
   fullContentEnabled: boolean;
   scriptMinutes: number;
@@ -268,6 +269,7 @@ function SettingsForm({ csrf }: { csrf: string }) {
       },
       shortGapMinutes: Number(form.get("gap")),
       model: String(form.get("model")),
+      assistantModel: String(form.get("assistantModel")),
       retentionDays: Number(form.get("retention")),
       scriptMinutes: Number(form.get("minutes")),
       fullContentEnabled: form.get("fullContent") === "on",
@@ -302,6 +304,14 @@ function SettingsForm({ csrf }: { csrf: string }) {
         Krótka przerwa między spotkaniami: poniżej
         <input name="gap" type="number" min={0} max={120} defaultValue={s.shortGapMinutes} className="w-16 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700" />
         minut
+      </label>
+      <h2 className="mt-6 font-medium">Asystent</h2>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        Model
+        <select name="assistantModel" defaultValue={s.assistantModel} className="rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700">
+          <option value="claude-opus-5-5">Claude Opus 5.5 (najmądrzejszy)</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (tańszy)</option>
+        </select>
       </label>
       <h2 className="mt-6 font-medium">Brief</h2>
       <label className="mt-3 flex items-center gap-2 text-sm">
