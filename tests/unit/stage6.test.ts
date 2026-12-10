@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmAction, googleExecutor, rejectAction, type Executor } from "@/lib/commands/actions";
 import { buildAliases, emptyRefs } from "@/lib/commands/context";
 import { dayTable } from "@/lib/commands/format";
-import { runCommand, type Block, type CommandModelCall, type CommandModelResponse } from "@/lib/commands/run";
+import { MAX_STEPS, runCommand, type Block, type CommandModelCall, type CommandModelResponse } from "@/lib/commands/run";
 import { runTool, TOOL_DEFS, wrapUntrusted, type ToolContext } from "@/lib/commands/tools";
 import { yesNo } from "@/lib/client/speech";
 import { setKmsForTests } from "@/lib/crypto";
@@ -240,10 +240,10 @@ describe("etap 6: zapis tylko po potwierdzeniu", () => {
     expect(r.steps).toBe(2);
   });
 
-  it("pętla kończy się po 6 krokach", async () => {
+  it("pętla kończy się po MAX_STEPS krokach", async () => {
     const model = scripted([{ stop_reason: "tool_use", content: [toolUse("t", "list_events", { from: "2026-12-10", to: "2026-12-10" })] }]);
     const r = await runCommand({ stores, data: data(), modelCall: model }, { sessionHash: "sess-A", text: "pokaż", now: new Date() });
-    expect(r.steps).toBe(6);
+    expect(r.steps).toBe(MAX_STEPS);
     expect(r.reply).toContain("Nie udało mi się");
   });
 

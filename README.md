@@ -322,6 +322,8 @@ Działają razem z harmonogramem (Cloud Scheduler wywołuje `/api/tick` co 5 min
 | Notatka przed spotkaniem | N minut przed spotkaniem (domyślnie 10) przychodzi powiadomienie. Po dotknięciu aplikacja przygotowuje krótką notatkę (kto, ostatnie maile z gośćmi, co przygotować) i czyta ją lektorem. Claude jest wołany dopiero po otwarciu notatki. | Dodaj sobie spotkanie za 12 minut z gościem, z którym ostatnio pisałeś. |
 | Brief tygodniowy | W piątek o wybranej godzinie (domyślnie 15:00): maile z 7 dni i kalendarz do końca przyszłej niedzieli. | Po piątkowej godzinie brief „Tygodniowy” pojawia się w historii. |
 
+**Asystent** (od tej wersji): domyślnie myśli modelem Claude Opus 5.5 (w Ustawieniach → Asystent można przełączyć na tańszy Sonnet 5.5), szuka maili w całej skrzynce (`search_emails`, wykluczone odpadają) i w internecie (wyszukiwarka Anthropic, najwyżej 3 wyszukiwania na krok, ok. 4 gr za wyszukiwanie). Jeśli wyszukiwanie jest wyłączone w ustawieniach organizacji w Claude Console, asystent działa dalej bez niego.
+
 Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników przypomnień (kolekcja `notices`, pole TTL). Bez tego wszystko działa, znaczniki są tylko małymi dokumentami.
 
 ## Rozwiązywanie problemów

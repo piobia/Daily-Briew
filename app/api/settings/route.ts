@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { normalizeList } from "@/lib/data/filters";
 import { jsonError, requireSession } from "@/lib/guard";
-import { BRIEF_MODELS } from "@/lib/store/types";
+import { ASSISTANT_MODELS, BRIEF_MODELS } from "@/lib/store/types";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,7 @@ const patchBody = z
     exclusions: z.object({ senders: list, domains: list, labels: list }).strict().optional(),
     shortGapMinutes: z.number().int().min(0).max(120).optional(),
     model: z.enum(BRIEF_MODELS).optional(),
+    assistantModel: z.enum(ASSISTANT_MODELS).optional(),
     retentionDays: z.number().int().min(1).max(30).optional(),
     fullContentEnabled: z.boolean().optional(),
     scriptMinutes: z.number().int().min(1).max(10).optional(),
@@ -58,6 +59,7 @@ export async function PATCH(req: NextRequest) {
       : {}),
     ...(p.shortGapMinutes !== undefined ? { shortGapMinutes: p.shortGapMinutes } : {}),
     ...(p.model ? { model: p.model } : {}),
+    ...(p.assistantModel ? { assistantModel: p.assistantModel } : {}),
     ...(p.retentionDays !== undefined ? { retentionDays: p.retentionDays } : {}),
     ...(p.fullContentEnabled !== undefined ? { fullContentEnabled: p.fullContentEnabled } : {}),
     ...(p.scriptMinutes !== undefined ? { scriptMinutes: p.scriptMinutes } : {}),
