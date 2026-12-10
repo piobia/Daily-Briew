@@ -1,7 +1,7 @@
 import type { PreviewMail } from "../data/preview";
 import { findConflicts, findShortGaps, type AccountEvent } from "../data/schedule";
 import { TZ } from "../time";
-import type { AccountRecord } from "../store/types";
+import type { AccountRecord, BriefKind } from "../store/types";
 import type { CalendarView, MailRef } from "./types";
 
 const hm = new Intl.DateTimeFormat("pl-PL", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false });
@@ -78,10 +78,19 @@ export function senderForModel(m: PreviewMail): string {
   return m.from.domain ? `${name} (${m.from.domain})` : name;
 }
 
-export function buildUserPrompt(input: BriefInput, opts: { scriptMinutes: number }): string {
+export const WEEKLY_NOTE = `To jest BRIEF TYGODNIOWY (piątek). Maile pochodzą z ostatnich 7 dni, a kalendarz obejmuje resztę tego tygodnia i cały przyszły tydzień.
+- headline: najważniejsza sprawa tygodnia.
+- actionRequired: sprawy, które nadal czekają na Piotra (odpowiedź, decyzja, dokument), najważniejsze najpierw.
+- calendarNotes: najważniejsze punkty przyszłego tygodnia (dzień po dniu tylko tam, gdzie coś wnosi), konflikty i potrzebne przygotowanie.
+- otherEmails: krótkie podsumowanie tygodnia w kilku grupach.
+- Skrypt: intro podsumowuje mijający tydzień w 2–3 zdaniach, calendar zapowiada przyszły tydzień.`;
+
+export function buildUserPrompt(input: BriefInput, opts: { scriptMinutes: number; kind?: BriefKind }): string {
   const key = new Map(input.accounts.map((a) => [a.id, a.key]));
-  const days = Array.from({ length: 3 }, (_, i) => new Date(input.now.getTime() + i * 86400_000));
+  const weekly = opts.kind === "weekly";
+  const days = Array.from({ length: weekly ? 10 : 3 }, (_, i) => new Date(input.now.getTime() + i * 86400_000));
   const lines: string[] = [];
+  if (weekly) lines.push(WEEKLY_NOTE, "");
   lines.push(`Teraz: ${fmtDay(input.now)} (${fmtIsoDay(input.now)}), godzina ${fmtTime(input.now)}, strefa Europe/Warsaw.`);
   lines.push(`Najbliższe dni: ${days.map((d) => `${fmtIsoDay(d)} = ${fmtDay(d)}`).join("; ")}.`);
   lines.push(`Docelowa długość skryptu: około ${opts.scriptMinutes * 140} słów łącznie (${opts.scriptMinutes} min).`);

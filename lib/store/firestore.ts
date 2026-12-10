@@ -1,7 +1,8 @@
 import { Firestore, Timestamp } from "@google-cloud/firestore";
 import type { BriefRecord } from "../brief/types";
 import {
-  DEFAULT_SETTINGS,
+  withDefaults,
+  type NoticeStore,
   type AccountRecord,
   type AccountStore,
   type PasskeyRecord,
@@ -123,11 +124,7 @@ class FirestoreSettingsStore implements SettingsStore {
   async get(): Promise<Settings> {
     const snap = await this.ref().get();
     const data = snap.exists ? revive<Partial<Settings>>(snap.data()) : {};
-    return {
-      ...DEFAULT_SETTINGS,
-      ...data,
-      exclusions: { ...DEFAULT_SETTINGS.exclusions, ...(data.exclusions ?? {}) },
-    };
+    return withDefaults(data);
   }
   async put(s: Settings) {
     // merge: w tym samym dokumencie kolejne etapy dopiszą swoje pola (model, głos, retencja).
@@ -296,6 +293,20 @@ class FirestoreRateLimitStore implements RateLimitStore {
   }
 }
 
+/** notices/{id}: create() nie powiedzie się, gdy znacznik już jest. TTL kasuje stare (expireAt). */
+class FirestoreNoticeStore implements NoticeStore {
+  constructor(private db: Firestore) {}
+  async claim(id: string, expireAt: Date) {
+    try {
+      await this.db.collection("notices").doc(id).create({ expireAt });
+      return true;
+    } catch (err) {
+      if ((err as { code?: number }).code === ALREADY_EXISTS) return false;
+      throw err;
+    }
+  }
+}
+
 let db: Firestore | null = null;
 export function firestore(): Firestore {
   // Projekt i dane logowania pochodzą z Cloud Run (ADC) albo z emulatora
@@ -317,5 +328,6 @@ export function firestoreStores(instance: Firestore = firestore()): Stores {
     conversations: new FirestoreConversationStore(instance),
     push: new FirestoreDocs<PushSubscriptionRecord>(instance, "pushSubscriptions") as PushStore,
     limits: new FirestoreRateLimitStore(instance),
+    notices: new FirestoreNoticeStore(instance),
   };
 }

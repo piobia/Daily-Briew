@@ -57,9 +57,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       <CommandBar autoFocus={akcja === "mow"} />
 
       {mails ? (
-        <section className={card}>
-          <DataPreview mailsOnly />
-        </section>
+        <>
+          <Link href="/czeka" className={`${card} flex items-center justify-between transition hover:bg-slate-50 dark:hover:bg-slate-800/60`}>
+            <span>
+              <span className="block font-medium">Czekają na odpowiedź</span>
+              <span className="block text-sm text-slate-500">Ważne maile bez Twojej odpowiedzi od kilku dni</span>
+            </span>
+            <span aria-hidden className="text-slate-400">
+              ›
+            </span>
+          </Link>
+          <section className={card}>
+            <DataPreview mailsOnly />
+          </section>
+        </>
       ) : (
         <>
           <section className={card}>

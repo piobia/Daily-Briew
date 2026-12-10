@@ -44,3 +44,13 @@ export function calendarWindow(now: Date, tz = TZ): { from: Date; to: Date } {
   const to = zonedTime(tomorrow.getUTCFullYear(), tomorrow.getUTCMonth() + 1, tomorrow.getUTCDate(), 12, 0, tz);
   return { from, to };
 }
+
+/** Okno kalendarza briefu tygodniowego: od dziś do końca przyszłej niedzieli. */
+export function weekAheadWindow(now: Date, tz = TZ): { from: Date; to: Date } {
+  const { y, m, d } = zonedDate(now, tz);
+  const from = zonedTime(y, m, d, 0, 0, tz);
+  const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0 = niedziela
+  const toSunday = (7 - wd) % 7; // najbliższa niedziela (dziś, jeśli niedziela)
+  const end = new Date(Date.UTC(y, m - 1, d + toSunday + 8)); // poniedziałek po przyszłej niedzieli, 0:00
+  return { from, to: zonedTime(end.getUTCFullYear(), end.getUTCMonth() + 1, end.getUTCDate(), 0, 0, tz) };
+}

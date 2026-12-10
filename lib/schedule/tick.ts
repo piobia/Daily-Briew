@@ -1,6 +1,6 @@
 import { createRun, runGeneration, type GenerateDeps } from "../brief/generate";
 import { errorFields, log } from "../log";
-import type { Stores } from "../store/types";
+import type { Settings, SlotRecord, Stores } from "../store/types";
 import { QueueUnavailableError, type Enqueue } from "../tasks";
 import { dueSlots } from "./slots";
 
@@ -11,8 +11,17 @@ export type TickDeps = { stores: Stores; enqueue: Enqueue | null; generate: () =
  * nie powiedzie się, jeśli już jest) i kolejkuje generowanie. Bez kolejki
  * generuje od razu, w tym samym żądaniu.
  */
+/** Brief tygodniowy jako slot „wirtualny”: piątek o wybranej godzinie, maile z 7 dni. */
+export function weeklySlot(settings: Settings): SlotRecord | null {
+  const w = settings.extras.weekly;
+  if (!w.enabled) return null;
+  return { id: "weekly", label: "Tygodniowy", time: w.time, days: [5], enabled: true, type: "weekly", windowHours: 7 * 24, createdAt: new Date(0) };
+}
+
 export async function runTick(deps: TickDeps): Promise<{ due: number; queued: number; inline: number }> {
-  const slots = await deps.stores.slots.list();
+  const [userSlots, settings] = await Promise.all([deps.stores.slots.list(), deps.stores.settings.get()]);
+  const weekly = weeklySlot(settings);
+  const slots = weekly ? [...userSlots, weekly] : userSlots;
   const due = dueSlots(slots, deps.now);
   let queued = 0;
   let inline = 0;

@@ -8,6 +8,7 @@ import {
   type PasskeyStore,
   type PushStore,
   type RateLimitStore,
+  type NoticeStore,
   type PushSubscriptionRecord,
   type SlotRecord,
   type SlotStore,
@@ -238,6 +239,15 @@ export class MemoryRateLimitStore implements RateLimitStore {
   }
 }
 
+export class MemoryNoticeStore implements NoticeStore {
+  readonly data = new Map<string, Date>();
+  async claim(id: string, expireAt: Date) {
+    if (this.data.has(id)) return false;
+    this.data.set(id, expireAt);
+    return true;
+  }
+}
+
 export function memoryStores(): Stores {
   return {
     sessions: new MemorySessionStore(),
@@ -251,5 +261,6 @@ export function memoryStores(): Stores {
     conversations: new MemoryConversationStore(),
     push: new MemoryPushStore(),
     limits: new MemoryRateLimitStore(),
+    notices: new MemoryNoticeStore(),
   };
 }
