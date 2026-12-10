@@ -3,7 +3,7 @@ import { DataPreview } from "@/components/DataPreview";
 import { PageTitle } from "@/components/Ui";
 import { requireFullSession } from "@/lib/page-session";
 
-export const metadata: Metadata = { title: "Podgląd danych · DailyBrief" };
+export const metadata: Metadata = { title: "Podgląd danych · Briefly" };
 
 export default async function PreviewPage() {
   await requireFullSession();

@@ -3,7 +3,7 @@ import { PageTitle, SettingsLink } from "@/components/Ui";
 import { WipeAll } from "@/components/WipeAll";
 import { requireFullSession } from "@/lib/page-session";
 
-export const metadata: Metadata = { title: "Ustawienia · DailyBrief" };
+export const metadata: Metadata = { title: "Ustawienia · Briefly" };
 
 const i = (d: string) => (
   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>

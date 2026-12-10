@@ -7,11 +7,11 @@ import { SwRegister } from "@/components/SwRegister";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DailyBrief",
-  applicationName: "DailyBrief",
+  title: "Briefly",
+  applicationName: "Briefly",
   description: "Prywatny brief dnia",
   robots: { index: false, follow: false, nocache: true },
-  icons: { icon: "/icons/icon-192-v2.png", apple: "/icons/apple-touch-icon-v2.png" },
+  icons: { icon: [{ url: "/icons/icon-v3.svg", type: "image/svg+xml" }, { url: "/icons/favicon-48-v3.png", sizes: "48x48" }], apple: "/icons/apple-touch-icon-v3.png" },
 };
 
 const THEME_SCRIPT = `try{var t=localStorage.getItem("brief.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;

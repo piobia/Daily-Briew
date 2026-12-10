@@ -3,7 +3,7 @@ import { AccountsManager } from "@/components/AccountsManager";
 import { PageTitle } from "@/components/Ui";
 import { requireFullSession } from "@/lib/page-session";
 
-export const metadata: Metadata = { title: "Konta · DailyBrief" };
+export const metadata: Metadata = { title: "Konta · Briefly" };
 
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ wynik?: string }> }) {
   await requireFullSession();

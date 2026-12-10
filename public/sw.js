@@ -7,7 +7,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 self.addEventListener("fetch", () => {});
 
 self.addEventListener("push", (event) => {
-  let data = { title: "Brief", body: "", url: "/", tag: "brief", actions: false };
+  let data = { title: "Briefly", body: "", url: "/", tag: "brief", actions: false };
   try {
     data = { ...data, ...event.data.json() };
   } catch {
@@ -19,7 +19,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title, {
       body: data.body,
       tag: data.tag,
-      icon: "/icons/icon-192-v2.png",
+      icon: "/icons/icon-192-v3.png",
       badge: "/icons/badge-96.png",
       data: { url },
       actions: data.actions

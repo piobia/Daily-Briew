@@ -1,4 +1,4 @@
-# Brief
+# Briefly
 
 Prywatna aplikacja PWA, która o ustawionych godzinach robi brief z dwóch kont Gmail i ich kalendarzy, czyta go głosem i pozwala głosowo zarządzać kalendarzem. Jeden użytkownik, interfejs po polsku, Google Cloud w regionie europe-central2 (Warszawa).
 
@@ -336,6 +336,11 @@ Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników
 - Trzecia zakładka na ekranie głównym: dziś i 13 kolejnych dni ze wszystkich wybranych kalendarzy. „+ Dodaj”, a po dotknięciu wydarzenia zmiana tytułu, dnia, godziny i długości albo usunięcie.
 - Każda zmiana to propozycja, którą potwierdzasz dotknięciem (usunięcie dwa razy), tak samo jak przy komendach głosowych. Zapis w Google robi tylko `/api/actions/{id}/confirm`.
 - Kalendarz i asystent dzielą rozmowę: przy otwartym wydarzeniu można powiedzieć „przesuń to na piątek”, a po potwierdzonej zmianie głosem lista odświeża się sama.
+
+## Nazwa i ikona
+
+- Aplikacja nazywa się **Briefly** (adres się nie zmienia). Ikona: fioletowy kwadrat, biały dymek z falą dźwięku i pomarańczowy zegar. Źródło ikony: `public/icons/icon-v3.svg`, a PNG (192, 512, maskable, apple, favicon) są z niej wyrenderowane.
+- Po zmianie ikony usuń aplikację z ekranu głównego telefonu i dodaj ją ponownie (Chrome → menu → „Zainstaluj aplikację”), żeby telefon pobrał nową ikonę i nazwę.
 
 ## Zakładka „Spotkanie”
 

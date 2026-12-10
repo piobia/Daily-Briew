@@ -5,7 +5,7 @@ import { WaitingList } from "@/components/WaitingList";
 import { requireFullSession } from "@/lib/page-session";
 
 export const metadata: Metadata = {
-  title: "Czekają na odpowiedź · DailyBrief",
+  title: "Czekają na odpowiedź · Briefly",
 };
 
 export default async function WaitingPage() {

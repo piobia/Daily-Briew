@@ -5,7 +5,7 @@ import { card, PageTitle } from "@/components/Ui";
 import { VoiceSettings } from "@/components/VoiceSettings";
 import { requireFullSession } from "@/lib/page-session";
 
-export const metadata: Metadata = { title: "Asystent · DailyBrief" };
+export const metadata: Metadata = { title: "Asystent · Briefly" };
 
 export default async function AssistantSettingsPage() {
   await requireFullSession();

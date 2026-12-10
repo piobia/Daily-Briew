@@ -4,7 +4,7 @@ import { PushManager } from "@/components/ScheduleManager";
 import { PageTitle } from "@/components/Ui";
 import { requireFullSession } from "@/lib/page-session";
 
-export const metadata: Metadata = { title: "Powiadomienia · DailyBrief" };
+export const metadata: Metadata = { title: "Powiadomienia · Briefly" };
 
 export default async function NotificationsPage() {
   await requireFullSession();

@@ -4,7 +4,7 @@ import { PageTitle } from "@/components/Ui";
 import { requireFullSession } from "@/lib/page-session";
 
 export const metadata: Metadata = {
-  title: "Notatka przed spotkaniem · DailyBrief",
+  title: "Notatka przed spotkaniem · Briefly",
 };
 
 export default async function NotePage({

@@ -11,7 +11,7 @@ const PUBLIC = ["/login", "/passkey", "/prywatnosc", "/spotkanie/"];
 const iconBtn =
   "grid h-10 w-10 place-items-center rounded-full text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100";
 
-/** Nagłówek: strzałka wstecz i szybkość mowy po lewej, logo DailyBrief na środku, zębatka ustawień po prawej. */
+/** Nagłówek: strzałka wstecz i szybkość mowy po lewej, logo Briefly na środku, zębatka ustawień po prawej. */
 export function AppHeader() {
   const path = usePathname();
   const isPublic = PUBLIC.some((p) => path.startsWith(p));
@@ -30,7 +30,7 @@ export function AppHeader() {
         )}
         {!isPublic && <SpeedControl />}
       </div>
-      <Link href={isPublic ? "/login" : "/"} className="absolute left-1/2 -translate-x-1/2" aria-label="DailyBrief, strona główna">
+      <Link href={isPublic ? "/login" : "/"} className="absolute left-1/2 -translate-x-1/2" aria-label="Briefly, strona główna">
         <Brand />
       </Link>
       <div className="flex items-center">

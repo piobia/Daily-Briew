@@ -11,7 +11,7 @@ import type { AppConfig } from "../config";
 import { rotateSession } from "../session";
 import type { SessionRecord, Stores } from "../store/types";
 
-const RP_NAME = "Brief";
+const RP_NAME = "Briefly";
 const CHALLENGE_TTL_MS = 5 * 60_000;
 // Jeden użytkownik, więc stały identyfikator użytkownika WebAuthn.
 const USER_ID = new TextEncoder().encode("brief-owner");
@@ -38,7 +38,7 @@ export async function registrationOptions(stores: Stores, cfg: AppConfig, hash: 
     rpID: rpId(cfg),
     userID: USER_ID,
     userName: session.email ?? "brief",
-    userDisplayName: "Brief",
+    userDisplayName: "Briefly",
     attestationType: "none",
     excludeCredentials: existing.map((p) => ({ id: p.id, transports: p.transports as AuthenticatorTransport[] })),
     authenticatorSelection: { residentKey: "required", userVerification: "required" },

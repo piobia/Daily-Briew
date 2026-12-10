@@ -3,7 +3,7 @@ import { BriefHistory } from "@/components/BriefHistory";
 import { PageTitle } from "@/components/Ui";
 import { requireFullSession } from "@/lib/page-session";
 
-export const metadata: Metadata = { title: "Historia · DailyBrief" };
+export const metadata: Metadata = { title: "Historia · Briefly" };
 
 export default async function HistoryPage() {
   await requireFullSession();

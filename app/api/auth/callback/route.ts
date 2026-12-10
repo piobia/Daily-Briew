@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
 <noscript><button type="submit">Kontynuuj</button></noscript>
 </form>
 <script nonce="${nonce}">document.getElementById('f').submit()</script>`;
-  const res = simplePage(200, "Brief", body);
+  const res = simplePage(200, "Briefly", body);
   res.headers.set(
     "Content-Security-Policy",
     `default-src 'none'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,

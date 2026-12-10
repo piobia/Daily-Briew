@@ -1,4 +1,4 @@
-import { LogoMark } from "@/components/Logo";
+import { LogoIcon } from "@/components/Logo";
 
 /** Wspólna oprawa ekranów logowania: logo, nazwa, karta i stopka z polityką prywatności. */
 export function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
@@ -6,11 +6,9 @@ export function AuthCard({ title, subtitle, children }: { title: string; subtitl
     <div className="flex min-h-[80dvh] flex-col items-center justify-center py-8">
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center text-center">
-          <span className="grid h-20 w-20 place-items-center rounded-[1.75rem] bg-gradient-to-br from-indigo-500 to-indigo-900 text-white shadow-xl shadow-indigo-900/30">
-            <LogoMark className="h-12 w-12" />
-          </span>
+          <LogoIcon className="h-20 w-20 rounded-[1.75rem] shadow-xl shadow-indigo-900/30" />
           <p className="mt-5 text-3xl font-semibold tracking-tight">
-            Daily<span className="text-indigo-600 dark:text-indigo-400">Brief</span>
+            Brief<span className="text-orange-500">ly</span>
           </p>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Twój prywatny brief dnia</p>
         </div>

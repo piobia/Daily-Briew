@@ -10,6 +10,6 @@ export async function POST(req: NextRequest) {
   if (!g.ok) return g.response;
   const send = pushSender(g.cfg);
   if (!send) return jsonError(409, "push-not-configured");
-  const r = await sendToAll(g.stores.push, send, { title: "Brief", body: "Powiadomienia działają.", url: "/", tag: "test", actions: false });
+  const r = await sendToAll(g.stores.push, send, { title: "Briefly", body: "Powiadomienia działają.", url: "/", tag: "test", actions: false });
   return NextResponse.json(r);
 }

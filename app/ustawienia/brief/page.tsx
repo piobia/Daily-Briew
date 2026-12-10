@@ -4,7 +4,7 @@ import { BriefOptionsForm } from "@/components/SettingsForms";
 import { PageTitle } from "@/components/Ui";
 import { requireFullSession } from "@/lib/page-session";
 
-export const metadata: Metadata = { title: "Brief · DailyBrief" };
+export const metadata: Metadata = { title: "Brief · Briefly" };
 
 export default async function BriefSettingsPage() {
   await requireFullSession();

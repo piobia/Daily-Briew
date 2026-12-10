@@ -50,7 +50,7 @@ export function inviteText(p: { from: string; title: string; minutes: number; li
       "",
       "Link jest ważny 14 dni. Widać w nim tylko wolne godziny, bez szczegółów kalendarza. Nie trzeba się logować.",
       "",
-      "Wiadomość wysłana z aplikacji DailyBrief.",
+      "Wiadomość wysłana z aplikacji Briefly.",
     ].join("\n"),
   };
 }
@@ -58,7 +58,7 @@ export function inviteText(p: { from: string; title: string; minutes: number; li
 export function confirmText(p: { from: string; title: string; when: string }) {
   return {
     subject: `Potwierdzenie spotkania: ${p.title}`,
-    body: ["Dzień dobry,", "", `potwierdzam spotkanie „${p.title}”: ${p.when}.`, "", "Do zobaczenia,", p.from, "", "Wiadomość wysłana z aplikacji DailyBrief."].join("\n"),
+    body: ["Dzień dobry,", "", `potwierdzam spotkanie „${p.title}”: ${p.when}.`, "", "Do zobaczenia,", p.from, "", "Wiadomość wysłana z aplikacji Briefly."].join("\n"),
   };
 }
 
