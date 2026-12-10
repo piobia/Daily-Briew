@@ -1,6 +1,7 @@
 import { BriefHistory } from "@/components/BriefHistory";
 import { BriefNow } from "@/components/BriefNow";
 import Link from "next/link";
+import { CalendarTab } from "@/components/CalendarTab";
 import { CommandBar } from "@/components/CommandBar";
 import { DataPreview } from "@/components/DataPreview";
 import { LogoutButton } from "@/components/SecuritySettings";
@@ -21,6 +22,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
   await requireFullSession();
   const { akcja, widok } = await searchParams;
   const mails = widok === "maile";
+  const calendar = widok === "kalendarz";
   const note = akcja ? SHORTCUT_NOTES[akcja] : null;
   const now = new Date();
   const today = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", day: "numeric", month: "long" });
@@ -32,12 +34,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       </div>
       {note && <p className="rounded-xl bg-indigo-100 p-3 text-indigo-900 dark:bg-indigo-900/40 dark:text-indigo-100">{note}</p>}
 
-      <nav className="grid grid-cols-2 gap-1 rounded-full border border-slate-200/80 bg-white/70 p-1 text-sm font-medium shadow-sm dark:border-slate-800 dark:bg-slate-900/70" aria-label="Widok">
-        <Tab href="/" active={!mails}>
+      <nav className="grid grid-cols-3 gap-1 rounded-full border border-slate-200/80 bg-white/70 p-1 text-sm font-medium shadow-sm dark:border-slate-800 dark:bg-slate-900/70" aria-label="Widok">
+        <Tab href="/" active={!mails && !calendar}>
           Brief
         </Tab>
         <Tab href="/?widok=maile" active={mails}>
           Maile
+        </Tab>
+        <Tab href="/?widok=kalendarz" active={calendar}>
+          Kalendarz
         </Tab>
       </nav>
 
@@ -56,7 +61,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
 
       <CommandBar autoFocus={akcja === "mow"} />
 
-      {mails ? (
+      {calendar ? (
+        <CalendarTab />
+      ) : mails ? (
         <>
           <Link href="/czeka" className={`${card} flex items-center justify-between transition hover:bg-slate-50 dark:hover:bg-slate-800/60`}>
             <span>

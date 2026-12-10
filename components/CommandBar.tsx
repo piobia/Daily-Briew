@@ -5,6 +5,10 @@ import {
   captureLocal,
   captureServer,
   COMMAND_EVENT,
+  CALENDAR_CHANGED_EVENT,
+  CONVERSATION_EVENT,
+  CONVERSATION_KEY,
+  FOCUS_EVENT,
   REVIEW_EVENT,
   STOP_EVENT,
   detectMode,
@@ -64,7 +68,6 @@ const elapsedClock = () => Date.now();
 const REVIEW_EXAMPLE = "Przejrzyjmy maile";
 const EXAMPLES = [REVIEW_EXAMPLE, "Co mam jutro?", "Dodaj jutro o 15 dentystę"];
 const YES_NO_MS = 5_000;
-const CONVERSATION_KEY = "brief.conversation";
 
 const ERRORS: Record<string, string> = {
   expired: "Minęło 5 minut. Powiedz polecenie jeszcze raz.",
@@ -94,6 +97,8 @@ export function CommandBar({
   /** Rośnie przy każdym dotknięciu przycisku karty: starsze wypowiedzi i odpowiedzi są wtedy pomijane. */
   const epoch = useRef(0);
   const conversation = useRef<string | null>(null);
+  /** Wydarzenie otwarte w zakładce „Kalendarz”: asystent wie, o które chodzi w „przesuń to”. */
+  const focus = useRef<string | null>(null);
   const capture = useRef<Capture | null>(null);
   /** Trwa rozmowa: po każdej odpowiedzi znowu słuchamy, aż do ciszy albo dotknięcia „Zakończ”. */
   const talking = useRef(false);
@@ -118,14 +123,20 @@ export function CommandBar({
     };
     const onReview = () => void latest.current.quickNext();
     const onStop = () => latest.current.stopAll();
+    const onFocus = (e: Event) => (focus.current = ((e as CustomEvent).detail as string | null) ?? null);
+    const onConversation = (e: Event) => (conversation.current = ((e as CustomEvent).detail as string | null) ?? null);
     window.addEventListener(COMMAND_EVENT, onSuggest);
     window.addEventListener(REVIEW_EVENT, onReview);
     window.addEventListener(STOP_EVENT, onStop);
+    window.addEventListener(FOCUS_EVENT, onFocus);
+    window.addEventListener(CONVERSATION_EVENT, onConversation);
     if (autoFocus) input.current?.focus();
     return () => {
       window.removeEventListener(COMMAND_EVENT, onSuggest);
       window.removeEventListener(REVIEW_EVENT, onReview);
       window.removeEventListener(STOP_EVENT, onStop);
+      window.removeEventListener(FOCUS_EVENT, onFocus);
+      window.removeEventListener(CONVERSATION_EVENT, onConversation);
     };
   }, [autoFocus]);
 
@@ -247,7 +258,7 @@ export function CommandBar({
       "POST",
       "/api/command",
       await token(),
-      { text: t, conversationId: conversation.current },
+      { text: t, conversationId: conversation.current, focus: focus.current },
     );
     setBusy(false);
     // W międzyczasie dotknięto przycisku karty: ta odpowiedź jest już nieaktualna.
@@ -432,6 +443,7 @@ export function CommandBar({
       await voiceDecision(r.data.action, q);
       return;
     }
+    if (r.data.state === "done" && a.tool.endsWith("_event")) window.dispatchEvent(new Event(CALENDAR_CHANGED_EVENT));
     await speak(r.data.action.result ?? "", await token());
   }
 

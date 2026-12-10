@@ -6,7 +6,7 @@ import { listEvents } from "../google/calendar";
 import { startOfZonedDay } from "../time";
 import type { ConversationRecord, Stores } from "../store/types";
 import { actionView, type ActionView } from "./actions";
-import { buildAliases, contextText, emptyRefs, eventRef, mailRefsFromBrief, type Refs } from "./context";
+import { buildAliases, focusLine, contextText, emptyRefs, eventRef, mailRefsFromBrief, type Refs } from "./context";
 import { runTool, TOOL_DEFS, type MailCard, type ToolContext } from "./tools";
 
 export const MAX_STEPS = 8;
@@ -233,7 +233,7 @@ const STATUS_PL: Record<string, string> = {
  */
 export async function runCommand(
   deps: RunDeps,
-  p: { sessionHash: string; text: string; conversationId?: string | null; now: Date },
+  p: { sessionHash: string; text: string; conversationId?: string | null; now: Date; focus?: string | null },
 ): Promise<CommandResult> {
   const { stores } = deps;
   const now = p.now;
@@ -295,7 +295,7 @@ export async function runCommand(
   const statusLine = prior.length
     ? `[Stan wcześniejszych propozycji: ${prior.map((r) => `„${r.summary}”: ${STATUS_PL[actionView(r, now).status]}`).join("; ")}]\n`
     : "";
-  messages.push({ role: "user", content: `${statusLine}${p.text}` });
+  messages.push({ role: "user", content: `${statusLine}${focusLine(refs, p.focus)}${p.text}` });
 
   const system = `${SYSTEM_PROMPT}\n\n${contextText({ now, aliases, refs, brief, upcoming })}`;
   const ctx: ToolContext = { stores, data: deps.data, settings, aliases, refs, now, sessionHash: p.sessionHash, conversationId: conv.id, proposed: [], shown: [] };

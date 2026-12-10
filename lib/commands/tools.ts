@@ -4,7 +4,7 @@ import { z } from "zod";
 import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
 import { isExcluded } from "../data/filters";
-import { getEvent, listEvents, type CalEvent } from "../google/calendar";
+import { getEvent, listEvents } from "../google/calendar";
 import { getThreadLatest, listLabels, listMessages, parseFrom } from "../google/gmail";
 import { SCOPE } from "../accounts/connect";
 import { GoogleApiError } from "../google/http";
@@ -206,17 +206,17 @@ async function token(ctx: ToolContext, account: AccountRecord): Promise<string |
   }
 }
 
-async function eventsFor(ctx: ToolContext, accounts: AccountRecord[], from: Date, to: Date) {
-  const out: { ev: CalEvent; accountId: string }[] = [];
-  for (const a of accounts) {
-    const t = await token(ctx, a);
-    if (typeof t !== "string") continue;
-    for (const c of a.calendars.filter((c) => c.selected)) {
-      const evs = await listEvents(ctx.data.fetcher, t, c.id, from, to);
-      for (const ev of evs) out.push({ ev, accountId: a.id });
-    }
-  }
-  return out.sort((x, y) => x.ev.start.getTime() - y.ev.start.getTime());
+/** Wydarzenia z wybranych kalendarzy kont: wszystkie konta i kalendarze pobierane naraz. */
+export async function eventsFor(ctx: ToolContext, accounts: AccountRecord[], from: Date, to: Date) {
+  const lists = await Promise.all(
+    accounts.map(async (a) => {
+      const t = await token(ctx, a);
+      if (typeof t !== "string") return [];
+      const perCal = await Promise.all(a.calendars.filter((c) => c.selected).map((c) => listEvents(ctx.data.fetcher, t, c.id, from, to)));
+      return perCal.flat().map((ev) => ({ ev, accountId: a.id }));
+    }),
+  );
+  return lists.flat().sort((x, y) => x.ev.start.getTime() - y.ev.start.getTime());
 }
 
 /** Konto i kalendarz zapisu. Kilka kont bez wskazania = pytanie do użytkownika, nie zgadywanie. */

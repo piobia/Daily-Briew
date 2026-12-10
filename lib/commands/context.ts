@@ -3,7 +3,7 @@ import type { CalEvent } from "../google/calendar";
 import { parseFrom } from "../google/gmail";
 import { isExcluded } from "../data/filters";
 import type { AccountRecord, Settings } from "../store/types";
-import { dayTable, isoWarsaw, shortRange } from "./format";
+import { dayTable, isoWarsaw, plRange, shortRange } from "./format";
 
 /** Odnośniki trzymane po stronie serwera: model widzi tylko krótkie e1, m1. */
 export type EventRef = {
@@ -120,4 +120,11 @@ export function contextText(p: {
   }
   if (p.brief?.content?.headline) lines.push("", `Nagłówek ostatniego briefu: ${p.brief.content.headline}`);
   return lines.join("\n");
+}
+
+/** Linijka dla asystenta: które wydarzenie użytkownik ma otwarte na ekranie. */
+export function focusLine(refs: Refs, ref: string | null | undefined): string {
+  const v = ref ? refs.items[ref] : undefined;
+  if (!v || v.kind !== "event") return "";
+  return `[Na ekranie mam otwarte wydarzenie ${ref}: „${v.title}”, ${plRange(new Date(v.start), new Date(v.end), v.allDay)}. Słowa „to”, „ono”, „to spotkanie” dotyczą tego wydarzenia.]\n`;
 }

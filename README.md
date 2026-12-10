@@ -331,6 +331,12 @@ Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników
 - Ekran `/jazda` (karta „Tryb jazdy” na ekranie głównym i skrót ikony): duże „Mów”, „Brief”, „Maile” i „Stop” w jednym miejscu, karty potwierdzeń z dużymi „Tak”/„Nie”. Ekran nie gaśnie (Screen Wake Lock), dopóki widok jest otwarty.
 - Asystent odpowiada szybciej: kalendarze wszystkich kont pobierane naraz, token Google trzymany w pamięci instancji przez 45 minut (bez KMS i odświeżania przy każdej komendzie), niski wysiłek myślenia modelu, stała część instrukcji w pamięci podręcznej Anthropic, a lektor zaczyna od pierwszego zdania, gdy reszta jeszcze się nagrywa.
 
+## Zakładka „Kalendarz”
+
+- Trzecia zakładka na ekranie głównym: dziś i 13 kolejnych dni ze wszystkich wybranych kalendarzy. „+ Dodaj”, a po dotknięciu wydarzenia zmiana tytułu, dnia, godziny i długości albo usunięcie.
+- Każda zmiana to propozycja, którą potwierdzasz dotknięciem (usunięcie dwa razy), tak samo jak przy komendach głosowych. Zapis w Google robi tylko `/api/actions/{id}/confirm`.
+- Kalendarz i asystent dzielą rozmowę: przy otwartym wydarzeniu można powiedzieć „przesuń to na piątek”, a po potwierdzonej zmianie głosem lista odświeża się sama.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |

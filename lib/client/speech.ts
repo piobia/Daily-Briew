@@ -343,6 +343,13 @@ export const COMMAND_EVENT = "brief:command";
 /** Ekran jazdy: „Maile” (następny mail na karcie asystenta) i „Stop” (ucina rozmowę i mowę). */
 export const REVIEW_EVENT = "brief:review";
 export const STOP_EVENT = "brief:stop";
+/** Zakładka „Kalendarz”: otwarte wydarzenie (detail: odnośnik e… albo null) dla asystenta. */
+export const FOCUS_EVENT = "brief:focus";
+/** Ta sama rozmowa dla kalendarza i asystenta (detail: id rozmowy). */
+export const CONVERSATION_EVENT = "brief:conversation";
+/** Potwierdzona zmiana w kalendarzu: zakładka odświeża listę. */
+export const CALENDAR_CHANGED_EVENT = "brief:calendar-changed";
+export const CONVERSATION_KEY = "brief.conversation";
 export function suggestCommand(text: string) {
   window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: text }));
 }
