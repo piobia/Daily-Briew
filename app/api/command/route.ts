@@ -11,6 +11,8 @@ export const maxDuration = 55;
 const body = z.object({
   text: z.string().trim().min(1).max(MAX_COMMAND_CHARS),
   conversationId: z.string().uuid().nullish(),
+  /** Wydarzenie otwarte w zakładce „Kalendarz” (odnośnik e…). */
+  focus: z.string().regex(/^e\d{1,4}$/).nullish(),
 });
 
 /**
@@ -34,7 +36,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return jsonError(400, "bad-request");
   const started = Date.now();
   try {
-    const r = await runCommand(deps, { sessionHash: g.hash, text: parsed.data.text, conversationId: parsed.data.conversationId, now: new Date() });
+    const r = await runCommand(deps, { sessionHash: g.hash, text: parsed.data.text, conversationId: parsed.data.conversationId, focus: parsed.data.focus, now: new Date() });
     log("INFO", "command.done", { count: r.actions.length, stage: String(r.steps), durationMs: Date.now() - started });
     return NextResponse.json(r, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
