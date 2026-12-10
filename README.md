@@ -337,6 +337,17 @@ Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników
 - Każda zmiana to propozycja, którą potwierdzasz dotknięciem (usunięcie dwa razy), tak samo jak przy komendach głosowych. Zapis w Google robi tylko `/api/actions/{id}/confirm`.
 - Kalendarz i asystent dzielą rozmowę: przy otwartym wydarzeniu można powiedzieć „przesuń to na piątek”, a po potwierdzonej zmianie głosem lista odświeża się sama.
 
+## Zmiana domeny (dailybriew → dailybrief)
+
+Dwa przebiegi `terraform apply`, żeby aplikacja ani na chwilę nie przestała działać:
+
+1. Google Cloud → APIs & Services → Credentials → klient OAuth: dodaj w „Authorized redirect URIs” adres `https://dailybrief.certisec.net/api/auth/callback` (stary zostaw).
+2. W `infra/terraform.tfvars` dopisz `extra_domains = ["dailybrief.certisec.net"]` i uruchom `terraform apply`. `terraform output dns_records` pokaże rekord dla nowej domeny: dodaj go w Squarespace Domains. Stary adres działa dalej.
+3. Gdy w Firebase Console → Hosting nowa domena ma status „Connected” (certyfikat), zmień w `terraform.tfvars`: `app_domain = "dailybrief.certisec.net"`, `redirect_domains = ["dailybriew.certisec.net"]`, usuń `extra_domains`, i znowu `terraform apply`. Aplikacja przechodzi na nowy adres, a stary przekierowuje (z zachowaniem ścieżki, więc linki z zaproszeń działają).
+4. Na każdym urządzeniu: zaloguj się przez Google i dodaj nowy passkey (passkey jest przypisany do adresu). Na telefonie dodaj aplikację ponownie do ekranu głównego i włącz powiadomienia.
+
+Konta Gmail, kalendarze i dane zostają bez zmian.
+
 ## Zakładka „Spotkanie”
 
 - Czwarta zakładka na ekranie głównym. Wpisujesz adres e-mail, temat, długość i zakres dni. Aplikacja liczy Twoje wolne okna (tylko z Twoich kont, tych z allowlisty) i po **Potwierdź** wysyła z Twojego Gmaila mail z linkiem `/spotkanie/…`.

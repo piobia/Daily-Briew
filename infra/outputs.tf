@@ -20,5 +20,5 @@ output "github_variables" {
 
 output "dns_records" {
   description = "Rekordy DNS do dodania u dostawcy domeny (pojawiają się po chwili; ponów `terraform apply` albo `terraform output`)."
-  value       = var.add_custom_domain ? google_firebase_hosting_custom_domain.brief[0].required_dns_updates : null
+  value       = { for d, r in google_firebase_hosting_custom_domain.domain : d => r.required_dns_updates }
 }

@@ -10,7 +10,7 @@ variable "region" {
 
 variable "app_domain" {
   type        = string
-  description = "Subdomena aplikacji, np. dailybriew.certisec.net."
+  description = "Subdomena aplikacji, np. dailybrief.certisec.net."
 }
 
 variable "allowed_emails" {
@@ -26,6 +26,18 @@ variable "github_repo" {
 variable "google_oauth_client_id" {
   type        = string
   description = "Client ID klienta OAuth typu Web (z konsoli, patrz README)."
+}
+
+variable "extra_domains" {
+  type        = list(string)
+  default     = []
+  description = "Dodatkowe domeny serwujące aplikację (np. nowa domena przed przełączeniem)."
+}
+
+variable "redirect_domains" {
+  type        = list(string)
+  default     = []
+  description = "Stare domeny, które przekierowują na app_domain."
 }
 
 variable "add_custom_domain" {
