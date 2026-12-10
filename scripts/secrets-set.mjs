@@ -1,5 +1,6 @@
 // Wpisuje wartości sekretów do Secret Managera (wartość podajesz z klawiatury, nie pojawia się na ekranie).
 // Użycie: npm run secrets:set [-- google-oauth-client-secret anthropic-api-key ...]
+// Środowisko testowe: npm run secrets:set -- --test google-oauth-client-secret (zapisuje sekret z końcówką -test)
 import { arg, ask, gcloud, tfvar } from "./lib.mjs";
 
 const ALL = {
@@ -14,8 +15,12 @@ if (!project) {
   console.error("Nie znam projektu. Podaj --project albo uruchom najpierw npm run bootstrap.");
   process.exit(1);
 }
+const test = process.argv.includes("--test");
+// W teście osobne są tylko sekret klienta OAuth i klucze VAPID; klucze Claude i Speechify są wspólne.
+const TEST_OWN = new Set(["google-oauth-client-secret", "vapid-private-key"]);
 const names = process.argv.slice(2).filter((a) => !a.startsWith("--") && a !== project);
-const selected = names.length ? names : Object.keys(ALL);
+const selected = names.length ? names : test ? [...TEST_OWN] : Object.keys(ALL);
+const service = test ? "brief-test" : "brief";
 
 let changed = 0;
 for (const name of selected) {
@@ -39,15 +44,16 @@ for (const name of selected) {
     }
     console.log("  Wykryto plik JSON klienta: zapisuję samo pole client_secret.");
   }
-  gcloud(["secrets", "versions", "add", name, "--data-file=-", `--project=${project}`], { input: value, quiet: true });
-  console.log(`  zapisano nową wersję ${name}`);
+  const secretId = test && TEST_OWN.has(name) ? `${name}-test` : name;
+  gcloud(["secrets", "versions", "add", secretId, "--data-file=-", `--project=${project}`], { input: value, quiet: true });
+  console.log(`  zapisano nową wersję ${secretId}`);
   changed++;
 }
 
 if (changed) {
   // Nowa rewizja Cloud Run czyta najnowsze wersje sekretów.
   const res = gcloud(
-    ["run", "services", "update", "brief", "--region=europe-central2", `--project=${project}`, `--update-labels=secrets-updated=${Date.now()}`],
+    ["run", "services", "update", service, "--region=europe-central2", `--project=${project}`, `--update-labels=secrets-updated=${Date.now()}`],
     { allowFail: true, quiet: true },
   );
   console.log(res.ok ? "Cloud Run przeładowany z nowymi sekretami." : "Cloud Run jeszcze nie istnieje albo brak uprawnień: sekrety zadziałają przy następnym wdrożeniu.");

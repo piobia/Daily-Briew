@@ -7,3 +7,5 @@ google_oauth_client_id = "1234567890-abc.apps.googleusercontent.com"
 alert_email        = "ty@example.com"
 billing_account_id = "000000-000000-000000"
 monthly_budget     = 30
+# Etap 0 planu wielu użytkowników: środowisko testowe (osobny klient OAuth). Puste = bez testu.
+test_google_oauth_client_id = ""

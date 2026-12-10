@@ -32,6 +32,8 @@ const schema = z.object({
   SPEECHIFY_BASE_URL: z.string().url().default("https://eu.api.speechify.ai"),
   /** Bucket na nagrania. Domyślnie ten z Terraformu: {projekt}-brief-audio. */
   AUDIO_BUCKET: z.string().default(""),
+  /** Środowisko: produkcja albo test (osobna usługa, baza i klucze; w aplikacji widać pasek „TEST”). */
+  APP_ENV: z.enum(["production", "test"]).default("production"),
 });
 
 export type AppConfig = {
@@ -56,6 +58,7 @@ export type AppConfig = {
   speechifyApiKey: string;
   speechifyBaseUrl: string;
   audioBucket: string;
+  appEnv: "production" | "test";
   isDev: boolean;
 };
 
@@ -89,6 +92,7 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     speechifyApiKey: e.SPEECHIFY_API_KEY === "PLACEHOLDER" ? "" : e.SPEECHIFY_API_KEY,
     speechifyBaseUrl: e.SPEECHIFY_BASE_URL.replace(/\/$/, ""),
     audioBucket: e.AUDIO_BUCKET || (e.GCP_PROJECT_ID ? `${e.GCP_PROJECT_ID}-brief-audio` : ""),
+    appEnv: e.APP_ENV,
     isDev: env.NODE_ENV === "development",
   };
 }

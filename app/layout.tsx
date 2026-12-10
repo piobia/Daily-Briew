@@ -34,6 +34,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="relative isolate min-h-dvh bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
         <SwRegister />
         <Watermark />
+        {process.env.APP_ENV === "test" && (
+          <div role="status" className="sticky top-0 z-50 bg-amber-400 py-1 text-center text-xs font-semibold text-amber-950">
+            ŚRODOWISKO TESTOWE: osobne dane, nie produkcja
+          </div>
+        )}
         <main className="mx-auto max-w-xl px-5 pb-12 pt-5">
           <AppHeader />
           {children}

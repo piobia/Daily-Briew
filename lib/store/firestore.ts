@@ -310,10 +310,19 @@ class FirestoreNoticeStore implements NoticeStore {
 }
 
 let db: Firestore | null = null;
+
+/** Nazwa bazy z env; brak = baza domyślna (produkcja). Błędna nazwa zatrzymuje start, zamiast cicho trafić do produkcji. */
+export function firestoreDatabaseId(env: Record<string, string | undefined>): string {
+  const v = env.FIRESTORE_DATABASE?.trim();
+  if (!v) return "(default)";
+  if (!/^[a-z][a-z0-9-]{2,62}$|^\(default\)$/.test(v)) throw new Error("FIRESTORE_DATABASE: niepoprawna nazwa bazy");
+  return v;
+}
 export function firestore(): Firestore {
   // Projekt i dane logowania pochodzą z Cloud Run (ADC) albo z emulatora
   // (FIRESTORE_EMULATOR_HOST + GCLOUD_PROJECT) przy pracy lokalnej.
-  if (!db) db = new Firestore({ ignoreUndefinedProperties: true });
+  // FIRESTORE_DATABASE wybiera bazę: środowisko testowe używa bazy „test”, produkcja domyślnej.
+  if (!db) db = new Firestore({ ignoreUndefinedProperties: true, databaseId: firestoreDatabaseId(process.env) });
   return db;
 }
 

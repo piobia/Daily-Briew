@@ -18,7 +18,8 @@
     "bootstrap": "node scripts/bootstrap.mjs",
     "secrets:set": "node scripts/secrets-set.mjs",
     "vapid:init": "node scripts/vapid-init.mjs",
-    "passkeys:reset": "node scripts/passkeys-reset.mjs"
+    "passkeys:reset": "node scripts/passkeys-reset.mjs",
+    "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",
