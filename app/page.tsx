@@ -42,15 +42,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       </nav>
 
       <Link
-        href="/auto"
+        href="/jazda"
         className="flex items-center justify-between rounded-3xl bg-gradient-to-br from-indigo-500 to-indigo-700 px-5 py-4 text-white shadow-lg shadow-indigo-600/20 transition active:scale-[0.99]"
       >
         <span>
-          <span className="block text-lg font-semibold">Tryb auto</span>
-          <span className="block text-sm text-indigo-100">Brief, a potem maile, wszystko głosem</span>
+          <span className="block text-lg font-semibold">Tryb jazdy</span>
+          <span className="block text-sm text-indigo-100">Duże przyciski w jednym miejscu, ekran nie gaśnie</span>
         </span>
         <span className="grid h-12 w-12 place-items-center rounded-full bg-white/20 text-xl" aria-hidden>
-          ▶
+          🚗
         </span>
       </Link>
 

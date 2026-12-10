@@ -5,6 +5,8 @@ import {
   captureLocal,
   captureServer,
   COMMAND_EVENT,
+  REVIEW_EVENT,
+  STOP_EVENT,
   detectMode,
   installLocal,
   speak,
@@ -27,10 +29,32 @@ type ActionView = {
   expireAt: string;
 };
 
-type MailCard = { ref: string; from: string; subject: string; preview: string | null; account: string; date: string; left: number };
-type CommandResponse = { conversationId: string; reply: string; actions: ActionView[]; mail?: MailCard | null };
-type ReviewResponse = { conversationId: string; card: MailCard | null; note: string | null; action: ActionView | null };
-type ConfirmResponse = { state: "needs-second" | "done" | "failed"; question?: string; action: ActionView };
+type MailCard = {
+  ref: string;
+  from: string;
+  subject: string;
+  preview: string | null;
+  account: string;
+  date: string;
+  left: number;
+};
+type CommandResponse = {
+  conversationId: string;
+  reply: string;
+  actions: ActionView[];
+  mail?: MailCard | null;
+};
+type ReviewResponse = {
+  conversationId: string;
+  card: MailCard | null;
+  note: string | null;
+  action: ActionView | null;
+};
+type ConfirmResponse = {
+  state: "needs-second" | "done" | "failed";
+  question?: string;
+  action: ActionView;
+};
 
 /** Jedna wypowiedź: limit synchronicznego Speech-to-Text to 60 s. Sama rozmowa trwa, dopóki jej nie zakończysz. */
 const MAX_LISTEN_MS = 55_000;
@@ -50,7 +74,13 @@ const ERRORS: Record<string, string> = {
 };
 
 /** Pasek komend: rozmowa po jednym dotknięciu „Mów”, pole tekstowe i karty potwierdzeń. */
-export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
+export function CommandBar({
+  autoFocus = false,
+  drive = false,
+}: {
+  autoFocus?: boolean;
+  drive?: boolean;
+}) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<SpeechMode | null>(null);
   const [listening, setListening] = useState(false);
@@ -71,6 +101,8 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   const [inConversation, setInConversation] = useState(false);
   const csrf = useRef<string>("");
   const input = useRef<HTMLInputElement>(null);
+  /** Przyciski ekranu jazdy („Maile”, „Stop”) wołają najnowsze wersje funkcji. */
+  const latest = useRef({ quickNext: async () => {}, stopAll: () => {} });
 
   useEffect(() => {
     getSession().then((s) => (csrf.current = s?.csrfToken ?? ""));
@@ -84,10 +116,19 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
       input.current?.focus();
       input.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     };
+    const onReview = () => void latest.current.quickNext();
+    const onStop = () => latest.current.stopAll();
     window.addEventListener(COMMAND_EVENT, onSuggest);
+    window.addEventListener(REVIEW_EVENT, onReview);
+    window.addEventListener(STOP_EVENT, onStop);
     if (autoFocus) input.current?.focus();
-    return () => window.removeEventListener(COMMAND_EVENT, onSuggest);
+    return () => {
+      window.removeEventListener(COMMAND_EVENT, onSuggest);
+      window.removeEventListener(REVIEW_EVENT, onReview);
+      window.removeEventListener(STOP_EVENT, onStop);
+    };
   }, [autoFocus]);
+
 
   /** Rozmowa przetrwa przejście między zakładkami i stronami (do zamknięcia karty przeglądarki). */
   function setConversation(id: string | null) {
@@ -118,10 +159,13 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     const m = await currentMode();
     try {
       if (m === "local") return captureLocal(maxMs);
-      if (m === "server" || m === "downloadable") return await captureServer(maxMs, await token());
+      if (m === "server" || m === "downloadable")
+        return await captureServer(maxMs, await token());
       setError("Ta przeglądarka nie nagrywa dźwięku. Wpisz polecenie.");
     } catch {
-      setError("Brak dostępu do mikrofonu. Zezwól na mikrofon w przeglądarce albo wpisz polecenie.");
+      setError(
+        "Brak dostępu do mikrofonu. Zezwól na mikrofon w przeglądarce albo wpisz polecenie.",
+      );
     }
     return null;
   }
@@ -167,7 +211,9 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
       if (!heard) {
         quickFails = elapsedClock() - started < 1500 ? quickFails + 1 : 0;
         if (quickFails >= 3) {
-          setError("Mikrofon nie odpowiada. Dotknij „Mów” jeszcze raz albo wpisz polecenie.");
+          setError(
+            "Mikrofon nie odpowiada. Dotknij „Mów” jeszcze raz albo wpisz polecenie.",
+          );
           break;
         }
         continue;
@@ -197,7 +243,12 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     setError(null);
     setReply(null);
     const at = epoch.current;
-    const r = await send<CommandResponse & { error?: string }>("POST", "/api/command", await token(), { text: t, conversationId: conversation.current });
+    const r = await send<CommandResponse & { error?: string }>(
+      "POST",
+      "/api/command",
+      await token(),
+      { text: t, conversationId: conversation.current },
+    );
     setBusy(false);
     // W międzyczasie dotknięto przycisku karty: ta odpowiedź jest już nieaktualna.
     if (at !== epoch.current) {
@@ -205,7 +256,11 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
       return null;
     }
     if (!r.ok) {
-      setError(r.status === 409 ? "Komendy wymagają klucza Claude." : "Nie udało się. Spróbuj jeszcze raz.");
+      setError(
+        r.status === 409
+          ? "Komendy wymagają klucza Claude."
+          : "Nie udało się. Spróbuj jeszcze raz.",
+      );
       // Następna próba zaczyna nową rozmowę, żeby jeden błąd nie blokował kolejnych.
       if (r.status !== 409) setConversation(null);
       return null;
@@ -217,7 +272,12 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
       setCard(r.data.mail);
       void suggest(r.data.mail);
     }
-    setActions((prev) => [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(0, 5));
+    setActions((prev) =>
+      [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(
+        0,
+        5,
+      ),
+    );
     const only = r.data.actions.length === 1 ? r.data.actions[0] : null;
     const trash = only?.tool === "trash_email" && talking.current;
     // Przy koszu w rozmowie pytanie zada voiceDecision; nie czytamy dwa razy tego samego.
@@ -232,7 +292,10 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   }
 
   /** Pyta głosem „tak/nie”. Zwraca true, gdy padła wyraźna odpowiedź. */
-  async function voiceDecision(a: ActionView, question: string): Promise<boolean> {
+  async function voiceDecision(
+    a: ActionView,
+    question: string,
+  ): Promise<boolean> {
     const m = modeRef.current;
     if (m !== "local" && m !== "server") return false;
     const at = epoch.current;
@@ -259,14 +322,21 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     const at = epoch.current;
     setQuickBusy(true);
     setError(null);
-    const r = await send<ReviewResponse & { error?: string }>("POST", "/api/review", await token(), { action: "next", conversationId: conversation.current });
+    const r = await send<ReviewResponse & { error?: string }>(
+      "POST",
+      "/api/review",
+      await token(),
+      { action: "next", conversationId: conversation.current },
+    );
     setQuickBusy(false);
     if (at !== epoch.current) return;
     if (!r.ok) return setError("Nie udało się pobrać następnego maila.");
     setConversation(r.data.conversationId);
     setCard(r.data.card);
     if (r.data.card) void suggest(r.data.card);
-    const say = r.data.card ? `Od ${r.data.card.from}. ${r.data.card.subject}` : (r.data.note ?? "Nie ma więcej maili.");
+    const say = r.data.card
+      ? `Od ${r.data.card.from}. ${r.data.card.subject}`
+      : (r.data.note ?? "Nie ma więcej maili.");
     setReply(r.data.card ? null : say);
     await speak(say, await token());
   }
@@ -278,16 +348,34 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
     setQuickBusy(true);
     setError(null);
     // Głosowe propozycje kosza, które jeszcze czekają, przestają być aktualne.
-    for (const a of actions) if (a.status === "pending" && a.tool === "trash_email") void dismiss(a);
-    const r = await send<ReviewResponse & { error?: string }>("POST", "/api/review", await token(), { action: "trash", ref: c.ref, conversationId: conversation.current });
+    for (const a of actions)
+      if (a.status === "pending" && a.tool === "trash_email") void dismiss(a);
+    const r = await send<ReviewResponse & { error?: string }>(
+      "POST",
+      "/api/review",
+      await token(),
+      { action: "trash", ref: c.ref, conversationId: conversation.current },
+    );
     if (r.ok) setConversation(r.data.conversationId);
     if (!r.ok || !r.data.action) {
       setQuickBusy(false);
-      return setError(r.ok ? (r.data.note ?? "Nie udało się.") : "Nie udało się.");
+      return setError(
+        r.ok ? (r.data.note ?? "Nie udało się.") : "Nie udało się.",
+      );
     }
-    const done = await send<ConfirmResponse & { error?: string }>("POST", `/api/actions/${r.data.action.id}/confirm`, await token(), { step: 0 });
+    const done = await send<ConfirmResponse & { error?: string }>(
+      "POST",
+      `/api/actions/${r.data.action.id}/confirm`,
+      await token(),
+      { step: 0 },
+    );
     setQuickBusy(false);
-    if (!done.ok || done.data.state !== "done") return setError(done.ok ? (done.data.action.result ?? "Nie udało się.") : "Nie udało się przenieść do kosza.");
+    if (!done.ok || done.data.state !== "done")
+      return setError(
+        done.ok
+          ? (done.data.action.result ?? "Nie udało się.")
+          : "Nie udało się przenieść do kosza.",
+      );
     if (at !== epoch.current) return;
     await quickNext();
   }
@@ -296,13 +384,27 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   async function suggest(c: MailCard) {
     const id = conversation.current;
     if (!id) return;
-    const r = await send<{ actions: ActionView[] }>("POST", "/api/review/suggest", await token(), { ref: c.ref, conversationId: id });
+    const r = await send<{ actions: ActionView[] }>(
+      "POST",
+      "/api/review/suggest",
+      await token(),
+      { ref: c.ref, conversationId: id },
+    );
     if (!r.ok || !r.data.actions.length) return;
-    setActions((prev) => [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(0, 5));
+    setActions((prev) =>
+      [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(
+        0,
+        5,
+      ),
+    );
   }
 
   async function dismiss(a: ActionView) {
-    const r = await send<{ action: ActionView }>("POST", `/api/actions/${a.id}/reject`, await token());
+    const r = await send<{ action: ActionView }>(
+      "POST",
+      `/api/actions/${a.id}/reject`,
+      await token(),
+    );
     if (r.ok) replace(r.data.action);
   }
 
@@ -311,7 +413,12 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   }
 
   async function confirm(a: ActionView) {
-    const r = await send<ConfirmResponse & { error?: string }>("POST", `/api/actions/${a.id}/confirm`, await token(), { step: a.confirmationsGiven });
+    const r = await send<ConfirmResponse & { error?: string }>(
+      "POST",
+      `/api/actions/${a.id}/confirm`,
+      await token(),
+      { step: a.confirmationsGiven },
+    );
     if (!r.ok) {
       const msg = ERRORS[r.data.error ?? ""] ?? "Nie udało się potwierdzić.";
       setError(msg);
@@ -329,10 +436,24 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
   }
 
   async function reject(a: ActionView) {
-    const r = await send<{ action: ActionView }>("POST", `/api/actions/${a.id}/reject`, await token());
+    const r = await send<{ action: ActionView }>(
+      "POST",
+      `/api/actions/${a.id}/reject`,
+      await token(),
+    );
     if (r.ok) replace(r.data.action);
     await speak("Anulowane.", await token());
   }
+
+  useEffect(() => {
+    latest.current = {
+      quickNext,
+      stopAll: () => {
+        interrupt();
+        endConversation();
+      },
+    };
+  });
 
   const status = listening
     ? "Słucham…"
@@ -345,71 +466,139 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
           : "Dotknij i powiedz, co zrobić.";
 
   return (
-    <section className="rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-white/90 to-indigo-50/80 p-5 shadow-sm backdrop-blur dark:border-indigo-900/60 dark:from-slate-900/80 dark:to-indigo-950/60" aria-label="Asystent głosowy">
-      <div className="flex items-center gap-4">
+    <section
+      className="rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-white/90 to-indigo-50/80 p-5 shadow-sm backdrop-blur dark:border-indigo-900/60 dark:from-slate-900/80 dark:to-indigo-950/60"
+      aria-label="Asystent głosowy"
+    >
+      {drive ? (
         <button
           type="button"
           disabled={(busy && !inConversation) || mode === "none"}
           onClick={() => void toggleConversation()}
           aria-pressed={inConversation}
-          aria-label={inConversation ? "Zakończ rozmowę" : "Mów"}
-          className={`relative grid h-16 w-16 shrink-0 select-none place-items-center rounded-full text-white shadow-lg transition disabled:opacity-50 ${
-            inConversation ? "bg-rose-600 shadow-rose-600/30" : "bg-gradient-to-br from-indigo-500 to-indigo-700 shadow-indigo-600/30 active:scale-95"
+          className={`relative flex w-full select-none flex-col items-center justify-center gap-2 rounded-3xl py-10 text-3xl font-bold text-white shadow-lg transition active:scale-[0.98] disabled:opacity-50 ${
+            inConversation
+              ? "bg-rose-600 shadow-rose-600/30"
+              : "bg-gradient-to-br from-indigo-500 to-indigo-700 shadow-indigo-600/30"
           }`}
         >
-          {listening && <span className="absolute inset-0 animate-ping rounded-full bg-rose-500/40" aria-hidden />}
-          {inConversation ? (
-            <svg viewBox="0 0 24 24" className="relative h-6 w-6" fill="currentColor" aria-hidden>
-              <rect x="6" y="6" width="12" height="12" rx="2.5" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <rect x="9" y="2.5" width="6" height="12" rx="3" />
-              <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" />
-            </svg>
+          {listening && (
+            <span
+              className="absolute inset-0 animate-pulse rounded-3xl bg-rose-500/30"
+              aria-hidden
+            />
           )}
-        </button>
-        <div className="min-w-0">
-          <h2 className="text-lg font-medium">Asystent</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400" aria-live="polite">
+          <span className="relative">
+            {inConversation ? "■ Zakończ rozmowę" : "🎙 Mów"}
+          </span>
+          <span
+            className="relative text-base font-normal text-white/90"
+            aria-live="polite"
+          >
             {status}
-          </p>
-        </div>
-      </div>
-
-      <form
-        className="mt-4 flex items-center gap-2 rounded-full border border-slate-300 bg-white/70 py-1 pl-4 pr-1 focus-within:border-indigo-500 dark:border-slate-700 dark:bg-slate-950/40"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit(text);
-        }}
-      >
-        <input
-          ref={input}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          maxLength={1000}
-          placeholder="lub wpisz polecenie"
-          aria-label="Polecenie"
-          className="min-w-0 flex-1 bg-transparent py-1.5 outline-none"
-        />
-        <button
-          type="submit"
-          disabled={busy || !text.trim()}
-          aria-label="Wyślij"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-700 text-white disabled:opacity-30"
-        >
-          {busy ? (
-            "…"
-          ) : (
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M5 12h14M13 6l6 6-6 6" />
-            </svg>
-          )}
+          </span>
         </button>
-      </form>
+      ) : (
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            disabled={(busy && !inConversation) || mode === "none"}
+            onClick={() => void toggleConversation()}
+            aria-pressed={inConversation}
+            aria-label={inConversation ? "Zakończ rozmowę" : "Mów"}
+            className={`relative grid h-16 w-16 shrink-0 select-none place-items-center rounded-full text-white shadow-lg transition disabled:opacity-50 ${
+              inConversation
+                ? "bg-rose-600 shadow-rose-600/30"
+                : "bg-gradient-to-br from-indigo-500 to-indigo-700 shadow-indigo-600/30 active:scale-95"
+            }`}
+          >
+            {listening && (
+              <span
+                className="absolute inset-0 animate-ping rounded-full bg-rose-500/40"
+                aria-hidden
+              />
+            )}
+            {inConversation ? (
+              <svg
+                viewBox="0 0 24 24"
+                className="relative h-6 w-6"
+                fill="currentColor"
+                aria-hidden
+              >
+                <rect x="6" y="6" width="12" height="12" rx="2.5" />
+              </svg>
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                className="h-7 w-7"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <rect x="9" y="2.5" width="6" height="12" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" />
+              </svg>
+            )}
+          </button>
+          <div className="min-w-0">
+            <h2 className="text-lg font-medium">Asystent</h2>
+            <p
+              className="text-sm text-slate-600 dark:text-slate-400"
+              aria-live="polite"
+            >
+              {status}
+            </p>
+          </div>
+        </div>
+      )}
 
-      {!inConversation && !reply && !card && (
+      {!drive && (
+        <form
+          className="mt-4 flex items-center gap-2 rounded-full border border-slate-300 bg-white/70 py-1 pl-4 pr-1 focus-within:border-indigo-500 dark:border-slate-700 dark:bg-slate-950/40"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(text);
+          }}
+        >
+          <input
+            ref={input}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={1000}
+            placeholder="lub wpisz polecenie"
+            aria-label="Polecenie"
+            className="min-w-0 flex-1 bg-transparent py-1.5 outline-none"
+          />
+          <button
+            type="submit"
+            disabled={busy || !text.trim()}
+            aria-label="Wyślij"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-700 text-white disabled:opacity-30"
+          >
+            {busy ? (
+              "…"
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            )}
+          </button>
+        </form>
+      )}
+
+      {!drive && !inConversation && !reply && !card && (
         <div className="mt-3 flex flex-wrap gap-2">
           {EXAMPLES.map((ex) => (
             <button
@@ -429,33 +618,56 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
         </div>
       )}
 
-      {mode === "downloadable" && (
+      {!drive && mode === "downloadable" && (
         <p className="mt-3 text-xs text-slate-500">
           Polski może być rozpoznawany na tym urządzeniu, bez wysyłania dźwięku.{" "}
-          <button className="underline" onClick={() => installLocal().then(() => detectMode().then(setMode))}>
+          <button
+            className="underline"
+            onClick={() =>
+              installLocal().then(() => detectMode().then(setMode))
+            }
+          >
             Pobierz polski
           </button>
         </p>
       )}
 
-      {error && <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
+      {error && (
+        <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>
+      )}
       {card && (
-        <article className="mt-3 rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/90" aria-label="Mail do przeglądu">
+        <article
+          className="mt-3 rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/90"
+          aria-label="Mail do przeglądu"
+        >
           <p className="flex items-center justify-between gap-2 text-xs text-slate-500">
             <span className="truncate">
-              {card.account} · {new Date(card.date).toLocaleString("pl-PL", { timeZone: "Europe/Warsaw", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+              {card.account} ·{" "}
+              {new Date(card.date).toLocaleString("pl-PL", {
+                timeZone: "Europe/Warsaw",
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
             </span>
-            <span className="shrink-0">{card.left > 0 ? `zostało ${card.left}` : "ostatni"}</span>
+            <span className="shrink-0">
+              {card.left > 0 ? `zostało ${card.left}` : "ostatni"}
+            </span>
           </p>
           <p className="mt-1 truncate font-medium">{card.from}</p>
           <p className="text-sm">{card.subject || "(bez tematu)"}</p>
-          {card.preview && <p className="mt-2 line-clamp-4 text-sm text-slate-600 dark:text-slate-400">{card.preview}</p>}
+          {card.preview && (
+            <p className="mt-2 line-clamp-4 text-sm text-slate-600 dark:text-slate-400">
+              {card.preview}
+            </p>
+          )}
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={quickBusy}
               onClick={() => void quickNext()}
-              className="rounded-xl border border-slate-300 py-3 font-medium active:scale-[0.98] disabled:opacity-50 dark:border-slate-600"
+              className={`rounded-xl border border-slate-300 font-medium active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 ${drive ? "py-6 text-xl" : "py-3"}`}
             >
               Zostaw
             </button>
@@ -463,34 +675,67 @@ export function CommandBar({ autoFocus = false }: { autoFocus?: boolean }) {
               type="button"
               disabled={quickBusy}
               onClick={() => void quickTrash(card)}
-              className="rounded-xl bg-rose-600 py-3 font-medium text-white shadow-sm active:scale-[0.98] disabled:opacity-50"
+              className={`rounded-xl bg-rose-600 font-medium text-white shadow-sm active:scale-[0.98] disabled:opacity-50 ${drive ? "py-6 text-xl" : "py-3"}`}
             >
               Do kosza
             </button>
           </div>
         </article>
       )}
-      {reply && <p className="mt-3 rounded-2xl rounded-tl-md bg-white/80 p-3 shadow-sm dark:bg-slate-800/80">{reply}</p>}
+      {reply && (
+        <p
+          className={`mt-3 rounded-2xl rounded-tl-md bg-white/80 p-3 shadow-sm dark:bg-slate-800/80 ${drive ? "text-lg" : ""}`}
+        >
+          {reply}
+        </p>
+      )}
 
       {actions.length > 0 && (
         <ul className="mt-3 space-y-2">
           {actions.map((a) => (
-            <li key={a.id} className={`rounded-xl border p-3 ${a.destructive ? "border-rose-300 dark:border-rose-800" : "border-indigo-300 dark:border-indigo-800"}`}>
+            <li
+              key={a.id}
+              className={`rounded-xl border p-3 ${a.destructive ? "border-rose-300 dark:border-rose-800" : "border-indigo-300 dark:border-indigo-800"}`}
+            >
               <p>{a.summary}</p>
-              {a.warning && <p className="mt-1 text-sm text-amber-700 dark:text-amber-400">{a.warning}</p>}
+              {a.warning && (
+                <p className="mt-1 text-sm text-amber-700 dark:text-amber-400">
+                  {a.warning}
+                </p>
+              )}
               {a.status === "pending" ? (
-                <div className="mt-2 flex items-center gap-2">
-                  {second[a.id] && a.confirmationsGiven > 0 && <span className="font-medium text-rose-700 dark:text-rose-400">{second[a.id]}</span>}
-                  <button onClick={() => confirm(a)} className={`rounded-lg px-3 py-1 text-white ${a.destructive ? "bg-rose-700" : "bg-indigo-700"}`}>
-                    {a.destructive && a.confirmationsGiven === 0 ? "Usuń" : "Tak"}
+                <div
+                  className={`mt-2 flex items-center gap-2 ${drive ? "flex-wrap" : ""}`}
+                >
+                  {second[a.id] && a.confirmationsGiven > 0 && (
+                    <span className="font-medium text-rose-700 dark:text-rose-400">
+                      {second[a.id]}
+                    </span>
+                  )}
+                  <button
+                    onClick={() => confirm(a)}
+                    className={`rounded-lg text-white ${drive ? "flex-1 py-5 text-xl" : "px-3 py-1"} ${a.destructive ? "bg-rose-700" : "bg-indigo-700"}`}
+                  >
+                    {a.destructive && a.confirmationsGiven === 0
+                      ? "Usuń"
+                      : "Tak"}
                   </button>
-                  <button onClick={() => reject(a)} className="rounded-lg border border-slate-300 px-3 py-1 dark:border-slate-700">
+                  <button
+                    onClick={() => reject(a)}
+                    className={`rounded-lg border border-slate-300 dark:border-slate-700 ${drive ? "flex-1 py-5 text-xl" : "px-3 py-1"}`}
+                  >
                     Nie
                   </button>
                 </div>
               ) : (
                 <p className="mt-1 text-sm text-slate-500">
-                  {a.status === "done" ? `✓ ${a.result ?? "Zrobione."}` : a.status === "rejected" ? "Odrzucone." : a.status === "expired" ? "Wygasło." : a.result ?? "Nie udało się."}
+                  {a.status === "done"
+                    ? `✓ ${a.result ?? "Zrobione."}`
+                    : a.status === "rejected"
+                      ? "Odrzucone."
+                      : a.status === "expired"
+                        ? "Wygasło."
+                        : (a.result ?? "Nie udało się.")}
                 </p>
               )}
             </li>

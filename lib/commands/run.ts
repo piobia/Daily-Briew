@@ -59,15 +59,30 @@ export function anthropicCommandCall(apiKey: string): CommandModelCall {
       model,
       ...(container ? { container } : {}),
       max_tokens: 8000,
-      system,
+      system: systemBlocks(system),
       messages: messages as Anthropic.MessageParam[],
       tools: tools as unknown as Anthropic.Tool[],
-      // Asystent głosowy: średni wysiłek myślenia, żeby odpowiedź przyszła w kilka sekund.
-      output_config: { effort: "medium" },
+      // Kolejne kroki tej samej komendy (po narzędziu) czytają rozmowę z pamięci podręcznej.
+      cache_control: { type: "ephemeral" },
+      // Asystent głosowy: niski wysiłek myślenia, żeby odpowiedź przyszła w 2–4 sekundy.
+      output_config: { effort: "low" },
     };
     const res = await client.messages.create(params as unknown as Anthropic.MessageCreateParamsNonStreaming);
     return res as unknown as CommandModelResponse;
   };
+}
+
+/**
+ * Stała część instrukcji (z narzędziami przed nią) trafia do pamięci podręcznej Anthropic:
+ * model nie czyta jej od nowa przy każdej komendzie. Zmienny kontekst (godzina, kalendarz) idzie osobno.
+ */
+export function systemBlocks(system: string) {
+  if (!system.startsWith(SYSTEM_PROMPT)) return [{ type: "text" as const, text: system }];
+  const rest = system.slice(SYSTEM_PROMPT.length).trim();
+  return [
+    { type: "text" as const, text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" as const } },
+    ...(rest ? [{ type: "text" as const, text: rest }] : []),
+  ];
 }
 
 export const SYSTEM_PROMPT = `Jesteś asystentem głosowym aplikacji Brief. Mówisz po polsku, krótko i naturalnie: odpowiedź zostanie przeczytana na głos, więc bez list, tabel i Markdownu, najwyżej 2–3 zdania.
@@ -253,19 +268,25 @@ export async function runCommand(
   // Wydarzenia od dziś do pojutrza (z odnośnikami), żeby proste komendy nie potrzebowały list_events.
   const from = startOfZonedDay(now);
   const to = new Date(from.getTime() + 3 * 86400_000 + 3600_000);
-  const upcoming: { ref: string; ev: Awaited<ReturnType<typeof listEvents>>[number]; accountId: string }[] = [];
-  for (const { account } of aliases.accounts) {
-    try {
-      const token = await accessTokenFor(deps.data, account);
-      for (const c of account.calendars.filter((c) => c.selected)) {
-        for (const ev of await listEvents(deps.data.fetcher, token, c.id, from, startOfZonedDay(to))) {
-          if (!ev.declined) upcoming.push({ ref: "", ev, accountId: account.id });
-        }
+  // Wszystkie konta i kalendarze naraz, a nie po kolei: to zwykle połowa czasu przed odpowiedzią.
+  type Upcoming = { ref: string; ev: Awaited<ReturnType<typeof listEvents>>[number]; accountId: string };
+  const perAccount = await Promise.all(
+    aliases.accounts.map(async ({ account }): Promise<Upcoming[]> => {
+      try {
+        const token = await accessTokenFor(deps.data, account);
+        const lists = await Promise.all(
+          account.calendars
+            .filter((c) => c.selected)
+            .map((c) => listEvents(deps.data.fetcher, token, c.id, from, startOfZonedDay(to)).catch(() => [])),
+        );
+        return lists.flat().filter((ev) => !ev.declined).map((ev) => ({ ref: "", ev, accountId: account.id }));
+      } catch {
+        // Konto z błędem pomijamy; narzędzia zgłoszą problem, jeśli będzie potrzebne.
+        return [];
       }
-    } catch {
-      // Konto z błędem pomijamy; narzędzia zgłoszą problem, jeśli będzie potrzebne.
-    }
-  }
+    }),
+  );
+  const upcoming: Upcoming[] = perAccount.flat();
   upcoming.sort((a, b) => a.ev.start.getTime() - b.ev.start.getTime());
   for (const u of upcoming) u.ref = eventRef(refs, u.ev, u.accountId);
 

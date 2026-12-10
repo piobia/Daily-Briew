@@ -326,6 +326,11 @@ Działają razem z harmonogramem (Cloud Scheduler wywołuje `/api/tick` co 5 min
 
 Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników przypomnień (kolekcja `notices`, pole TTL). Bez tego wszystko działa, znaczniki są tylko małymi dokumentami.
 
+## Tryb jazdy i szybszy asystent
+
+- Ekran `/jazda` (karta „Tryb jazdy” na ekranie głównym i skrót ikony): duże „Mów”, „Brief”, „Maile” i „Stop” w jednym miejscu, karty potwierdzeń z dużymi „Tak”/„Nie”. Ekran nie gaśnie (Screen Wake Lock), dopóki widok jest otwarty.
+- Asystent odpowiada szybciej: kalendarze wszystkich kont pobierane naraz, token Google trzymany w pamięci instancji przez 45 minut (bez KMS i odświeżania przy każdej komendzie), niski wysiłek myślenia modelu, stała część instrukcji w pamięci podręcznej Anthropic, a lektor zaczyna od pierwszego zdania, gdy reszta jeszcze się nagrywa.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |

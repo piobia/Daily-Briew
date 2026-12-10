@@ -231,39 +231,47 @@ export function setSpeechRate(r: number) {
 /** Aktualnie odtwarzana odpowiedź (żeby dotknięcie przycisku mogło ją od razu uciąć). */
 let current: { audio: HTMLAudioElement; done: () => void } | null = null;
 
-export async function speak(text: string, csrfToken: string): Promise<void> {
-  if (!text) return;
-  stopSpeaking();
-  const mine = generation;
-  const rate = speechRate();
-  if (text.length <= 1800) {
-    try {
-      const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken }, body: JSON.stringify({ text }) });
-      if (res.ok) {
-        const blob = await res.blob();
-        // Ucięte w trakcie pobierania nagrania: nie odtwarzamy go później.
-        if (mine !== generation) return;
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        audio.playbackRate = rate;
-        await new Promise<void>((resolve) => {
-          const done = () => {
-            if (current?.audio === audio) current = null;
-            resolve();
-          };
-          current = { audio, done };
-          audio.onended = done;
-          audio.onerror = done;
-          audio.play().catch(done);
-        });
-        URL.revokeObjectURL(url);
-        return;
-      }
-    } catch {
-      // dalej głos przeglądarki
-    }
+/**
+ * Dzieli odpowiedź na pierwsze zdanie i resztę. Krótkie pierwsze nagranie przychodzi szybciej,
+ * więc lektor zaczyna mówić wcześniej, a reszta pobiera się w tym czasie.
+ */
+export function splitForSpeech(text: string): string[] {
+  const t = text.trim();
+  if (t.length < 90) return [t];
+  const m = /^(.{15,220}?[.!?…])\s+(?=\S)/s.exec(t);
+  if (!m) return [t];
+  const rest = t.slice(m[0].length).trim();
+  return rest ? [m[1], rest] : [t];
+}
+
+async function fetchTts(text: string, csrfToken: string): Promise<Blob | null> {
+  try {
+    const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken }, body: JSON.stringify({ text }) });
+    return res.ok ? await res.blob() : null;
+  } catch {
+    return null;
   }
-  if (!("speechSynthesis" in window) || mine !== generation) return;
+}
+
+function playBlob(blob: Blob, rate: number): Promise<void> {
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  audio.playbackRate = rate;
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      if (current?.audio === audio) current = null;
+      URL.revokeObjectURL(url);
+      resolve();
+    };
+    current = { audio, done };
+    audio.onended = done;
+    audio.onerror = done;
+    audio.play().catch(done);
+  });
+}
+
+function speakBrowser(text: string, rate: number): Promise<void> {
+  if (!("speechSynthesis" in window)) return Promise.resolve();
   const synth = window.speechSynthesis;
   synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -271,11 +279,38 @@ export async function speak(text: string, csrfToken: string): Promise<void> {
   u.rate = rate;
   const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("pl"));
   if (voice) u.voice = voice;
-  await new Promise<void>((resolve) => {
+  return new Promise<void>((resolve) => {
     u.onend = () => resolve();
     u.onerror = () => resolve();
     synth.speak(u);
   });
+}
+
+export async function speak(text: string, csrfToken: string): Promise<void> {
+  if (!text) return;
+  stopSpeaking();
+  const mine = generation;
+  const rate = speechRate();
+  if (text.length <= 1800) {
+    // Wszystkie części pobieramy od razu, odtwarzamy po kolei.
+    const parts = splitForSpeech(text);
+    const blobs = parts.map((p) => fetchTts(p, csrfToken));
+    for (let i = 0; i < parts.length; i++) {
+      const blob = await blobs[i];
+      // Ucięte w trakcie pobierania nagrania: nie odtwarzamy go później.
+      if (mine !== generation) return;
+      if (!blob) {
+        // Lektor niedostępny: resztę czyta głos przeglądarki.
+        await speakBrowser(parts.slice(i).join(" "), rate);
+        return;
+      }
+      await playBlob(blob, rate);
+      if (mine !== generation) return;
+    }
+    return;
+  }
+  if (mine !== generation) return;
+  await speakBrowser(text, rate);
 }
 
 /** Rośnie przy każdym ucięciu mowy; mowa sprawdza go po pobraniu nagrania. */
@@ -305,6 +340,9 @@ export function yesNo(text: string): "yes" | "no" | null {
 
 /** Wstawienie polecenia z briefu („Proponowane działania”) do paska komend. */
 export const COMMAND_EVENT = "brief:command";
+/** Ekran jazdy: „Maile” (następny mail na karcie asystenta) i „Stop” (ucina rozmowę i mowę). */
+export const REVIEW_EVENT = "brief:review";
+export const STOP_EVENT = "brief:stop";
 export function suggestCommand(text: string) {
   window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: text }));
 }
