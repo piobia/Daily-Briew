@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { getSession, send } from "@/lib/client/api";
+import { AssistantModelSwitch } from "./AssistantModelSwitch";
 import {
   captureLocal,
   captureServer,
@@ -555,8 +556,11 @@ export function CommandBar({
               </svg>
             )}
           </button>
-          <div className="min-w-0">
-            <h2 className="text-lg font-medium">Asystent</h2>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-lg font-medium">Asystent</h2>
+              <AssistantModelSwitch />
+            </div>
             <p
               className="text-sm text-slate-600 dark:text-slate-400"
               aria-live="polite"
