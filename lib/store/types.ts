@@ -262,7 +262,42 @@ export type Stores = {
   push: PushStore;
   limits: RateLimitStore;
   notices: NoticeStore;
+  meetings: MeetingStore;
 };
+
+/** Okno czasu w ISO (UTC). */
+export type TimeRange = { start: string; end: string };
+
+/**
+ * Prośba o termin spotkania. id = skrót SHA-256 tokenu z linku (sam token jest tylko w mailu),
+ * więc z bazy nie da się odtworzyć linku. Druga osoba widzi wyłącznie `offered`.
+ */
+export type MeetingRecord = {
+  id: string;
+  /** Konto, z którego idzie mail i w którego kalendarzu powstaje wpis. */
+  accountId: string;
+  inviteeEmail: string;
+  title: string;
+  minutes: number;
+  /** Proponowane początki (Twoje wolne okna), najwyżej 40. */
+  offered: TimeRange[];
+  /** Terminy zaznaczone przez drugą osobę (podzbiór offered). */
+  picked: TimeRange[];
+  inviteeNote: string | null;
+  status: "draft" | "sent" | "answered" | "booked" | "cancelled";
+  booked: TimeRange | null;
+  createdAt: Date;
+  updatedAt: Date;
+  expireAt: Date;
+};
+
+export interface MeetingStore {
+  list(): Promise<MeetingRecord[]>;
+  get(id: string): Promise<MeetingRecord | null>;
+  put(rec: MeetingRecord): Promise<void>;
+  update(id: string, patch: Partial<MeetingRecord>): Promise<void>;
+  delete(id: string): Promise<void>;
+}
 
 /** Znaczniki „to przypomnienie już poszło” (np. notatka do konkretnego spotkania). */
 export interface NoticeStore {
@@ -277,7 +312,7 @@ export interface RateLimitStore {
 }
 
 /** Narzędzia zapisu, które tworzą oczekujące akcje (etap 6). */
-export type ActionTool = "create_event" | "update_event" | "delete_event" | "create_reply_draft" | "trash_email";
+export type ActionTool = "create_event" | "update_event" | "delete_event" | "create_reply_draft" | "trash_email" | "send_meeting_request" | "book_meeting";
 export type ActionStatus = "pending" | "executing" | "done" | "failed" | "rejected";
 
 /**

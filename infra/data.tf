@@ -10,7 +10,7 @@ resource "google_firestore_database" "default" {
 
 # Polityki TTL: Firestore sam kasuje dokumenty po dacie w polu expireAt.
 resource "google_firestore_field" "ttl" {
-  for_each   = toset(["sessions", "runs", "briefs", "pendingActions", "conversations", "rateLimits", "notices"])
+  for_each   = toset(["sessions", "runs", "briefs", "pendingActions", "conversations", "rateLimits", "notices", "meetings"])
   database   = google_firestore_database.default.name
   collection = each.value
   field      = "expireAt"

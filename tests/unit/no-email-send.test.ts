@@ -3,11 +3,17 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Aplikacja NIGDY nie wysyła maili. Ten test przeszukuje kod źródłowy
- * i blokuje build, jeśli pojawi się wywołanie wysyłki z Gmail API.
+ * Aplikacja wysyła maile WYŁĄCZNIE w funkcji „Umów spotkanie” (zaproszenie i potwierdzenie
+ * terminu, każde po „Potwierdź”). Ten test blokuje build, jeśli wysyłka pojawi się
+ * gdziekolwiek poza lib/meeting/send-mail.ts albo jeśli ktoś inny niż wykonawca
+ * potwierdzonych akcji zaimportuje ten plik.
  */
 const ROOTS = ["app", "lib", "components", "proxy.ts"];
-const FORBIDDEN = [/messages\s*\.\s*send\s*\(/, /drafts\s*\.\s*send\s*\(/, /\/messages\/send/, /\/drafts\/send/, /gmail\.send/];
+const SENDER = join("lib", "meeting", "send-mail.ts");
+const SEND_CALLS = [/messages\s*\.\s*send\s*\(/, /drafts\s*\.\s*send\s*\(/, /\/messages\/send/, /\/drafts\/send/];
+/** Nazwa zakresu może się pojawić tylko w definicji zakresów i jego opisie na ekranie Konta. */
+const SCOPE_ALLOWED = new Set([SENDER, join("lib", "accounts", "connect.ts"), join("components", "AccountsManager.tsx")]);
+const IMPORT_ALLOWED = new Set([SENDER, join("lib", "commands", "actions.ts")]);
 
 function files(p: string): string[] {
   const st = statSync(p);
@@ -15,13 +21,26 @@ function files(p: string): string[] {
   return readdirSync(p).flatMap((f) => files(join(p, f)));
 }
 
-describe("zakaz wysyłania maili", () => {
-  it("kod nie zawiera wywołań wysyłki", () => {
+describe("wysyłka maili tylko w jednym miejscu", () => {
+  const all = ROOTS.flatMap(files);
+
+  it("wywołania wysyłki są tylko w lib/meeting/send-mail.ts", () => {
     const hits: string[] = [];
-    for (const f of ROOTS.flatMap(files)) {
+    for (const f of all) {
+      if (f === SENDER) continue;
       const src = readFileSync(f, "utf8");
-      for (const re of FORBIDDEN) if (re.test(src)) hits.push(`${f}: ${re}`);
+      for (const re of SEND_CALLS) if (re.test(src)) hits.push(`${f}: ${re}`);
+      if (/gmail\.send/.test(src) && !SCOPE_ALLOWED.has(f)) hits.push(`${f}: gmail.send`);
     }
     expect(hits).toEqual([]);
+  });
+
+  it("send-mail importuje tylko wykonawca potwierdzonych akcji", () => {
+    const hits = all.filter((f) => !IMPORT_ALLOWED.has(f) && /(from|import)\s*\(?\s*["'][^"']*meeting\/send-mail["']/.test(readFileSync(f, "utf8")));
+    expect(hits).toEqual([]);
+  });
+
+  it("plik wysyłki faktycznie istnieje i wysyła przez Gmail API", () => {
+    expect(readFileSync(SENDER, "utf8")).toMatch(/\/messages\/send/);
   });
 });

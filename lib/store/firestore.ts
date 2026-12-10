@@ -2,6 +2,8 @@ import { Firestore, Timestamp } from "@google-cloud/firestore";
 import type { BriefRecord } from "../brief/types";
 import {
   withDefaults,
+  type MeetingRecord,
+  type MeetingStore,
   type NoticeStore,
   type AccountRecord,
   type AccountStore,
@@ -329,5 +331,6 @@ export function firestoreStores(instance: Firestore = firestore()): Stores {
     push: new FirestoreDocs<PushSubscriptionRecord>(instance, "pushSubscriptions") as PushStore,
     limits: new FirestoreRateLimitStore(instance),
     notices: new FirestoreNoticeStore(instance),
+    meetings: new FirestoreDocs<MeetingRecord>(instance, "meetings") as MeetingStore,
   };
 }

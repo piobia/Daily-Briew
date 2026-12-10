@@ -16,7 +16,9 @@ export function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const isApi = path.startsWith("/api/");
 
-  if (!isApi && !PUBLIC_PAGES.has(path) && !req.cookies.get(SESSION_COOKIE)) {
+  // Strona odpowiedzi na prośbę o termin: osoba zaproszona nie ma konta.
+  const isPublicPage = PUBLIC_PAGES.has(path) || path.startsWith("/spotkanie/");
+  if (!isApi && !isPublicPage && !req.cookies.get(SESSION_COOKIE)) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";

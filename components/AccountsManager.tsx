@@ -19,6 +19,7 @@ const SCOPE_NAMES: Record<string, string> = {
   "https://www.googleapis.com/auth/gmail.modify": "przenoszenie maili do kosza",
   "https://www.googleapis.com/auth/calendar.events": "wydarzenia kalendarza",
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly": "lista kalendarzy",
+  "https://www.googleapis.com/auth/gmail.send": "wysyłka zaproszeń na spotkanie",
 };
 
 const btn = "rounded-xl border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700";

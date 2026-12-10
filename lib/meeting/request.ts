@@ -1,0 +1,185 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { SCOPE } from "../accounts/connect";
+import { buildAliases, emptyRefs } from "../commands/context";
+import { plRange } from "../commands/format";
+import { ACTION_TTL_MS, freeSlots, ownAccountIds, type ToolContext } from "../commands/tools";
+import type { Deps as DataDeps } from "../data/preview";
+import type { AccountRecord, MeetingRecord, PendingActionRecord, Stores, TimeRange } from "../store/types";
+
+/** Link do odpowiedzi jest ważny 14 dni. */
+export const MEETING_TTL_MS = 14 * 86400_000;
+/** Najwyżej tyle proponowanych początków spotkania. */
+export const MAX_OFFERED = 40;
+const STEP_MS = 30 * 60_000;
+export const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
+
+export const tokenHash = (token: string) => createHash("sha256").update(`meeting:${token}`).digest("hex");
+
+/** Początki spotkań co 30 minut w wolnych oknach, tak żeby całe spotkanie się mieściło. */
+export function slotStarts(windows: { start: Date; end: Date }[], minutes: number, max = MAX_OFFERED): TimeRange[] {
+  const out: TimeRange[] = [];
+  const len = minutes * 60_000;
+  for (const w of windows) {
+    let t = Math.ceil(w.start.getTime() / STEP_MS) * STEP_MS;
+    for (; t + len <= w.end.getTime() && out.length < max; t += STEP_MS) out.push({ start: new Date(t).toISOString(), end: new Date(t + len).toISOString() });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function ctxFor(deps: { stores: Stores; data: DataDeps }, accounts: AccountRecord[], settings: ToolContext["settings"], sessionHash: string, now: Date): ToolContext {
+  return { stores: deps.stores, data: deps.data, settings, aliases: buildAliases(accounts), refs: emptyRefs(), now, sessionHash, conversationId: "", proposed: [] };
+}
+
+/** Moje konto do wysyłki: z uprawnieniem do wysyłki, inaczej pierwsze (wtedy wykonanie poprosi o ponowne podłączenie). */
+function senderAccount(ctx: ToolContext): AccountRecord | null {
+  const own = ownAccountIds(ctx);
+  const mine = ctx.aliases.accounts.map((a) => a.account).filter((a) => own.has(a.id));
+  return mine.find((a) => a.grantedScopes.includes(SCOPE.gmailSend)) ?? mine[0] ?? null;
+}
+
+export function inviteText(p: { from: string; title: string; minutes: number; link: string }) {
+  return {
+    subject: `Prośba o termin spotkania: ${p.title}`,
+    body: [
+      "Dzień dobry,",
+      "",
+      `${p.from} prosi o wybranie dogodnego terminu spotkania „${p.title}” (${p.minutes} min).`,
+      "Zaznacz godziny, które Ci pasują:",
+      p.link,
+      "",
+      "Link jest ważny 14 dni. Widać w nim tylko wolne godziny, bez szczegółów kalendarza. Nie trzeba się logować.",
+      "",
+      "Wiadomość wysłana z aplikacji DailyBrief.",
+    ].join("\n"),
+  };
+}
+
+export function confirmText(p: { from: string; title: string; when: string }) {
+  return {
+    subject: `Potwierdzenie spotkania: ${p.title}`,
+    body: ["Dzień dobry,", "", `potwierdzam spotkanie „${p.title}”: ${p.when}.`, "", "Do zobaczenia,", p.from, "", "Wiadomość wysłana z aplikacji DailyBrief."].join("\n"),
+  };
+}
+
+export type CreateMeetingInput = { email: string; title: string; minutes: number; from: string; to: string; dayStart: string; dayEnd: string };
+
+/**
+ * Prośba o termin: liczy moje wolne okna, zapisuje prośbę (szkic) i tworzy oczekującą akcję wysyłki.
+ * Mail wychodzi dopiero po potwierdzeniu na ekranie. Zwraca id akcji albo komunikat.
+ */
+export async function createMeetingRequest(
+  deps: { stores: Stores; data: DataDeps },
+  p: CreateMeetingInput & { sessionHash: string; conversationId: string; now: Date; appOrigin: string; ctx?: ToolContext },
+): Promise<{ actionId: string; meetingId: string } | { error: string }> {
+  const email = p.email.trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return { error: "To nie wygląda na adres e-mail." };
+  const ctx = p.ctx ?? ctxFor(deps, await deps.stores.accounts.list(), await deps.stores.settings.get(), p.sessionHash, p.now);
+  const sender = senderAccount(ctx);
+  if (!sender) return { error: "Nie ma podłączonego konta, z którego można wysłać zaproszenie." };
+  const free = await freeSlots(ctx, { from: p.from, to: p.to, durationMinutes: p.minutes, dayStart: p.dayStart, dayEnd: p.dayEnd });
+  if ("error" in free) return { error: free.error };
+  const offered = slotStarts(free.slots, p.minutes);
+  if (!offered.length) return { error: "W tym zakresie nie masz wolnego okna o tej długości." };
+
+  const token = randomBytes(24).toString("base64url");
+  const meeting: MeetingRecord = {
+    id: tokenHash(token),
+    accountId: sender.id,
+    inviteeEmail: email,
+    title: p.title.trim() || "Spotkanie",
+    minutes: p.minutes,
+    offered,
+    picked: [],
+    inviteeNote: null,
+    status: "draft",
+    booked: null,
+    createdAt: p.now,
+    updatedAt: p.now,
+    expireAt: new Date(p.now.getTime() + MEETING_TTL_MS),
+  };
+  await deps.stores.meetings.put(meeting);
+  const text = inviteText({ from: sender.email, title: meeting.title, minutes: meeting.minutes, link: `${p.appOrigin}/spotkanie/${token}` });
+  const first = new Date(offered[0].start);
+  const last = new Date(offered[offered.length - 1].start);
+  const action: PendingActionRecord = {
+    id: randomUUID(),
+    tool: "send_meeting_request",
+    accountId: sender.id,
+    args: { meetingId: meeting.id, to: email, subject: text.subject, body: text.body },
+    summary: `Wysłać do ${email} prośbę o termin „${meeting.title}” (${p.minutes} min): ${offered.length} propozycji od ${plRange(first, first).split(",").slice(0, 2).join(",")} do ${plRange(last, last).split(",").slice(0, 2).join(",")}, z konta ${sender.email}`,
+    warning: "Mail wyjdzie z Twojej skrzynki. Druga osoba zobaczy tylko Twoje wolne godziny.",
+    destructive: false,
+    confirmationsNeeded: 1,
+    confirmationsGiven: 0,
+    status: "pending",
+    sessionHash: p.sessionHash,
+    conversationId: p.conversationId,
+    result: null,
+    createdAt: p.now,
+    expireAt: new Date(p.now.getTime() + ACTION_TTL_MS),
+  };
+  await deps.stores.actions.create(action);
+  return { actionId: action.id, meetingId: meeting.id };
+}
+
+/** Wybór terminu z odpowiedzi: wpis w moim kalendarzu i mail z potwierdzeniem, po potwierdzeniu na ekranie. */
+export async function proposeBooking(
+  stores: Stores,
+  p: { meetingId: string; start: string; sessionHash: string; now: Date },
+): Promise<{ actionId: string } | { error: string }> {
+  const m = await stores.meetings.get(p.meetingId);
+  if (!m || m.expireAt <= p.now) return { error: "Tej prośby już nie ma." };
+  if (m.status === "booked") return { error: "Ten termin jest już umówiony." };
+  const slot = (m.picked.length ? m.picked : m.offered).find((s) => s.start === p.start);
+  if (!slot) return { error: "Ten termin nie był proponowany." };
+  const account = await stores.accounts.get(m.accountId);
+  if (!account) return { error: "Konto tej prośby nie jest już podłączone." };
+  const cal = account.calendars.find((c) => c.primary) ?? account.calendars[0];
+  if (!cal) return { error: `Konto „${account.label}” nie ma kalendarza.` };
+  const when = plRange(new Date(slot.start), new Date(slot.end));
+  const text = confirmText({ from: account.email, title: m.title, when });
+  const action: PendingActionRecord = {
+    id: randomUUID(),
+    tool: "book_meeting",
+    accountId: account.id,
+    args: { meetingId: m.id, calendarId: cal.id, title: `${m.title} (${m.inviteeEmail})`, start: slot.start, end: slot.end, to: m.inviteeEmail, subject: text.subject, body: text.body },
+    summary: `Umówić „${m.title}” z ${m.inviteeEmail}: ${when}. Wpis w kalendarzu ${cal.name} i mail z potwierdzeniem do tej osoby`,
+    warning: null,
+    destructive: false,
+    confirmationsNeeded: 1,
+    confirmationsGiven: 0,
+    status: "pending",
+    sessionHash: p.sessionHash,
+    conversationId: "",
+    result: null,
+    createdAt: p.now,
+    expireAt: new Date(p.now.getTime() + ACTION_TTL_MS),
+  };
+  await stores.actions.create(action);
+  return { actionId: action.id };
+}
+
+/** Widok dla drugiej osoby: tylko to, co potrzebne do zaznaczenia godzin. */
+export type PublicMeeting = { from: string; title: string; minutes: number; offered: TimeRange[]; picked: TimeRange[]; status: MeetingRecord["status"] };
+
+export async function publicMeeting(stores: Stores, token: string, now: Date): Promise<PublicMeeting | null> {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  const m = await stores.meetings.get(tokenHash(token));
+  if (!m || m.expireAt <= now || m.status === "draft" || m.status === "cancelled") return null;
+  const account = await stores.accounts.get(m.accountId);
+  return { from: account?.email ?? "Organizator", title: m.title, minutes: m.minutes, offered: m.offered.filter((s) => new Date(s.start) > now), picked: m.picked, status: m.status };
+}
+
+/** Odpowiedź drugiej osoby: tylko terminy z listy propozycji. Zwraca rekord, gdy zapisano. */
+export async function answerMeeting(stores: Stores, p: { token: string; picked: string[]; note: string | null; now: Date }): Promise<MeetingRecord | null> {
+  const view = await publicMeeting(stores, p.token, p.now);
+  if (!view || view.status === "booked") return null;
+  const id = tokenHash(p.token);
+  const m = (await stores.meetings.get(id))!;
+  const chosen = m.offered.filter((s) => p.picked.includes(s.start));
+  if (!chosen.length) return null;
+  const patch = { picked: chosen, inviteeNote: p.note?.trim().slice(0, 300) || null, status: "answered" as const, updatedAt: p.now };
+  await stores.meetings.update(id, patch);
+  return { ...m, ...patch };
+}
