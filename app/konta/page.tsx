@@ -10,7 +10,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
   const { wynik } = await searchParams;
   return (
     <div className="space-y-6">
-      <PageTitle>Konta i filtry</PageTitle>
+      <PageTitle lead="Konta Google, kalendarze, ważni nadawcy i wykluczenia.">Konta</PageTitle>
       <AccountsManager result={wynik} />
     </div>
   );

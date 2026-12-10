@@ -232,7 +232,7 @@ Po scaleniu PR (wdrożenie trwa kilka minut) zrób raz, w PowerShellu:
 
 Sprawdzenie (na telefonie, w zainstalowanej aplikacji):
 
-1. **Powiadomienia.** Ekran główny → **Harmonogram** → **Włącz na tym urządzeniu** → zezwól. Potem **Wyślij testowe**: po kilku sekundach przychodzi „Powiadomienia działają.”.
+1. **Powiadomienia.** Ustawienia → **Powiadomienia** → **Włącz na tym urządzeniu** → zezwól. Potem **Wyślij testowe**: po kilku sekundach przychodzi „Powiadomienia działają.”.
 2. **Godzina briefu.** **Dodaj godzinę**: ustaw godzinę za 15 minut, dzisiejszy dzień tygodnia, typ **Pełny**, zapisz.
 3. **Brief o czasie.** Kilka minut przed tą godziną przychodzi powiadomienie „Brief GG:MM gotowy” z liczbą spraw i wydarzeń (bez tematów i nadawców). **Pokaż** otwiera brief, **Historia** pokazuje go z nazwą slotu.
 4. **Typy.** Typ **Sam kalendarz** nie czyta maili, **Tylko nowe maile** bierze maile od poprzedniego briefu.
@@ -314,7 +314,7 @@ Kod etapu 7 wdraża się sam po scaleniu PR. Jedyny krok do zrobienia ręcznie t
 
 ## Przypomnienia: maile bez odpowiedzi, notatka przed spotkaniem, brief tygodniowy
 
-Działają razem z harmonogramem (Cloud Scheduler wywołuje `/api/tick` co 5 minut). Włączasz je i ustawiasz w **Harmonogram → Przypomnienia**. Powiadomienia nie pokazują tematów maili, nadawców ani tytułów spotkań.
+Działają razem z harmonogramem (Cloud Scheduler wywołuje `/api/tick` co 5 minut). Włączasz je i ustawiasz w **Ustawienia → Powiadomienia → Przypomnienia**. Powiadomienia nie pokazują tematów maili, nadawców ani tytułów spotkań.
 
 | Przypomnienie | Jak działa | Jak sprawdzić |
 | --- | --- | --- |
@@ -337,6 +337,14 @@ Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników
 - Każda zmiana to propozycja, którą potwierdzasz dotknięciem (usunięcie dwa razy), tak samo jak przy komendach głosowych. Zapis w Google robi tylko `/api/actions/{id}/confirm`.
 - Kalendarz i asystent dzielą rozmowę: przy otwartym wydarzeniu można powiedzieć „przesuń to na piątek”, a po potwierdzonej zmianie głosem lista odświeża się sama.
 
+## Ustawienia (zębatka)
+
+- **Asystent**: model asystenta (Opus albo Sonnet, ten sam przełącznik jest obok paska „Asystent”), szybkość mowy, głos lektora.
+- **Brief**: godziny briefów, model briefu, długość nagrania, krótkie przerwy, historia, pełna treść ważnych maili.
+- **Konta**: konta Google, kalendarze, VIP i wykluczenia.
+- **Powiadomienia**: powiadomienia na telefon oraz przypomnienia (maile bez odpowiedzi, notatka przed spotkaniem, brief tygodniowy).
+- Niżej: **Bezpieczeństwo**, **Podgląd danych** i „Usuń wszystkie dane”. Stary adres `/harmonogram` przekierowuje do **Brief**.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |
@@ -352,7 +360,7 @@ Opcjonalnie: `terraform apply` dodaje automatyczne kasowanie starych znaczników
 | Brief zawsze „awaryjny: klucz Claude nie jest jeszcze ustawiony” | Sekret `anthropic-api-key` ma wartość `PLACEHOLDER`. Krok 2 w „Jak sprawdzić etap 3”. |
 | Brief „awaryjny: klucz Claude jest nieprawidłowy” | Wklej klucz ponownie: `npm run secrets:set -- anthropic-api-key`. |
 | „Brief teraz” pisze „To trwa dłużej niż zwykle” | Kolejka Cloud Tasks nie istnieje (błąd 403 przy `terraform apply`), więc brief generuje się w samym żądaniu, a Firebase Hosting przerywa je po 60 s. Brief zwykle i tak powstaje: zajrzyj do **Historii** po minucie. Docelowo ponów `terraform apply`. |
-| Harmonogram: „Powiadomienia nie są jeszcze skonfigurowane” | Nie uruchomiono `npm run vapid:init` (krok 3 w „Jak sprawdzić etap 4”). |
+| Ustawienia → Powiadomienia: „Powiadomienia nie są jeszcze skonfigurowane” | Nie uruchomiono `npm run vapid:init` (krok 3 w „Jak sprawdzić etap 4”). |
 | Powiadomienie testowe nie przychodzi | Na Androidzie: Ustawienia → Aplikacje → Brief (albo Chrome) → Powiadomienia muszą być włączone. Tryb oszczędzania baterii może je opóźniać. |
 | Briefy o ustawionych godzinach nie przychodzą | Brak Cloud Schedulera (błąd 403 przy `terraform apply`). Ponów `terraform apply`. |
 | „Głos briefu”: klucz Speechify nie jest ustawiony | Krok 3 w „Jak sprawdzić etap 5”. Bez klucza brief czyta głos telefonu. |
