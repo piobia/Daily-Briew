@@ -18,6 +18,12 @@ export function PasskeyStep() {
     });
   }, []);
 
+  // Krótki kod przyczyny, żeby dało się zdiagnozować błąd bez konsoli (bez treści i danych).
+  function fail(step: string, status: number, data: unknown): never {
+    const code = (data as { error?: string } | null)?.error;
+    throw new Error(`${step} ${status}${code ? " " + code : ""}`);
+  }
+
   async function run() {
     if (!session) return;
     setBusy(true);
@@ -25,23 +31,26 @@ export function PasskeyStep() {
     try {
       if (session.hasPasskey) {
         const opt = await post<Record<string, unknown>>("/api/auth/passkey/login-options", session.csrfToken);
-        if (!opt.ok) throw new Error();
+        if (!opt.ok) fail("opcje", opt.status, opt.data);
         const response = await startAuthentication({ optionsJSON: opt.data as never });
         const v = await post("/api/auth/passkey/login-verify", session.csrfToken, { response });
-        if (!v.ok) throw new Error();
+        if (!v.ok) fail("weryfikacja", v.status, v.data);
       } else {
         const opt = await post<Record<string, unknown>>("/api/auth/passkey/register-options", session.csrfToken);
-        if (!opt.ok) throw new Error();
+        if (!opt.ok) fail("opcje", opt.status, opt.data);
         const response = await startRegistration({ optionsJSON: opt.data as never });
         const v = await post("/api/auth/passkey/register-verify", session.csrfToken, { response, deviceLabel: deviceLabel() });
-        if (!v.ok) throw new Error();
+        if (!v.ok) fail("weryfikacja", v.status, v.data);
       }
       markPasskeyDevice();
       // Pełne przeładowanie, żeby serwer zobaczył nowe ciasteczko sesji.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       location.href = "/";
-    } catch {
-      setError("Nie udało się. Spróbuj ponownie albo zaloguj się od nowa.");
+    } catch (err) {
+      const e = err as { name?: string; message?: string };
+      // Błąd przeglądarki (np. NotAllowedError = anulowane) albo kod z serwera.
+      const why = e?.name && e.name !== "Error" ? e.name : (e?.message ?? "").slice(0, 60);
+      setError(`Nie udało się. Spróbuj ponownie albo zaloguj się od nowa.${why ? ` (kod: ${why})` : ""}`);
       // Token CSRF się nie zmienia, ale wyzwanie trzeba pobrać od nowa: wystarczy ponowić.
     } finally {
       setBusy(false);
