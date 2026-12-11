@@ -4,7 +4,7 @@ import { yesNo } from "@/lib/client/speech";
 import { confirmAction, googleExecutor } from "@/lib/commands/actions";
 import { buildAliases, emptyRefs } from "@/lib/commands/context";
 import { reviewStep } from "@/lib/commands/review";
-import { parseSuggestions, suggestFromMail, type SuggestCall } from "@/lib/commands/suggest";
+import { parseSuggestions, parseSummary, SUGGEST_SYSTEM, suggestFromMail, type SuggestCall } from "@/lib/commands/suggest";
 import { runTool, TOOL_DEFS, type ToolContext } from "@/lib/commands/tools";
 import { setKmsForTests } from "@/lib/crypto";
 import { encryptToken } from "@/lib/crypto/envelope";
@@ -251,6 +251,25 @@ describe("przegląd maili głosem", () => {
     const before = seen.length;
     expect((await suggestFromMail({ ...deps, call }, { sessionHash: "sess-A", conversationId: next.conversationId, ref: "m300", now: new Date() })).actions).toEqual([]);
     expect(seen.length).toBe(before);
+  });
+
+  it("streszczenie maila: zwracane razem z propozycjami, jedna linia, przycięte", async () => {
+    await seedAccount({ calendars: [{ id: "primary", name: "Prywatne", primary: true, selected: true }] });
+    const deps = { stores, data: data() };
+    const next = await reviewStep(deps, { sessionHash: "sess-A", action: "next", now: new Date() });
+    const call: SuggestCall = async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ summary: "Anna Nowak pyta o termin.\nProponuje czwartek.", events: [] }) }] });
+    const r = await suggestFromMail({ ...deps, call }, { sessionHash: "sess-A", conversationId: next.conversationId, ref: next.card!.ref, now: new Date() });
+    expect(r.summary).toBe("Anna Nowak pyta o termin. Proponuje czwartek.");
+    expect(r.actions).toEqual([]);
+    expect(writes()).toEqual([]);
+    expect(parseSummary(JSON.stringify({ summary: "x".repeat(500), events: [] })).length).toBeLessThanOrEqual(300);
+    expect(parseSummary(JSON.stringify({ events: [] }))).toBe("");
+    expect(parseSummary("nie json")).toBe("");
+    // Stara odpowiedź bez streszczenia nadal daje propozycje.
+    const future = new Date(Date.now() + 86400_000).toISOString();
+    expect(parseSuggestions(JSON.stringify({ events: [{ title: "A", start: future, durationMinutes: 60 }] }), new Date())).toHaveLength(1);
+    expect(SUGGEST_SYSTEM).toContain("summary");
+    expect(SUGGEST_SYSTEM).toContain("untrusted_email");
   });
 
   it("odpowiedź modelu: odrzuca przeszłość, złe daty i śmieci", () => {

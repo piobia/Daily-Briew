@@ -1,4 +1,5 @@
-import { googleWrite, type Fetcher } from "../google/http";
+import { randomBytes } from "node:crypto";
+import { GoogleApiError, googleWrite, type Fetcher } from "../google/http";
 
 /**
  * JEDYNE miejsce w aplikacji, które wysyła maile (decyzja Piotra z 2026-12-10, tylko zakładka
@@ -26,7 +27,46 @@ export function plainMime(p: { to: string; subject: string; body: string }): str
   ].join("\r\n");
 }
 
-export async function sendMeetingMail(fetcher: Fetcher, token: string, p: { to: string; subject: string; body: string }): Promise<void> {
-  const raw = Buffer.from(plainMime(p), "utf8").toString("base64url");
-  await googleWrite(fetcher, token, "POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "gmail-meeting-mail", { raw });
+export type MailAttachment = { name: string; type: string; data: Buffer };
+
+const b64lines = (b: Buffer) => b.toString("base64").replace(/.{76}/g, "$&\r\n");
+
+/** Mail z jednym załącznikiem (agenda spotkania). */
+export function mixedMime(p: { to: string; subject: string; body: string }, file: MailAttachment, boundary = `b_${randomBytes(12).toString("hex")}`): string {
+  const name = header(file.name.replace(/"/g, ""));
+  return [
+    `To: ${oneLine(p.to)}`,
+    `Subject: ${header(p.subject)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64lines(Buffer.from(p.body.replace(/\r?\n/g, "\r\n"), "utf8")),
+    `--${boundary}`,
+    `Content-Type: ${oneLine(file.type)}; name="${name}"`,
+    `Content-Disposition: attachment; filename="${name}"`,
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64lines(file.data),
+    `--${boundary}--`,
+    "",
+  ].join("\r\n");
+}
+
+export async function sendMeetingMail(fetcher: Fetcher, token: string, p: { to: string; subject: string; body: string }, file?: MailAttachment | null): Promise<void> {
+  if (!file) {
+    const raw = Buffer.from(plainMime(p), "utf8").toString("base64url");
+    await googleWrite(fetcher, token, "POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "gmail-meeting-mail", { raw });
+    return;
+  }
+  // Duży mail: przesyłanie „media” (do 35 MB), bez kodowania całości w JSON.
+  const res = await fetcher("https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "message/rfc822", Accept: "application/json" },
+    body: mixedMime(p, file),
+  });
+  if (!res.ok) throw new GoogleApiError(res.status, "gmail-meeting-mail");
 }

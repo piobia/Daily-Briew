@@ -2,6 +2,8 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { getJson, getSession, send } from "@/lib/client/api";
 import { CONVERSATION_EVENT, CONVERSATION_KEY } from "@/lib/client/speech";
+import { AGENDA_ACCEPT, fileSize } from "@/lib/meeting/agenda-client";
+import { ContactInput } from "./ContactInput";
 import { btnPrimary, btnSecondary, card } from "./Ui";
 
 type Slot = { start: string; end: string };
@@ -26,6 +28,7 @@ type Request = {
   remindedAt: string | null;
   expired: boolean;
 };
+type AgendaFileView = { id: string; name: string; type: string; size: number };
 type Editor = { m: Request; kind: "cancel" | "remind"; subject: string; body: string; notify: boolean };
 
 const TZ = "Europe/Warsaw";
@@ -87,7 +90,10 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
   const [title, setTitle] = useState("Spotkanie");
   const [minutes, setMinutes] = useState(60);
   const [days, setDays] = useState(7);
-  const [startDay, setStartDay] = useState(() => ymd(new Date()));
+  const [startDay] = useState(() => ymd(new Date()));
+  const [agenda, setAgenda] = useState("");
+  const [file, setFile] = useState<AgendaFileView | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [dayStart, setDayStart] = useState("09:00");
   const [dayEnd, setDayEnd] = useState("17:00");
@@ -150,11 +156,34 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
     return { from: period[0], to: period[period.length - 1], dayStart, dayEnd, ...(onlyDays ? { onlyDays } : {}) };
   }
 
+  /** Plik idzie od razu na serwer; do prośby trafia tylko jego opis. */
+  async function upload(f: File | null, el: HTMLInputElement) {
+    el.value = "";
+    if (!f) return;
+    setNote(null);
+    if (f.size > 15 * 1024 * 1024) return setNote("Plik jest większy niż 15 MB. Wstaw do opisu link z Dysku Google.");
+    setUploading(true);
+    try {
+      const res = await fetch("/api/meetings/agenda", {
+        method: "POST",
+        headers: { "x-csrf-token": await token(), "x-file-name": encodeURIComponent(f.name), "Content-Type": "application/octet-stream" },
+        body: f,
+      });
+      const j = res.ok ? ((await res.json()) as { file: AgendaFileView | null; note: string | null }) : null;
+      if (j?.file) setFile(j.file);
+      else setNote(j?.note ?? "Nie udało się wysłać pliku.");
+    } catch {
+      setNote("Nie udało się wysłać pliku.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function invite() {
     setBusy(true);
     setNote(null);
     setAction(null);
-    const r = await send<ActionResponse>("POST", "/api/meetings", await token(), { email: email.trim(), title: title.trim() || "Spotkanie", minutes, ...range() });
+    const r = await send<ActionResponse>("POST", "/api/meetings", await token(), { email: email.trim(), title: title.trim() || "Spotkanie", minutes, ...range(), agenda: agenda.trim() || null, file });
     setBusy(false);
     if (!r.ok) return setNote("Nie udało się przygotować zaproszenia.");
     if (r.data.note) return setNote(r.data.note);
@@ -182,7 +211,11 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
     setAction(null);
     setNote(r.ok ? (r.data.state === "done" ? `✓ ${r.data.action.result}` : (r.data.action.result ?? "Nie udało się.")) : "Nie udało się potwierdzić.");
     if (r.ok && r.data.state === "done") {
-      if (action?.where === "invite") setEmail("");
+      if (action?.where === "invite") {
+        setEmail("");
+        setAgenda("");
+        setFile(null);
+      }
       void loadRequests();
     }
   }
@@ -265,10 +298,13 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
     return (
       <div className="space-y-2 rounded-2xl border-2 border-indigo-400 p-3 dark:border-indigo-700">
         <p className="text-sm font-medium">{e.kind === "remind" ? "Przypomnienie" : e.m.status === "booked" ? "Odwołanie spotkania" : "Odwołanie prośby"}</p>
+        {e.kind === "cancel" && e.m.status === "booked" && (
+          <p className="text-sm text-slate-600 dark:text-slate-400">Wpis zniknie z Twojego kalendarza, a {e.m.inviteeEmail} od razu dostanie od Google odwołanie i wpis zniknie też z jego kalendarza.</p>
+        )}
         {e.kind === "cancel" && (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={e.notify} onChange={(x) => setEditor({ ...e, notify: x.target.checked })} />
-            Wyślij mail do {e.m.inviteeEmail}
+            {e.m.status === "booked" ? "Dodatkowo wyślij mail z przeprosinami" : `Wyślij mail do ${e.m.inviteeEmail}`}
           </label>
         )}
         {(e.kind === "remind" || e.notify) && (
@@ -338,10 +374,10 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
             )}
             {m.group !== "minione" && (
               <button disabled={busy} onClick={() => void openEditor(m, "cancel")} className={small}>
-                {m.group === "umowione" ? "Odwołaj spotkanie" : "Odwołaj prośbę"}
+                {m.group === "umowione" ? "Usuń / odwołaj spotkanie" : "Odwołaj prośbę"}
               </button>
             )}
-            {removing === m.id ? (
+            {m.group === "umowione" ? null : removing === m.id ? (
               <>
                 <button onClick={() => void remove(m)} className={`${small} border-rose-400 text-rose-700 dark:text-rose-300`}>
                   Na pewno usuń
@@ -357,11 +393,7 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
             )}
           </div>
         )}
-        {removing === m.id && m.group !== "minione" && (
-          <p className="text-xs text-slate-500">
-            {m.group === "umowione" ? "Usunę tylko z listy: wpis w kalendarzu zostanie, nikt nie dostanie maila." : "Link przestanie działać, nikt nie dostanie maila."}
-          </p>
-        )}
+        {removing === m.id && m.group !== "minione" && <p className="text-xs text-slate-500">Link przestanie działać, nikt nie dostanie maila.</p>}
       </div>
     );
   }
@@ -375,8 +407,32 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
             Wpisz adres. Ta osoba dostanie mail z linkiem, zaznaczy pasujące godziny spośród Twoich wolnych okien i odeśle. Nie zobaczy, co masz w kalendarzu.
           </p>
         </div>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="adres e-mail, np. anna@firma.pl" aria-label="Adres e-mail" inputMode="email" autoComplete="email" className={input} />
+        <ContactInput value={email} onChange={setEmail} placeholder="adres e-mail albo imię, np. anna@firma.pl" label="Adres e-mail" className={input} />
         <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="Temat spotkania" aria-label="Temat" className={input} />
+        <textarea
+          value={agenda}
+          maxLength={2000}
+          rows={3}
+          onChange={(e) => setAgenda(e.target.value)}
+          placeholder="Opis / agenda (opcjonalnie): o czym chcesz rozmawiać, link do materiałów"
+          aria-label="Opis lub agenda spotkania"
+          className={`${input} text-sm`}
+        />
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {file ? (
+            <>
+              <span className="truncate">📎 {file.name} ({fileSize(file.size)})</span>
+              <button type="button" onClick={() => setFile(null)} className="text-xs text-slate-500 underline">
+                Usuń plik
+              </button>
+            </>
+          ) : (
+            <label className={`${btnSecondary} cursor-pointer px-3 py-2 text-sm`}>
+              {uploading ? "Wysyłam plik…" : "📎 Dołącz plik agendy (do 15 MB)"}
+              <input type="file" accept={AGENDA_ACCEPT} className="sr-only" disabled={uploading} onChange={(e) => void upload(e.target.files?.[0] ?? null, e.target)} />
+            </label>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-2 text-sm">
           <label>
             Długość
@@ -397,10 +453,6 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
                 </option>
               ))}
             </select>
-          </label>
-          <label className="col-span-2">
-            Od dnia
-            <input type="date" value={startDay} min={ymd(new Date())} onChange={(e) => e.target.value && setStartDay(e.target.value)} className={`${input} mt-1`} />
           </label>
           <label>
             Od godziny
@@ -452,7 +504,7 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
           </div>
         </div>
         {confirmFor("invite") || (
-          <button onClick={() => void invite()} disabled={busy || !emailOk || !chosenDays.length} className={`${btnPrimary} w-full py-3`}>
+          <button onClick={() => void invite()} disabled={busy || uploading || !emailOk || !chosenDays.length} className={`${btnPrimary} w-full py-3`}>
             {busy ? "Przygotowuję…" : "Przygotuj zaproszenie"}
           </button>
         )}

@@ -578,6 +578,23 @@ export function suggestCommand(text: string) {
 
 export type ReviewIntent = "trash" | "keep" | "read" | "stop";
 
+export type CardIntent = "calendar" | "trash" | "next";
+
+/**
+ * Przegląd maili na karcie asystenta: krótka odpowiedź na „Do kalendarza, usunąć czy dalej?”
+ * obsłużona od razu, bez Claude. Dłuższe zdania (np. „usuń spotkanie jutro”) idą do asystenta.
+ */
+export function cardIntent(text: string): CardIntent | null {
+  const words = text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+  if (!words.length || words.length > 4) return null;
+  const set = new Set(words);
+  const any = (list: string[]) => list.some((w) => set.has(w));
+  if (words.some((w) => w.startsWith("kalendarz")) || any(["wstaw", "wpisz"])) return "calendar";
+  if (any(["usuń", "usun", "kosz", "kosza", "wyrzuć", "skasuj", "spam"])) return "trash";
+  if (any(["dalej", "następny", "następna", "kolejny", "kolejna", "pomiń", "zostaw", "zostawić"])) return "next";
+  return null;
+}
+
 /** Decyzja w trybie auto z krótkiej wypowiedzi, bez Claude (szybko). Stop wygrywa, potem kosz. */
 export function reviewIntent(text: string): ReviewIntent | null {
   const words = new Set(text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean));
