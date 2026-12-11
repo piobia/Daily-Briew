@@ -5,7 +5,7 @@ import { ipLimited, jsonError } from "@/lib/guard";
 import { withSessionCookie } from "@/lib/http";
 import { isSameOriginRequest } from "@/lib/security/origin";
 import { createSession } from "@/lib/session";
-import { getStores } from "@/lib/store";
+import { getHub } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,8 @@ export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req.headers, cfg.appOrigin)) return jsonError(403, "bad-origin");
   const limited = await ipLimited(req);
   if (limited) return limited;
-  const stores = getStores();
+  // Użytkownik jeszcze nieznany: wspólna lista passkeyów. Właściciela wskaże dopiero zweryfikowany passkey.
+  const stores = getHub().global;
   if ((await currentPasskeys(stores, cfg)).length === 0) return jsonError(409, "no-passkey");
   const s = await createSession(stores.sessions, cfg, { stage: "pre", oauth: null });
   const options = await authenticationOptions(stores, cfg, s.hash, new Date(), { discoverable: true });

@@ -7,7 +7,8 @@ import { errorFields, log } from "@/lib/log";
 import { answerMeeting } from "@/lib/meeting/request";
 import { sendToAll } from "@/lib/push";
 import { isSameOriginRequest } from "@/lib/security/origin";
-import { getStores } from "@/lib/store";
+import { getHub } from "@/lib/store";
+import { storesForMeetingToken } from "@/lib/meeting/public-stores";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ token: string }> };
@@ -25,7 +26,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const { token } = await ctx.params;
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError(400, "bad-request");
-  const stores = getStores();
+  const stores = await storesForMeetingToken(getHub(), cfg, token);
+  if (!stores) return jsonError(404, "not-found");
   const m = await answerMeeting(stores, { token, picked: parsed.data.picked, note: parsed.data.note ?? null, now: new Date() });
   if (!m) return jsonError(404, "not-found");
   const push = pushSender(cfg);

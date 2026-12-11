@@ -21,12 +21,28 @@ export async function wipeAll(deps: { stores: Stores; data: DataDeps; audio: Aud
   const subs = await stores.push.list();
   for (const s of subs) await stores.push.delete(s.id);
   for (const m of await stores.meetings.list()) await stores.meetings.delete(m.id);
+  // Nagrania tylko z briefów tego użytkownika (bucket jest wspólny).
+  const briefIds: string[] = [];
+  const now = new Date();
+  let before: Date | undefined;
+  for (let page = 0; page < 100; page++) {
+    const batch = await stores.briefs.list({ limit: 200, before, now });
+    briefIds.push(...batch.map((b) => b.id));
+    if (batch.length < 200) break;
+    before = batch[batch.length - 1].createdAt;
+  }
+  const deleteAudio = async () => {
+    if (!deps.audio) return 0;
+    let n = 0;
+    for (const id of briefIds) n += await deps.audio.deletePrefix(`${id}/`);
+    return n;
+  };
   const [briefs, runs, actions, conversations, audio] = await Promise.all([
     stores.briefs.clear(),
     stores.runs.clear(),
     stores.actions.clear(),
     stores.conversations.clear(),
-    deps.audio ? deps.audio.deleteAll() : Promise.resolve(0),
+    deleteAudio(),
   ]);
   return { accounts: accounts.length, revokeFailed, briefs, runs, actions, conversations, audio, push: subs.length };
 }

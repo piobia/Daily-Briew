@@ -59,7 +59,7 @@ describe("logowanie Google", () => {
     const session = (await store.get(hash))!;
     const google = fakeGoogle((nonce) => ({ email: "owner@gmail.com", email_verified: true, nonce }));
     google.nonce = session.oauth!.nonce;
-    const r = await finishLogin({ store, cfg, google, requirePasskey: false }, { hash, session, code: "kod", state: session.oauth!.state });
+    const r = await finishLogin({ store, cfg, google, userFor: async () => ({ uid: "u1", requirePasskey: false }) }, { hash, session, code: "kod", state: session.oauth!.state });
     expect(r.kind).toBe("ok");
     if (r.kind !== "ok") return;
     expect(r.full).toBe(true);
@@ -71,7 +71,7 @@ describe("logowanie Google", () => {
     const session = (await store.get(hash))!;
     const google = fakeGoogle((nonce) => ({ email: "intruz@gmail.com", email_verified: true, nonce }));
     google.nonce = session.oauth!.nonce;
-    const r = await finishLogin({ store, cfg, google, requirePasskey: false }, { hash, session, code: "kod", state: session.oauth!.state });
+    const r = await finishLogin({ store, cfg, google, userFor: async () => ({ uid: "u1", requirePasskey: false }) }, { hash, session, code: "kod", state: session.oauth!.state });
     expect(r.kind).toBe("forbidden");
     expect(store.data.size).toBe(0);
   });

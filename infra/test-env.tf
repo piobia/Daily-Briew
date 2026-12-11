@@ -163,6 +163,11 @@ resource "google_cloud_run_v2_service" "brief_test" {
         name  = "APP_ENV"
         value = "test"
       }
+      # Test od razu w układzie wielu użytkowników (users/{uid}/…). Produkcja przechodzi na niego skryptem migracji.
+      env {
+        name  = "DATA_LAYOUT_DEFAULT"
+        value = "users"
+      }
       env {
         name  = "APP_ORIGIN"
         value = local.test_run_url

@@ -27,7 +27,7 @@ export function ipKey(req: NextRequest): string {
 
 export type LimitResult = { ok: true } | { ok: false; retryAfterSec: number };
 
-export async function hitLimit(stores: Stores, bucket: Bucket, subject: string, now = new Date()): Promise<LimitResult> {
+export async function hitLimit(stores: Pick<Stores, "limits">, bucket: Bucket, subject: string, now = new Date()): Promise<LimitResult> {
   const { max, windowSec } = LIMITS[bucket];
   const windowMs = windowSec * 1000;
   let count: number;
