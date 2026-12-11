@@ -180,6 +180,14 @@ export function DriveMode() {
     window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
   }
 
+  /** Odhaczone znikają z listy do archiwum (można je przywrócić w zakładce Notatki). */
+  async function archiveChecked() {
+    setPanel((p) => (p?.kind === "notes" ? { ...p, items: p.items?.filter((n) => !n.done) ?? null } : p));
+    const r = await send<{ count?: number }>("POST", "/api/notes/archiwizuj", csrf.current);
+    window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
+    await speak(r.ok ? "Odhaczone są w archiwum." : "Nie udało się przenieść do archiwum.", csrf.current);
+  }
+
   /** „Dodaj notatkę”: jedno wysłuchanie i zapis od razu, bez modelu (szybko). Drugie dotknięcie kończy słuchanie. */
   async function addNoteByVoice() {
     if (noteCapture.current) return noteCapture.current.stop();
@@ -288,6 +296,11 @@ export function DriveMode() {
                     </li>
                   ))}
                 </ul>
+              )}
+              {panel.items?.some((n) => n.done) && (
+                <button onClick={() => void archiveChecked()} className="mt-3 w-full rounded-2xl border-2 border-slate-400 py-4 text-lg font-semibold dark:border-slate-500">
+                  📦 Odhaczone do archiwum
+                </button>
               )}
               <button
                 onClick={() => void addNoteByVoice()}

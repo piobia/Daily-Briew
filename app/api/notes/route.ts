@@ -1,16 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { jsonError, requireSession } from "@/lib/guard";
-import { addNotes, MAX_NOTE_CHARS, noteView, sortNotes } from "@/lib/notes";
+import { addNotes, MAX_NOTE_CHARS, noteView, sortArchive, sortNotes } from "@/lib/notes";
 
 export const dynamic = "force-dynamic";
 
-/** Zakładka „Notatki”: najpierw do zrobienia, potem odhaczone. */
+/** Zakładka „Notatki”: najpierw do zrobienia, potem odhaczone. Z ?archiwum=1: archiwum. */
 export async function GET(req: NextRequest) {
   const g = await requireSession(req, { stages: ["full"] });
   if (!g.ok) return g.response;
-  const items = sortNotes(await g.stores.notes.list()).map(noteView);
-  return NextResponse.json({ items }, { headers: { "Cache-Control": "private, no-store" } });
+  const all = await g.stores.notes.list();
+  const archive = req.nextUrl.searchParams.get("archiwum") === "1";
+  const items = (archive ? sortArchive(all) : sortNotes(all)).map(noteView);
+  const archived = all.filter((n) => n.archived === true).length;
+  return NextResponse.json({ items, archived }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 /** Nowa notatka wpisana ręcznie. Każda linia to osobny punkt. */
