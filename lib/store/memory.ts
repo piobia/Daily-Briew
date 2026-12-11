@@ -10,6 +10,10 @@ import {
   type RateLimitStore,
   type MeetingRecord,
   type MeetingStore,
+  type NoteRecord,
+  type NoteStore,
+  type TimingRecord,
+  type TimingStore,
   type NoticeStore,
   type PushSubscriptionRecord,
   type SlotRecord,
@@ -182,6 +186,8 @@ class MemoryDocs<T extends { id: string; createdAt: Date }> {
 export class MemorySlotStore extends MemoryDocs<SlotRecord> implements SlotStore {}
 export class MemoryPushStore extends MemoryDocs<PushSubscriptionRecord> implements PushStore {}
 export class MemoryMeetingStore extends MemoryDocs<MeetingRecord> implements MeetingStore {}
+export class MemoryNoteStore extends MemoryDocs<NoteRecord> implements NoteStore {}
+export class MemoryTimingStore extends MemoryDocs<TimingRecord> implements TimingStore {}
 
 type Check = (r: PendingActionRecord) => Partial<PendingActionRecord> | { refuse: string };
 
@@ -266,5 +272,7 @@ export function memoryStores(): Stores {
     limits: new MemoryRateLimitStore(),
     notices: new MemoryNoticeStore(),
     meetings: new MemoryMeetingStore(),
+    notes: new MemoryNoteStore(),
+    timings: new MemoryTimingStore(),
   };
 }

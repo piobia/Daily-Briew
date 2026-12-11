@@ -5,6 +5,7 @@ import { CalendarTab } from "@/components/CalendarTab";
 import { CommandBar } from "@/components/CommandBar";
 import { DataPreview } from "@/components/DataPreview";
 import { MeetingPlanner } from "@/components/MeetingPlanner";
+import { NotesTab } from "@/components/NotesTab";
 import { LogoutButton } from "@/components/SecuritySettings";
 import { card } from "@/components/Ui";
 import { VoiceSettings } from "@/components/VoiceSettings";
@@ -25,6 +26,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
   const mails = widok === "maile";
   const calendar = widok === "kalendarz";
   const meeting = widok === "spotkanie";
+  const notes = widok === "notatki";
   const note = akcja ? SHORTCUT_NOTES[akcja] : null;
   const now = new Date();
   const today = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", day: "numeric", month: "long" });
@@ -36,8 +38,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       </div>
       {note && <p className="rounded-xl bg-indigo-100 p-3 text-indigo-900 dark:bg-indigo-900/40 dark:text-indigo-100">{note}</p>}
 
-      <nav className="grid grid-cols-4 gap-1 rounded-full border border-slate-200/80 bg-white/70 p-1 text-sm font-medium shadow-sm dark:border-slate-800 dark:bg-slate-900/70" aria-label="Widok">
-        <Tab href="/" active={!mails && !calendar && !meeting}>
+      <nav className="grid grid-cols-5 gap-0.5 rounded-full border border-slate-200/80 bg-white/70 p-1 text-[13px] font-medium sm:text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900/70" aria-label="Widok">
+        <Tab href="/" active={!mails && !calendar && !meeting && !notes}>
           Brief
         </Tab>
         <Tab href="/?widok=maile" active={mails}>
@@ -45,6 +47,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
         </Tab>
         <Tab href="/?widok=kalendarz" active={calendar}>
           Kalendarz
+        </Tab>
+        <Tab href="/?widok=notatki" active={notes}>
+          Notatki
         </Tab>
         <Tab href="/?widok=spotkanie" active={meeting}>
           Spotkanie
@@ -68,6 +73,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
 
       {meeting ? (
         <MeetingPlanner />
+      ) : notes ? (
+        <NotesTab />
       ) : calendar ? (
         <CalendarTab />
       ) : mails ? (

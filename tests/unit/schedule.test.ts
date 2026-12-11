@@ -14,6 +14,7 @@ function ev(id: string, start: string, end: string, extra: Partial<CalEvent> = {
     location: null,
     declined: false,
     transparent: false,
+    recurringEventId: null,
     ...extra,
   };
 }

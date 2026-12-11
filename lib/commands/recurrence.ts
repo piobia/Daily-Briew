@@ -48,3 +48,40 @@ export function describeRepeat(r: Repeat): string {
 function listPl(items: string[]): string {
   return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} i ${items.at(-1)}`;
 }
+
+/**
+ * „To i następne”: skraca serię tak, żeby kończyła się przed wystąpieniem `from`.
+ * Każda reguła RRULE dostaje UNTIL (COUNT i stare UNTIL znikają); EXDATE i inne linie zostają,
+ * a daty RDATE od `from` w górę wypadają. Seria całodniowa dostaje UNTIL jako datę dnia przed.
+ */
+export function cutRecurrence(lines: string[], from: Date, allDay: boolean): string[] {
+  let until: string;
+  if (allDay) {
+    const { y, m, d } = zonedDate(new Date(from.getTime() - 12 * 3600_000));
+    until = `${y}${String(m).padStart(2, "0")}${String(d).padStart(2, "0")}`;
+  } else {
+    until = new Date(from.getTime() - 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  }
+  return lines.flatMap((line) => {
+    if (/^RRULE:/i.test(line)) {
+      const parts = line
+        .slice(6)
+        .split(";")
+        .filter((x) => x && !/^(UNTIL|COUNT)=/i.test(x));
+      return [`RRULE:${[...parts, `UNTIL=${until}`].join(";")}`];
+    }
+    if (/^RDATE/i.test(line)) {
+      const [head, values] = line.split(":");
+      const keep = (values ?? "").split(",").filter((v) => v && rdateValue(v) < from.getTime());
+      return keep.length ? [`${head}:${keep.join(",")}`] : [];
+    }
+    return [line];
+  });
+}
+
+/** RDATE w formie 20261215 albo 20261215T090000(Z): tylko do porównania z granicą cięcia (dzień wystarczy). */
+function rdateValue(v: string): number {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2}))?/.exec(v);
+  if (!m) return 0;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
+}

@@ -20,13 +20,15 @@ export type CalendarItem = {
   location: string | null;
   account: string;
   color: string;
+  /** Wystąpienie serii: przy usuwaniu pytamy, czy tylko to, to i następne, czy całą serię. */
+  recurring: boolean;
 };
 export type CalendarTarget = { alias: string; name: string; account: string; color: string };
 
 export type CalendarEdit =
   | { op: "create"; title: string; date: string; time: string; minutes: number; calendar?: string; location?: string }
   | { op: "update"; ref: string; title?: string; date?: string; time?: string; minutes?: number }
-  | { op: "delete"; ref: string };
+  | { op: "delete"; ref: string; scope?: "one" | "following" | "all" };
 
 export type CalendarResult = {
   conversationId: string;
@@ -82,6 +84,7 @@ export async function calendarStep(
         location: ev.location,
         account: byId.get(accountId)?.label ?? "",
         color: byId.get(accountId)?.color ?? "#4f46e5",
+        recurring: ev.recurringEventId !== null,
       })),
       calendars: aliases.calendars
         .filter((c) => byId.get(c.accountId)?.calendars.some((x) => x.id === c.calendarId && x.selected))
@@ -105,7 +108,8 @@ export async function calendarStep(
       if (e.minutes) input.durationMinutes = e.minutes;
       out = await runTool(ctx, "update_event", input);
     } else {
-      out = await runTool(ctx, "delete_event", { ref: e.ref });
+      out = await runTool(ctx, "delete_event", { ref: e.ref, scope: e.scope });
+      if (!out.isError && ctx.proposed.length === 0) note = "To wydarzenie cykliczne: wybierz, co usunąć.";
     }
     if (out.isError) note = out.content.replace(/ Dopytaj o właściwą (datę|godzinę)\./, "").replace(/ Najpierw użyj list_events\./, " Odśwież kalendarz.");
   }

@@ -1,8 +1,9 @@
 import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
-import { deleteEvent, insertEvent, patchEvent } from "../google/calendar";
+import { deleteEvent, getEvent, insertEvent, patchEvent } from "../google/calendar";
 import { buildReplyMime, createReplyDraft, trashThread } from "../google/gmail";
 import { GoogleApiError } from "../google/http";
+import { cutRecurrence } from "./recurrence";
 import { sendMeetingMail } from "../meeting/send-mail";
 import type { PendingActionRecord, Stores } from "../store/types";
 
@@ -67,9 +68,27 @@ export function googleExecutor(stores: Stores, data: DataDeps): Executor {
           end: a.end ? new Date(a.end) : undefined,
         });
         return "Zmieniono wydarzenie.";
-      case "delete_event":
-        await deleteEvent(data.fetcher, token, a.calendarId!, a.eventId!);
-        return "Usunięto wydarzenie.";
+      case "delete_event": {
+        // Starsze propozycje (bez scope) i wydarzenia pojedyncze: usuwamy dokładnie to wydarzenie.
+        if (!a.scope || a.scope === "one") {
+          await deleteEvent(data.fetcher, token, a.calendarId!, a.eventId!);
+          return a.scope === "one" ? "Usunięto to wystąpienie. Reszta serii została." : "Usunięto wydarzenie.";
+        }
+        if (a.scope === "all") {
+          await deleteEvent(data.fetcher, token, a.calendarId!, a.seriesId!);
+          return "Usunięto całą serię.";
+        }
+        // „To i następne”: seria kończy się przed tym wystąpieniem (jak w Kalendarzu Google).
+        const master = await getEvent(data.fetcher, token, a.calendarId!, a.seriesId!);
+        if (!master?.recurrence) throw new ExecError("Tej serii już nie ma w kalendarzu.");
+        const from = new Date(a.from!);
+        if (master.start.getTime() >= from.getTime()) {
+          await deleteEvent(data.fetcher, token, a.calendarId!, a.seriesId!);
+          return "To było pierwsze wystąpienie, więc usunięto całą serię.";
+        }
+        await patchEvent(data.fetcher, token, a.calendarId!, a.seriesId!, { recurrence: cutRecurrence(master.recurrence, from, a.allDay === "1") });
+        return "Usunięto to i następne wystąpienia. Wcześniejsze zostały.";
+      }
       case "create_reply_draft": {
         const mime = buildReplyMime({ to: a.to!, subject: a.subject!, inReplyTo: a.inReplyTo ?? null, references: a.references ?? null, body: a.body! });
         await createReplyDraft(data.fetcher, token, a.threadId!, mime);
