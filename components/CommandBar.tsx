@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { getSession, send, sendStream } from "@/lib/client/api";
+import { ActionEditor, type EventDraft } from "./ActionEditor";
 import { AssistantModelSwitch } from "./AssistantModelSwitch";
 import {
   captureLocal,
@@ -41,7 +42,17 @@ type ActionView = {
   status: "pending" | "executing" | "done" | "failed" | "rejected" | "expired";
   result: string | null;
   expireAt: string;
+  /** Karty starszych propozycji, które ta zastąpiła. */
+  replaces?: string[];
+  /** Nowy wpis do kalendarza: pola do „Edytuj”. */
+  draft?: EventDraft;
 };
+
+/** Nowe propozycje na górze; karty, które zastąpiły, znikają; zostaje najwyżej 5 oczekujących. */
+function mergeActions(fresh: ActionView[], prev: ActionView[]): ActionView[] {
+  const gone = new Set(fresh.flatMap((a) => a.replaces ?? []));
+  return [...fresh, ...prev.filter((a) => a.status === "pending" && !gone.has(a.id) && !fresh.some((f) => f.id === a.id))].slice(0, 5);
+}
 
 type MailCard = {
   ref: string;
@@ -151,6 +162,8 @@ export function CommandBar({
   const [error, setError] = useState<string | null>(null);
   const [actions, setActions] = useState<ActionView[]>([]);
   const [second, setSecond] = useState<Record<string, string>>({});
+  /** Karta propozycji otwarta w „Edytuj”. */
+  const [editing, setEditing] = useState<string | null>(null);
   const [card, setCard] = useState<MailCard | null>(null);
   const [quickBusy, setQuickBusy] = useState(false);
   /** Streszczenie maila z karty (1–2 zdania od modelu). */
@@ -435,12 +448,7 @@ export function CommandBar({
       // Asystent sam streszcza mail na głos; tu tylko streszczenie na karcie i propozycje do kalendarza.
       void suggest(r.data.mail, at);
     }
-    setActions((prev) =>
-      [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(
-        0,
-        5,
-      ),
-    );
+    setActions((prev) => mergeActions(r.data.actions, prev));
     const only = r.data.actions.length === 1 ? r.data.actions[0] : null;
     const trash = only?.tool === "trash_email" && talking.current;
     const q = queue as ReturnType<typeof speechQueue> | null;
@@ -612,12 +620,7 @@ export function CommandBar({
     if (r.data.summary) setSummary(r.data.summary);
     if (!r.data.actions.length) return r.data.summary ?? "";
     suggested.current = { ref: c.ref, ids: r.data.actions.map((a) => a.id) };
-    setActions((prev) =>
-      [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(
-        0,
-        5,
-      ),
-    );
+    setActions((prev) => mergeActions(r.data.actions, prev));
     return r.data.summary ?? "";
   }
 
@@ -995,7 +998,19 @@ export function CommandBar({
                   {a.warning}
                 </p>
               )}
-              {a.status === "pending" ? (
+              {a.status === "pending" && editing === a.id && a.draft ? (
+                <ActionEditor<ActionView>
+                  id={a.id}
+                  draft={a.draft}
+                  conversationId={conversation.current}
+                  onCancel={() => setEditing(null)}
+                  onSaved={(n, conv) => {
+                    setEditing(null);
+                    setConversation(conv);
+                    setActions((prev) => mergeActions([n], prev));
+                  }}
+                />
+              ) : a.status === "pending" ? (
                 <div
                   className={`mt-2 flex items-center gap-2 ${drive ? "flex-wrap" : ""}`}
                 >
@@ -1018,6 +1033,14 @@ export function CommandBar({
                   >
                     Nie
                   </button>
+                  {a.draft && !a.draft.recurring && (
+                    <button
+                      onClick={() => setEditing(a.id)}
+                      className={`rounded-lg border border-slate-300 dark:border-slate-700 ${drive ? "flex-1 py-5 text-xl" : "px-3 py-1"}`}
+                    >
+                      Edytuj
+                    </button>
+                  )}
                 </div>
               ) : (
                 <p className="mt-1 text-sm text-slate-500">

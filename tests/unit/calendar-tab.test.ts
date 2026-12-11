@@ -57,7 +57,7 @@ describe("zakładka Kalendarz", () => {
   it("lista: wydarzenia z odnośnikami i kalendarze do wyboru", async () => {
     const r = await calendarStep(deps(), { sessionHash: S, now: new Date() });
     expect(r.events).toEqual([expect.objectContaining({ ref: "e1", title: "Spotkanie z Anną", account: "Prywatne", color: "#e11d48", location: "Biuro" })]);
-    expect(r.calendars).toEqual([{ alias: "k1", name: "Prywatne", account: "Prywatne", color: "#e11d48" }]);
+    expect(r.calendars).toEqual([{ alias: "k1", name: "Prywatne", account: "Prywatne", color: "#e11d48", calendarId: "primary", accountId: "acc1" }]);
     // Ta sama rozmowa co asystent: odnośnik e1 jest zapisany.
     const conv = await stores.conversations.get(r.conversationId);
     expect(JSON.parse(conv!.refsJson).items.e1.eventId).toBe("ev1");

@@ -420,6 +420,8 @@ export type PendingActionRecord = {
   result: string | null;
   createdAt: Date;
   expireAt: Date;
+  /** Starsze propozycje tego samego wpisu, które ta zastąpiła (ekran usuwa ich karty). */
+  replaces?: string[];
 };
 
 export interface PendingActionStore {

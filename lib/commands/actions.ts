@@ -22,7 +22,39 @@ export type ActionView = {
   status: PendingActionRecord["status"] | "expired";
   result: string | null;
   expireAt: string;
+  /** Karty, które ta propozycja zastąpiła. */
+  replaces?: string[];
+  /** Nowy wpis do kalendarza: pola do „Edytuj” przed potwierdzeniem. */
+  draft?: EventDraft;
 };
+
+export type EventDraft = {
+  title: string;
+  start: string;
+  end: string;
+  calendarId: string;
+  accountId: string;
+  location: string | null;
+  guests: string[];
+  description: string | null;
+  recurring: boolean;
+};
+
+function draftOf(r: PendingActionRecord): EventDraft | undefined {
+  if (r.tool !== "create_event") return undefined;
+  const a = r.args as Record<string, string | null | undefined>;
+  return {
+    title: a.title ?? "",
+    start: a.start ?? "",
+    end: a.end ?? "",
+    calendarId: a.calendarId ?? "",
+    accountId: r.accountId,
+    location: a.location ?? null,
+    guests: a.guests ? a.guests.split(",") : [],
+    description: a.description ?? null,
+    recurring: !!a.recurrence,
+  };
+}
 
 export function actionView(r: PendingActionRecord, now: Date): ActionView {
   return {
@@ -36,6 +68,8 @@ export function actionView(r: PendingActionRecord, now: Date): ActionView {
     status: r.status === "pending" && r.expireAt <= now ? "expired" : r.status,
     result: r.result,
     expireAt: r.expireAt.toISOString(),
+    ...(r.replaces?.length ? { replaces: r.replaces } : {}),
+    ...(r.status === "pending" && r.tool === "create_event" ? { draft: draftOf(r) } : {}),
   };
 }
 
@@ -62,7 +96,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
     const a = rec.args as Record<string, string | null | undefined>;
     switch (rec.tool) {
       case "create_event":
-        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, recurrence: a.recurrence ?? null, guests: a.guests ? a.guests.split(",") : undefined });
+        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, description: a.description ?? null, recurrence: a.recurrence ?? null, guests: a.guests ? a.guests.split(",") : undefined });
         return `${a.recurrence ? "Dodano wydarzenie cykliczne do kalendarza." : "Dodano do kalendarza."}${a.guests ? " Goście dostali zaproszenie." : ""}`;
       case "update_event": {
         if (a.title || a.start || a.end)
