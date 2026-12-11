@@ -189,6 +189,23 @@ export async function patchEvent(
   return r ? toEditable(r, calendarId) : null;
 }
 
-export async function deleteEvent(fetcher: Fetcher, token: string, calendarId: string, eventId: string): Promise<void> {
-  await googleWrite(fetcher, token, "DELETE", `${eventUrl(calendarId, eventId)}?${NO_UPDATES}`, "calendar-delete");
+export async function deleteEvent(fetcher: Fetcher, token: string, calendarId: string, eventId: string, notifyGuests = false): Promise<void> {
+  // Gość z zakładki „Spotkanie” dostaje od Google odwołanie; wszystko inne bez powiadomień.
+  await googleWrite(fetcher, token, "DELETE", `${eventUrl(calendarId, eventId)}?${notifyGuests ? "sendUpdates=all" : NO_UPDATES}`, "calendar-delete");
+}
+
+/**
+ * Wyjątek od zasady „bez gości” (decyzja Piotra, tylko zakładka „Spotkanie”): umówione
+ * spotkanie z jedną osobą, która dostaje zaproszenie Google do swojego kalendarza.
+ */
+export async function insertMeetingWithGuest(fetcher: Fetcher, token: string, calendarId: string, ev: NewEvent & { guestEmail: string }): Promise<EditableEvent | null> {
+  const body = {
+    summary: ev.title,
+    start: timeBody(ev.start),
+    end: timeBody(ev.end),
+    ...(ev.description ? { description: ev.description } : {}),
+    attendees: [{ email: ev.guestEmail }],
+  };
+  const r = await googleWrite<RawEvent>(fetcher, token, "POST", `${eventUrl(calendarId)}?sendUpdates=all`, "calendar-insert-guest", body);
+  return r ? toEditable(r, calendarId) : null;
 }

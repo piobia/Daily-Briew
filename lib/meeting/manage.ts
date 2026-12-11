@@ -7,7 +7,7 @@ import { GoogleApiError, type Fetcher } from "../google/http";
 import { log } from "../log";
 import { sendToAll, type PushSender } from "../push";
 import type { AccountRecord, MeetingRecord, PendingActionRecord, Stores } from "../store/types";
-import { createMeetingRequest, MAIL_FOOTER, tokenHash } from "./request";
+import { createMeetingRequest, signOff, tokenHash } from "./request";
 
 /*
  * Zarządzanie prośbami i umówionymi spotkaniami: odwołanie (z mailem albo bez),
@@ -33,10 +33,11 @@ export function meetingGroup(m: Pick<MeetingRecord, "status" | "booked" | "expir
 
 export type MailKind = "odwolanie" | "nieaktualne" | "przypomnienie";
 
-const sign = (from: string) => ["", "Pozdrawiam,", from, "", MAIL_FOOTER];
+
 
 /** Domyślne treści (użytkownik może je zmienić przed wysłaniem). */
-export function mailDraft(kind: MailKind, m: Pick<MeetingRecord, "title" | "minutes" | "booked">, from: string): { subject: string; body: string } {
+export function mailDraft(kind: MailKind, m: Pick<MeetingRecord, "title" | "minutes" | "booked">, from: string, signature?: string | null): { subject: string; body: string } {
+  const sign = (f: string) => signOff(f, signature);
   if (kind === "odwolanie") {
     const when = m.booked ? ` (${plRange(new Date(m.booked.start), new Date(m.booked.end))})` : "";
     return {
@@ -114,7 +115,7 @@ export async function proposeCancel(stores: Stores, p: Base & { meetingId: strin
   if (m.status === "cancelled") return { error: "To spotkanie jest już odwołane." };
   const booked = m.status === "booked";
   if (booked && m.booked && new Date(m.booked.end) <= p.now) return { error: "To spotkanie już się odbyło. Możesz je tylko usunąć z listy." };
-  const draft = mailDraft(booked ? "odwolanie" : "nieaktualne", m, account.email);
+  const draft = mailDraft(booked ? "odwolanie" : "nieaktualne", m, account.email, (await stores.settings.get()).mailSignature);
   const body = cleanBody(p.body) ?? draft.body;
   const args = { meetingId: m.id, notify: p.notify ? "1" : "0", to: m.inviteeEmail, subject: draft.subject, body };
   const mail = p.notify ? ` i wysłać do ${m.inviteeEmail} mail „${draft.subject}”` : ` bez maila do ${m.inviteeEmail}`;
@@ -123,7 +124,7 @@ export async function proposeCancel(stores: Stores, p: Base & { meetingId: strin
         tool: "cancel_meeting",
         accountId: account.id,
         args,
-        summary: `Odwołać spotkanie „${m.title}” (${m.booked ? plRange(new Date(m.booked.start), new Date(m.booked.end)) : "bez terminu"}): usunąć wpis z kalendarza${mail}`,
+        summary: `Odwołać spotkanie „${m.title}” (${m.booked ? plRange(new Date(m.booked.start), new Date(m.booked.end)) : "bez terminu"}): usunąć wpis z kalendarza${m.bookedEvent?.guest ? ` (Google od razu wyśle odwołanie do ${m.inviteeEmail})` : ""}${mail}`,
         warning: p.notify ? "Mail wyjdzie z Twojej skrzynki." : null,
         destructive: true,
         confirmationsNeeded: 2,
@@ -147,7 +148,7 @@ export async function proposeRemind(stores: Stores, p: Base & { meetingId: strin
   if ("error" in l) return { error: l.error };
   const { m, account } = l;
   if (m.status !== "sent" || m.expireAt <= p.now) return { error: m.status === "answered" ? "Ta osoba już odpowiedziała: wybierz termin." : "Tej prośby nie da się już przypomnieć." };
-  const draft = mailDraft("przypomnienie", m, account.email);
+  const draft = mailDraft("przypomnienie", m, account.email, (await stores.settings.get()).mailSignature);
   const rec = action(p, {
     tool: "remind_meeting",
     accountId: account.id,
@@ -197,7 +198,7 @@ export async function removeBookedEvent(fetcher: Fetcher, token: string, m: Meet
   }
   if (!eventId) return false;
   try {
-    await deleteEvent(fetcher, token, calendarId, eventId);
+    await deleteEvent(fetcher, token, calendarId, eventId, !!ev?.guest);
     return true;
   } catch (e) {
     if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) return false;
@@ -263,6 +264,8 @@ export async function proposeReschedule(
     dayStart: p.dayStart ?? "09:00",
     dayEnd: p.dayEnd ?? "17:00",
     rescheduleOf: m.id,
+    agenda: m.agenda ?? null,
+    attachment: m.attachment ?? null,
     sessionHash: p.sessionHash,
     conversationId: p.conversationId,
     now: p.now,

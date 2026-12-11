@@ -94,7 +94,7 @@ export function commandDeps(cfg: AppConfig, stores: Stores) {
 
 /** Wykonawca potwierdzonych akcji (Kalendarz, wersje robocze Gmaila). */
 export function actionExecutor(cfg: AppConfig, stores: Stores): Executor {
-  return overrides.executor ?? googleExecutor(stores, overrides.data ?? dataDeps(cfg, stores));
+  return overrides.executor ?? googleExecutor(stores, overrides.data ?? dataDeps(cfg, stores), audioStorage(cfg));
 }
 
 let transcribeInstance: Transcribe | null = null;

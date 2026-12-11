@@ -117,6 +117,8 @@ export type Settings = {
   assistantModel: AssistantModel;
   /** Automatyczne przypomnienia z harmonogramu (Cloud Scheduler co 5 minut). */
   extras: Extras;
+  /** Moja stopka do maili wysyłanych z aplikacji i szkiców odpowiedzi; pusta = domyślny podpis. */
+  mailSignature: string;
 };
 
 export type Extras = {
@@ -167,6 +169,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceIdEn: "george",
   assistantModel: "claude-opus-5-5",
   extras: DEFAULT_EXTRAS,
+  mailSignature: "",
 };
 
 export interface SettingsStore {
@@ -351,15 +354,21 @@ export type MeetingRecord = {
   status: "draft" | "sent" | "answered" | "booked" | "cancelled";
   booked: TimeRange | null;
   /** Wpis w moim kalendarzu po umówieniu (starsze rekordy go nie mają: szukamy po czasie i tytule). */
-  bookedEvent?: { calendarId: string; eventId: string | null; title: string } | null;
+  bookedEvent?: { calendarId: string; eventId: string | null; title: string; guest?: boolean } | null;
   /** Nowa prośba po „Przełóż”: id umówionego spotkania, którego wpis zniknie po wyborze nowego terminu. */
   rescheduleOf?: string | null;
   /** Kiedy poszło przypomnienie do drugiej osoby. */
   remindedAt?: Date | null;
+  /** Opis / agenda (widzi go druga osoba: w mailu i na stronie wyboru terminu). */
+  agenda?: string | null;
+  /** Plik agendy w magazynie plików (agenda/{id}); dołączany do maila z prośbą. */
+  attachment?: AgendaFile | null;
   createdAt: Date;
   updatedAt: Date;
   expireAt: Date;
 };
+
+export type AgendaFile = { id: string; name: string; type: string; size: number };
 
 export interface MeetingStore {
   list(): Promise<MeetingRecord[]>;

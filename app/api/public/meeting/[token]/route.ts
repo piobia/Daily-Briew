@@ -11,7 +11,7 @@ import { getStores } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ token: string }> };
-const body = z.object({ picked: z.array(z.string().datetime()).min(1).max(40), note: z.string().max(300).nullish() });
+const body = z.object({ picked: z.array(z.string().datetime()).min(1).max(400), note: z.string().max(300).nullish() });
 
 /**
  * Odpowiedź osoby zaproszonej (bez logowania). Dostęp daje wyłącznie token z linku.
