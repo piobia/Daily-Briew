@@ -7,7 +7,7 @@ import { errorFields, log } from "@/lib/log";
 export async function POST(req: NextRequest) {
   const g = await requireSession(req, { stages: ["google", "full"], limit: "auth" });
   if (!g.ok) return g.response;
-  if (!(await canRegister(g.stores, g.session))) return jsonError(403, "passkey-exists");
+  if (!(await canRegister(g.stores, g.cfg, g.session))) return jsonError(403, "passkey-exists");
   const body = (await req.json().catch(() => null)) as { response?: unknown; deviceLabel?: string } | null;
   if (!body?.response) return jsonError(400, "bad-request");
   try {

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { authenticationOptions } from "@/lib/auth/passkey";
+import { authenticationOptions, currentPasskeys } from "@/lib/auth/passkey";
 import { getConfig } from "@/lib/config";
 import { ipLimited, jsonError } from "@/lib/guard";
 import { withSessionCookie } from "@/lib/http";
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   const limited = await ipLimited(req);
   if (limited) return limited;
   const stores = getStores();
-  if ((await stores.passkeys.list()).length === 0) return jsonError(409, "no-passkey");
+  if ((await currentPasskeys(stores, cfg)).length === 0) return jsonError(409, "no-passkey");
   const s = await createSession(stores.sessions, cfg, { stage: "pre", oauth: null });
   const options = await authenticationOptions(stores, cfg, s.hash, new Date(), { discoverable: true });
   return withSessionCookie(NextResponse.json(options, { headers: { "Cache-Control": "private, no-store" } }), cfg, s.id, cfg.preAuthMs);

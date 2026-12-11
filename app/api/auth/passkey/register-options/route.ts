@@ -5,7 +5,7 @@ import { jsonError, requireSession } from "@/lib/guard";
 export async function POST(req: NextRequest) {
   const g = await requireSession(req, { stages: ["google", "full"] });
   if (!g.ok) return g.response;
-  if (!(await canRegister(g.stores, g.session))) return jsonError(403, "passkey-exists");
+  if (!(await canRegister(g.stores, g.cfg, g.session))) return jsonError(403, "passkey-exists");
   const options = await registrationOptions(g.stores, g.cfg, g.hash, g.session);
   return NextResponse.json(options, { headers: { "Cache-Control": "private, no-store" } });
 }
