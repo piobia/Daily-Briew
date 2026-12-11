@@ -484,6 +484,12 @@ describe("etap 6: koniec wypowiedzi", () => {
     expect(quiet.push(0.005, 0)).toBe("continue");
     expect(quiet.push(0.006, 5000)).toBe("continue");
     expect(quiet.push(0.006, 8000)).toBe("no-speech");
+    // Mowa od pierwszej chwili (po przerwaniu lektora): próg nie rośnie ponad głos, koniec po ciszy.
+    const early = silenceDetector();
+    for (let t = 0; t < 300; t += 100) expect(early.push(0.2, t)).toBe("continue");
+    expect(early.push(0.15, 600)).toBe("continue");
+    expect(early.spoke).toBe(true);
+    expect(early.push(0.004, 1900)).toBe("stop");
     expect(quiet.spoke).toBe(false);
   });
 });

@@ -15,6 +15,7 @@ import {
   STOP_EVENT,
   SPEAKING_EVENT,
   bargeInEnabled,
+  canRecord,
   cardIntent,
   detectMode,
   endIntent,
@@ -98,6 +99,17 @@ type ConfirmResponse = {
 
 /** Jedna wypowiedź: limit synchronicznego Speech-to-Text to 60 s. Sama rozmowa trwa, dopóki jej nie zakończysz. */
 const MAX_LISTEN_MS = 55_000;
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Czeka, aż strona znowu będzie widoczna (ekran włączony, aplikacja na wierzchu). */
+const visible = () =>
+  new Promise<void>((r) => {
+    const on = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", on);
+      r();
+    };
+    document.addEventListener("visibilitychange", on);
+  });
 /** Zegar poza komponentem (używany tylko w obsłudze kliknięcia). */
 const elapsedClock = () => Date.now();
 /** Zegar do pomiaru opóźnień (ta sama skala co znaczniki z nagrywania). */
@@ -156,6 +168,8 @@ export function CommandBar({
   /** Trwa rozmowa: po każdej odpowiedzi znowu słuchamy, aż do ciszy albo dotknięcia „Zakończ”. */
   const talking = useRef(false);
   const modeRef = useRef<SpeechMode | null>(null);
+  /** Nagrywanie do serwera nie zadziałało na tym urządzeniu: zostajemy przy modelu w telefonie. */
+  const serverFailed = useRef(false);
   const [inConversation, setInConversation] = useState(false);
   const csrf = useRef<string>("");
   const input = useRef<HTMLInputElement>(null);
@@ -229,6 +243,15 @@ export function CommandBar({
   async function listen(maxMs: number): Promise<Capture | null> {
     const m = await currentMode();
     try {
+      // W rozmowie mowę rozpoznaje Google (chirp_3 w Twoim GCP): dokładniej niż model w telefonie.
+      // Model w telefonie tylko poza rozmową albo gdy nagrywanie się nie uda.
+      if (m === "local" && talking.current && canRecord() && !serverFailed.current) {
+        try {
+          return await captureServer(maxMs, await token());
+        } catch {
+          serverFailed.current = true;
+        }
+      }
       if (m === "local") return captureLocal(maxMs);
       if (m === "server" || m === "downloadable")
         return await captureServer(maxMs, await token());
@@ -267,10 +290,13 @@ export function CommandBar({
     setError(null);
     talking.current = true;
     setInConversation(true);
-    // Rozmowa trwa, aż dotkniesz „Zakończ”. Cisza nie kończy rozmowy: po prostu słuchamy dalej.
-    // Wyjątek: mikrofon, który od razu i kilka razy z rzędu nic nie zwraca (błąd), kończy pętlę.
+    // Rozmowa trwa, aż powiesz „koniec” albo dotkniesz „Zakończ”/„Stop”. Cisza i błędy mikrofonu jej nie kończą:
+    // po kilku pustych próbach z rzędu chwilę czekamy i słuchamy dalej (po 4 zmieniamy sposób rozpoznawania).
     let quickFails = 0;
     while (talking.current) {
+      // Ekran zgaszony albo inna aplikacja: mikrofon i tak nie działa, czekamy na powrót.
+      if (document.hidden) await visible();
+      if (!talking.current) break;
       const started = elapsedClock();
       const at = epoch.current;
       const heard = await hear(MAX_LISTEN_MS);
@@ -282,14 +308,14 @@ export function CommandBar({
       }
       if (!heard) {
         quickFails = elapsedClock() - started < 1500 ? quickFails + 1 : 0;
+        if (quickFails === 4 && modeRef.current === "local") serverFailed.current = !serverFailed.current;
         if (quickFails >= 3) {
-          setError(
-            "Mikrofon nie odpowiada. Dotknij „Mów” jeszcze raz albo wpisz polecenie.",
-          );
-          break;
+          setError("Mikrofon chwilowo nie odpowiada. Słucham dalej…");
+          await pause(Math.min(5000, 1000 * (quickFails - 2)));
         }
         continue;
       }
+      if (quickFails >= 3) setError(null);
       quickFails = 0;
       // „Koniec”, „dziękuję, to wszystko”: kończy rozmowę głosem.
       if (endIntent(heard)) break;
@@ -340,7 +366,7 @@ export function CommandBar({
     let barged = false;
     let stopWatch: (() => void) | null = null;
     const startWatch = () => {
-      if (stopWatch || !talking.current || !bargeInEnabled()) return;
+      if (stopWatch || !talking.current || !bargeInEnabled(drive)) return;
       stopWatch = () => undefined;
       void watchBargeIn(() => {
         barged = true;
@@ -357,7 +383,7 @@ export function CommandBar({
     const r = await sendStream<CommandResponse & { error?: string }>(
       "/api/command",
       csrf,
-      { text: t, conversationId: conversation.current, focus: focus.current },
+      { text: t, conversationId: conversation.current, focus: focus.current, ...(drive ? { drive: true } : {}) },
       (d) => {
         if (at !== epoch.current) return;
         firstTextAt ??= perfClock();
