@@ -241,3 +241,21 @@ export async function getThreadLastMeta(fetcher: Fetcher, token: string, threadI
   const last = msgs[msgs.length - 1];
   return last ? { ...toMailMeta(last), count: msgs.length } : null;
 }
+
+/** Adresy z nagłówków wiadomości (Od, Do, DW) do podpowiedzi kontaktów. Tylko nagłówki, bez treści. */
+export async function listMessageAddresses(fetcher: Fetcher, token: string, q: string, max = 100): Promise<Sender[]> {
+  const list = await googleGet<ListResponse>(fetcher, token, `${GMAIL}/messages?${new URLSearchParams({ q, maxResults: String(max) })}`, "gmail-list");
+  const per = await mapLimit(list.messages ?? [], 5, async ({ id }) => {
+    const params = new URLSearchParams({ format: "metadata" });
+    for (const h of ["From", "To", "Cc"]) params.append("metadataHeaders", h);
+    const m = await googleGet<MetaResponse>(fetcher, token, `${GMAIL}/messages/${encodeURIComponent(id)}?${params}`, "gmail-get");
+    return (m.payload?.headers ?? []).filter((h) => /^(from|to|cc)$/i.test(h.name)).flatMap((h) => splitAddresses(h.value));
+  });
+  return per.flat();
+}
+
+/** „Anna Nowak <anna@firma.pl>, jan@firma.pl” → lista nadawców (przecinki w cudzysłowie są częścią nazwy). */
+export function splitAddresses(header: string): Sender[] {
+  const parts = header.match(/(?:"[^"]*"|[^,])+/g) ?? [];
+  return parts.map((p) => parseFrom(p.trim())).filter((s) => s.address.includes("@"));
+}

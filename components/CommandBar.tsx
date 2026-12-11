@@ -15,6 +15,7 @@ import {
   STOP_EVENT,
   SPEAKING_EVENT,
   bargeInEnabled,
+  cardIntent,
   detectMode,
   endIntent,
   speechQueue,
@@ -23,6 +24,7 @@ import {
   speak,
   stopSpeaking,
   yesNo,
+  type CardIntent,
   type Capture,
   type SpeechMode,
 } from "@/lib/client/speech";
@@ -104,6 +106,9 @@ const perfClock = () => performance.now();
 const REVIEW_EXAMPLE = "Przejrzyjmy maile";
 const EXAMPLES = [REVIEW_EXAMPLE, "Co mam jutro?", "Dodaj jutro o 15 dentystę"];
 const YES_NO_MS = 5_000;
+/** Tyle najwyżej czekamy na streszczenie maila, zanim przeczytamy samego nadawcę i temat. */
+const SUMMARY_WAIT_MS = 9_000;
+const CARD_QUESTION = "Do kalendarza, usunąć czy dalej?";
 
 const ERRORS: Record<string, string> = {
   expired: "Minęło 5 minut. Powiedz polecenie jeszcze raz.",
@@ -136,6 +141,12 @@ export function CommandBar({
   const [second, setSecond] = useState<Record<string, string>>({});
   const [card, setCard] = useState<MailCard | null>(null);
   const [quickBusy, setQuickBusy] = useState(false);
+  /** Streszczenie maila z karty (1–2 zdania od modelu). */
+  const [summary, setSummary] = useState<string | null>(null);
+  /** Propozycje wpisów do kalendarza z maila na karcie (id oczekujących akcji). */
+  const suggested = useRef<{ ref: string; ids: string[] } | null>(null);
+  /** Karta przeglądu na ekranie: krótkie „dalej”, „usuń”, „do kalendarza” obsługujemy bez Claude. */
+  const cardRef = useRef<MailCard | null>(null);
   /** Rośnie przy każdym dotknięciu przycisku karty: starsze wypowiedzi i odpowiedzi są wtedy pomijane. */
   const epoch = useRef(0);
   const conversation = useRef<string | null>(null);
@@ -149,7 +160,11 @@ export function CommandBar({
   const csrf = useRef<string>("");
   const input = useRef<HTMLInputElement>(null);
   /** Przyciski ekranu jazdy („Maile”, „Stop”) wołają najnowsze wersje funkcji. */
-  const latest = useRef({ quickNext: async () => {}, stopAll: () => {} });
+  const latest = useRef({
+    quickNext: async () => {},
+    stopAll: () => {},
+    cardAction: (async () => {}) as (i: CardIntent, voice: boolean) => Promise<void>,
+  });
 
   useEffect(() => {
     getSession().then((s) => (csrf.current = s?.csrfToken ?? ""));
@@ -278,6 +293,13 @@ export function CommandBar({
       quickFails = 0;
       // „Koniec”, „dziękuję, to wszystko”: kończy rozmowę głosem.
       if (endIntent(heard)) break;
+      // Odpowiedź na pytanie z karty maila: od razu, bez Claude.
+      const ci = cardRef.current ? cardIntent(heard) : null;
+      if (ci) {
+        setHeardText(heard);
+        await latest.current.cardAction(ci, true);
+        continue;
+      }
       setText(heard);
       // Przegląd maili: po decyzji „do kosza” sami prosimy o następny mail.
       let command: string | null = heard;
@@ -379,7 +401,13 @@ export function CommandBar({
     setReply(r.data.reply);
     if (r.data.mail !== undefined && r.data.mail !== null) {
       setCard(r.data.mail);
-      void suggest(r.data.mail);
+      if (cardRef.current?.ref !== r.data.mail.ref) {
+        setSummary(null);
+        suggested.current = null;
+      }
+      cardRef.current = r.data.mail;
+      // Asystent sam streszcza mail na głos; tu tylko streszczenie na karcie i propozycje do kalendarza.
+      void suggest(r.data.mail, at);
     }
     setActions((prev) =>
       [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(
@@ -453,13 +481,56 @@ export function CommandBar({
     if (at !== epoch.current) return;
     if (!r.ok) return setError("Nie udało się pobrać następnego maila.");
     setConversation(r.data.conversationId);
-    setCard(r.data.card);
-    if (r.data.card) void suggest(r.data.card);
-    const say = r.data.card
-      ? `Od ${r.data.card.from}. ${r.data.card.subject}`
-      : (r.data.note ?? "Nie ma więcej maili.");
-    setReply(r.data.card ? null : say);
+    const c = r.data.card;
+    setCard(c);
+    cardRef.current = c;
+    setSummary(null);
+    suggested.current = null;
+    if (!c) {
+      const say = r.data.note ?? "Nie ma więcej maili.";
+      setReply(say);
+      return void (await speak(say, await token()));
+    }
+    setReply(null);
+    // Streszczenie przychodzi razem z propozycjami do kalendarza; gdy się spóźnia, czytamy nadawcę i temat.
+    const s = await Promise.race([
+      suggest(c, at),
+      new Promise<string>((res) => setTimeout(() => res(""), SUMMARY_WAIT_MS)),
+    ]);
+    if (at !== epoch.current) return;
+    const say = s
+      ? `${s} ${CARD_QUESTION}`
+      : `Od ${c.from}. ${c.subject || "Bez tematu"}. ${CARD_QUESTION}`;
     await speak(say, await token());
+  }
+
+  /** „Do kalendarza” na karcie: jedna propozycja to jedno dotknięcie (głosem: „tak”). */
+  async function toCalendar(c: MailCard, voice: boolean) {
+    const ids = suggested.current?.ref === c.ref ? suggested.current.ids : [];
+    const pending = actions.filter((a) => ids.includes(a.id) && a.status === "pending");
+    if (pending.length === 1) {
+      const a = pending[0];
+      if (voice && talking.current) await voiceDecision(a, a.summary);
+      else await confirm(a);
+      return;
+    }
+    if (pending.length > 1) {
+      const say = "Mam kilka propozycji. Wybierz właściwą poniżej.";
+      setReply(say);
+      return void (await speak(say, await token()));
+    }
+    // Brak gotowej propozycji: prosimy asystenta (zna ten mail z rozmowy).
+    interrupt();
+    let next: string | null = "Wstaw do kalendarza to, o czym jest ten mail.";
+    while (next) next = await submit(next);
+  }
+
+  async function cardAction(i: CardIntent, voice: boolean) {
+    const c = cardRef.current;
+    if (!c) return;
+    if (i === "next") return quickNext();
+    if (i === "trash") return quickTrash(c);
+    return toCalendar(c, voice);
   }
 
   /** „Do kosza” na karcie: dotknięcie to potwierdzenie (jedno, kosz da się cofnąć przez 30 dni). */
@@ -502,22 +573,26 @@ export function CommandBar({
   }
 
   /** Propozycje wpisów do kalendarza z pokazanego maila: dochodzą w tle, gdy karta już jest na ekranie. */
-  async function suggest(c: MailCard) {
+  async function suggest(c: MailCard, at: number): Promise<string> {
     const id = conversation.current;
-    if (!id) return;
-    const r = await send<{ actions: ActionView[] }>(
+    if (!id) return "";
+    const r = await send<{ actions: ActionView[]; summary?: string }>(
       "POST",
       "/api/review/suggest",
       await token(),
       { ref: c.ref, conversationId: id },
     );
-    if (!r.ok || !r.data.actions.length) return;
+    if (!r.ok || cardRef.current?.ref !== c.ref || at !== epoch.current) return "";
+    if (r.data.summary) setSummary(r.data.summary);
+    if (!r.data.actions.length) return r.data.summary ?? "";
+    suggested.current = { ref: c.ref, ids: r.data.actions.map((a) => a.id) };
     setActions((prev) =>
       [...r.data.actions, ...prev.filter((a) => a.status === "pending")].slice(
         0,
         5,
       ),
     );
+    return r.data.summary ?? "";
   }
 
   async function dismiss(a: ActionView) {
@@ -570,6 +645,7 @@ export function CommandBar({
   useEffect(() => {
     latest.current = {
       quickNext,
+      cardAction,
       stopAll: () => {
         interrupt();
         endConversation();
@@ -833,19 +909,33 @@ export function CommandBar({
           </p>
           <p className="mt-1 truncate font-medium">{card.from}</p>
           <p className="text-sm">{card.subject || "(bez tematu)"}</p>
-          {card.preview && (
-            <p className="mt-2 line-clamp-4 text-sm text-slate-600 dark:text-slate-400">
-              {card.preview}
+          {summary ? (
+            <p className={`mt-2 rounded-xl bg-indigo-50 p-2 dark:bg-indigo-950/60 ${drive ? "text-lg" : "text-sm"}`}>
+              {summary}
             </p>
+          ) : (
+            card.preview && (
+              <p className="mt-2 line-clamp-4 text-sm text-slate-600 dark:text-slate-400">
+                {card.preview}
+              </p>
+            )
           )}
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-3 grid grid-cols-3 gap-2">
             <button
               type="button"
               disabled={quickBusy}
               onClick={() => void quickNext()}
               className={`rounded-xl border border-slate-300 font-medium active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 ${drive ? "py-6 text-xl" : "py-3"}`}
             >
-              Zostaw
+              Dalej
+            </button>
+            <button
+              type="button"
+              disabled={quickBusy || busy}
+              onClick={() => void toCalendar(card, false)}
+              className={`rounded-xl bg-indigo-600 font-medium text-white shadow-sm active:scale-[0.98] disabled:opacity-50 ${drive ? "py-6 text-lg leading-tight" : "py-3 text-sm"}`}
+            >
+              Do kalendarza
             </button>
             <button
               type="button"
@@ -853,7 +943,7 @@ export function CommandBar({
               onClick={() => void quickTrash(card)}
               className={`rounded-xl bg-rose-600 font-medium text-white shadow-sm active:scale-[0.98] disabled:opacity-50 ${drive ? "py-6 text-xl" : "py-3"}`}
             >
-              Do kosza
+              Usuń
             </button>
           </div>
         </article>

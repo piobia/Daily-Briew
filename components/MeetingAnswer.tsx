@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { fileSize } from "@/lib/meeting/agenda-client";
 import type { PublicMeeting } from "@/lib/meeting/request";
 
 const TZ = "Europe/Warsaw";
@@ -49,6 +50,12 @@ export function MeetingAnswer({ token, meeting }: { token: string; meeting: Publ
         <p className="mt-1 text-slate-600 dark:text-slate-400">
           {meeting.minutes} min · zaznacz wszystkie godziny, które Ci pasują (czas polski)
         </p>
+        {meeting.agenda && <p className="mt-3 whitespace-pre-line rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">{meeting.agenda}</p>}
+        {meeting.file && (
+          <a href={`/api/public/meeting/${encodeURIComponent(token)}/agenda`} className="mt-3 inline-flex items-center gap-2 text-sm text-indigo-700 underline dark:text-indigo-300">
+            📎 {meeting.file.name} ({fileSize(meeting.file.size)})
+          </a>
+        )}
       </div>
       {!groups.length && <p className="text-center text-slate-500">Wszystkie proponowane terminy już minęły.</p>}
       {groups.map(([k, starts]) => (

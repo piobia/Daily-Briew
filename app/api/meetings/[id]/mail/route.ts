@@ -16,5 +16,5 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   const m = await g.stores.meetings.get(id);
   if (!m) return jsonError(404, "not-found");
   const account = await g.stores.accounts.get(m.accountId);
-  return NextResponse.json({ ...mailDraft(kind, m, account?.email ?? ""), to: m.inviteeEmail }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ ...mailDraft(kind, m, account?.email ?? "", (await g.stores.settings.get()).mailSignature), to: m.inviteeEmail }, { headers: { "Cache-Control": "private, no-store" } });
 }

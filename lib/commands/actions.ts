@@ -1,11 +1,13 @@
 import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
-import { deleteEvent, getEvent, insertEvent, patchEvent } from "../google/calendar";
+import { addGuests, deleteEvent, getEvent, insertEvent, insertMeetingWithGuest, patchEvent } from "../google/calendar";
 import { buildReplyMime, createReplyDraft, trashThread } from "../google/gmail";
 import { GoogleApiError } from "../google/http";
 import { cutRecurrence } from "./recurrence";
 import { removeBookedEvent, rotateToken, withLink } from "../meeting/manage";
-import { sendMeetingMail } from "../meeting/send-mail";
+import { sendMeetingMail, type MailAttachment } from "../meeting/send-mail";
+import { readAgendaFile } from "../meeting/agenda";
+import type { AudioStorage } from "../audio/storage";
 import type { PendingActionRecord, Stores } from "../store/types";
 
 /** To, co widzi przeglądarka (bez argumentów i skrótu sesji). */
@@ -46,7 +48,7 @@ export async function getActionFor(stores: Stores, id: string, sessionHash: stri
 export type Executor = (rec: PendingActionRecord) => Promise<string>;
 
 /** Wykonanie w Google. Wywoływane wyłącznie z confirmAction, po przejściu statusu na „executing”. */
-export function googleExecutor(stores: Stores, data: DataDeps): Executor {
+export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStorage | null = null): Executor {
   return async (rec) => {
     const account = await stores.accounts.get(rec.accountId);
     if (!account) throw new ExecError("Konto nie jest już podłączone.");
@@ -60,19 +62,29 @@ export function googleExecutor(stores: Stores, data: DataDeps): Executor {
     const a = rec.args as Record<string, string | null | undefined>;
     switch (rec.tool) {
       case "create_event":
-        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, recurrence: a.recurrence ?? null });
-        return a.recurrence ? "Dodano wydarzenie cykliczne do kalendarza." : "Dodano do kalendarza.";
-      case "update_event":
-        await patchEvent(data.fetcher, token, a.calendarId!, a.eventId!, {
-          title: a.title ?? undefined,
-          start: a.start ? new Date(a.start) : undefined,
-          end: a.end ? new Date(a.end) : undefined,
-        });
-        return "Zmieniono wydarzenie.";
+        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, recurrence: a.recurrence ?? null, guests: a.guests ? a.guests.split(",") : undefined });
+        return `${a.recurrence ? "Dodano wydarzenie cykliczne do kalendarza." : "Dodano do kalendarza."}${a.guests ? " Goście dostali zaproszenie." : ""}`;
+      case "update_event": {
+        if (a.title || a.start || a.end)
+          await patchEvent(data.fetcher, token, a.calendarId!, a.eventId!, {
+            title: a.title ?? undefined,
+            start: a.start ? new Date(a.start) : undefined,
+            end: a.end ? new Date(a.end) : undefined,
+          });
+        const added = a.addGuests ? await addGuests(data.fetcher, token, a.calendarId!, a.eventId!, a.addGuests.split(",")) : 0;
+        if (a.addGuests && !a.title && !a.start && !a.end) return added ? "Dodano gości. Dostali zaproszenie." : "Ci goście już byli zaproszeni.";
+        return added ? "Zmieniono wydarzenie i zaproszono gości." : "Zmieniono wydarzenie.";
+      }
       case "delete_event": {
         // Starsze propozycje (bez scope) i wydarzenia pojedyncze: usuwamy dokładnie to wydarzenie.
         if (!a.scope || a.scope === "one") {
-          await deleteEvent(data.fetcher, token, a.calendarId!, a.eventId!);
+          // Spotkanie umówione w zakładce „Spotkanie”: gość dostaje od Google odwołanie i wpis znika z jego kalendarza.
+          const booked = (await stores.meetings.list()).find((x) => x.status === "booked" && x.bookedEvent?.eventId === a.eventId && x.bookedEvent?.guest);
+          await deleteEvent(data.fetcher, token, a.calendarId!, a.eventId!, !!booked);
+          if (booked) {
+            await stores.meetings.update(booked.id, { status: "cancelled", updatedAt: new Date() });
+            return `Usunięto spotkanie. ${booked.inviteeEmail} dostał od Google odwołanie.`;
+          }
           return a.scope === "one" ? "Usunięto to wystąpienie. Reszta serii została." : "Usunięto wydarzenie.";
         }
         if (a.scope === "all") {
@@ -91,7 +103,10 @@ export function googleExecutor(stores: Stores, data: DataDeps): Executor {
         return "Usunięto to i następne wystąpienia. Wcześniejsze zostały.";
       }
       case "create_reply_draft": {
-        const mime = buildReplyMime({ to: a.to!, subject: a.subject!, inReplyTo: a.inReplyTo ?? null, references: a.references ?? null, body: a.body! });
+        // Moja stopka z ustawień na końcu szkicu (Gmail nie dodaje jej do szkiców z API).
+        const sig = (await stores.settings.get()).mailSignature?.trim();
+        const body = sig && !a.body!.includes(sig) ? `${a.body!.trimEnd()}\n\n${sig}` : a.body!;
+        const mime = buildReplyMime({ to: a.to!, subject: a.subject!, inReplyTo: a.inReplyTo ?? null, references: a.references ?? null, body });
         await createReplyDraft(data.fetcher, token, a.threadId!, mime);
         return "Wersja robocza jest w Gmailu. Nic nie zostało wysłane.";
       }
@@ -101,18 +116,25 @@ export function googleExecutor(stores: Stores, data: DataDeps): Executor {
       case "send_meeting_request": {
         const m = await stores.meetings.get(a.meetingId!);
         if (!m || m.status !== "draft") throw new ExecError("Tej prośby już nie ma.");
-        await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
+        let file: MailAttachment | null = null;
+        if (m.attachment) {
+          const bytes = files ? await readAgendaFile(files, m.attachment) : null;
+          if (!bytes) throw new ExecError("Pliku agendy już nie ma. Przygotuj prośbę jeszcze raz i dołącz plik.");
+          file = { name: m.attachment.name, type: m.attachment.type, data: bytes };
+        }
+        await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! }, file);
         await stores.meetings.update(m.id, { status: "sent", updatedAt: new Date() });
         return `Wysłano prośbę o termin do ${m.inviteeEmail}. Dam znać, gdy odpowie.`;
       }
       case "book_meeting": {
         const m = await stores.meetings.get(a.meetingId!);
         if (!m || m.status === "booked") throw new ExecError("Ten termin jest już umówiony albo prośby już nie ma.");
-        const ev = await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!) });
+        // Druga osoba dostaje zaproszenie Google (gość); wpis w moim kalendarzu jak dotąd.
+        const ev = await insertMeetingWithGuest(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), description: a.description ?? null, guestEmail: m.inviteeEmail });
         await stores.meetings.update(m.id, {
           status: "booked",
           booked: { start: a.start!, end: a.end! },
-          bookedEvent: { calendarId: a.calendarId!, eventId: ev?.id ?? null, title: a.title! },
+          bookedEvent: { calendarId: a.calendarId!, eventId: ev?.id ?? null, title: a.title!, guest: true },
           updatedAt: new Date(),
         });
         // Przełożenie: stary wpis znika dopiero teraz, gdy nowy termin jest w kalendarzu.

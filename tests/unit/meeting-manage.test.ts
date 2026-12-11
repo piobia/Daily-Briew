@@ -41,11 +41,11 @@ function fetcher() {
     calls.push({ method, url, body });
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     if (/\/messages\/send/.test(url)) return json(sendStatus === 200 ? { id: "sent1" } : { error: { code: sendStatus } }, sendStatus);
-    if (/\/events\?sendUpdates=none/.test(url) && method === "POST") {
+    if (/\/events\?sendUpdates=(none|all)/.test(url) && method === "POST") {
       const b = JSON.parse(body!);
       return json({ id: `new${nextId++}`, summary: b.summary, start: b.start, end: b.end });
     }
-    if (/\/events\/[^/?]+\?sendUpdates=none/.test(url) && method === "DELETE") return new Response(null, { status: 204 });
+    if (/\/events\/[^/?]+\?sendUpdates=(none|all)/.test(url) && method === "DELETE") return new Response(null, { status: 204 });
     if (/\/events\?/.test(url)) return json({ items: [busy, ...extra] });
     return json({}, 404);
   };
@@ -166,7 +166,7 @@ describe("odwołanie umówionego spotkania", () => {
     expect(await confirm(p.actionId)).toMatchObject({ state: "needs-second", question: "Na pewno odwołać?" });
     expect(calls).toEqual([]);
     expect(await confirm(p.actionId, 1)).toMatchObject({ state: "done" });
-    expect(calls.some((c) => c.method === "DELETE" && /\/events\/new1\?sendUpdates=none/.test(c.url))).toBe(true);
+    expect(calls.some((c) => c.method === "DELETE" && /\/events\/new1\?sendUpdates=all/.test(c.url))).toBe(true);
     expect(sends()).toHaveLength(1);
     expect(bodyOf(sends()[0])).toContain("muszę odwołać");
     expect((await stores.meetings.get(meetingId))!.status).toBe("cancelled");
@@ -321,7 +321,9 @@ describe("okres i wybrane dni", () => {
     const r = await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(30, 12)) });
     if ("error" in r) throw new Error(r.error);
     const m = (await stores.meetings.get(r.meetingId))!;
-    expect(m.offered.length).toBeLessThanOrEqual(60);
+    expect(m.offered.length).toBeLessThanOrEqual(400);
+    // Cały dzień 9–17 przy 60 min: 15 początków co pół godziny, nie tylko poranek.
+    expect(m.offered.filter((s) => dayOf(s.start) === ymd(inDays(3, 12))).length).toBe(15);
     expect(new Set(m.offered.map((s) => dayOf(s.start))).size).toBe(30);
     expect(m.expireAt.getTime()).toBeGreaterThan(inDays(30, 12).getTime());
     const body = String((await stores.actions.get(r.actionId))!.args.body);
@@ -335,5 +337,72 @@ describe("okres i wybrane dni", () => {
     const all = [at(14, 8), at(14, 9), at(14, 10), at(15, 8), at(15, 9), at(16, 8)];
     expect(spreadSlots(all, 4).map((s) => s.start)).toEqual([at(14, 8), at(14, 9), at(15, 8), at(16, 8)].map((s) => s.start));
     expect(spreadSlots(all, 10)).toBe(all);
+  });
+});
+
+describe("agenda, plik i stopka", () => {
+  it("opis i plik: mail z załącznikiem, agenda na stronie i w opisie wpisu", async () => {
+    const { MemoryAudioStorage } = await import("@/lib/audio/storage");
+    const { storeAgendaFile } = await import("@/lib/meeting/agenda");
+    const files = new MemoryAudioStorage();
+    const f = await storeAgendaFile(files, "Agenda spotkania.pdf", Buffer.from("%PDF-1.4 test"));
+    if ("error" in f) throw new Error(f.error);
+    const r = await createMeetingRequest(deps(), { email: "anna@firma.pl", title: "Oferta", minutes: 60, ...range, agenda: "1. Ceny\n2. Termin", attachment: f, sessionHash: S, conversationId: "", now: new Date(), appOrigin: ORIGIN });
+    if ("error" in r) throw new Error(r.error);
+    const a = (await stores.actions.get(r.actionId))!;
+    expect(a.summary).toContain("Agenda spotkania.pdf");
+    expect(String(a.args.body)).toContain("1. Ceny");
+    const res = await confirmAction(stores, googleExecutor(stores, deps().data, files), { sessionHash: S, id: r.actionId, step: 0, now: new Date() });
+    expect(res).toMatchObject({ state: "done" });
+    const up = calls.find((c) => /\/upload\/gmail\/v1\/users\/me\/messages\/send\?uploadType=media/.test(c.url))!;
+    expect(up.body).toContain("multipart/mixed");
+    expect(up.body).toContain(Buffer.from("%PDF-1.4 test").toString("base64"));
+    const token = Buffer.from(up.body!.split("Content-Transfer-Encoding: base64\r\n\r\n")[1].split("\r\n--")[0].replace(/\r\n/g, ""), "base64").toString("utf8").match(/\/spotkanie\/([A-Za-z0-9_-]+)/)![1];
+    expect(await publicMeeting(stores, token, new Date())).toMatchObject({ agenda: "1. Ceny\n2. Termin", file: { name: "Agenda spotkania.pdf" } });
+    const m = (await stores.meetings.get(r.meetingId))!;
+    await answerMeeting(stores, { token, picked: [m.offered[0].start], note: null, now: new Date() });
+    const b = await proposeBooking(stores, { meetingId: r.meetingId, start: m.offered[0].start, sessionHash: S, now: new Date() });
+    if ("error" in b) throw new Error(b.error);
+    expect((await stores.actions.get(b.actionId))!.args.description).toContain("1. Ceny");
+  });
+  it("brak pliku w magazynie: czytelny błąd, nic nie wychodzi", async () => {
+    const { MemoryAudioStorage } = await import("@/lib/audio/storage");
+    const r = await createMeetingRequest(deps(), { email: "anna@firma.pl", title: "Oferta", minutes: 60, ...range, attachment: { id: "00000000-0000-4000-8000-000000000000", name: "a.pdf", type: "application/pdf", size: 10 }, sessionHash: S, conversationId: "", now: new Date(), appOrigin: ORIGIN });
+    if ("error" in r) throw new Error(r.error);
+    const res = await confirmAction(stores, googleExecutor(stores, deps().data, new MemoryAudioStorage()), { sessionHash: S, id: r.actionId, step: 0, now: new Date() });
+    expect(res).toMatchObject({ state: "failed", action: { result: expect.stringContaining("Pliku agendy") } });
+    expect(calls.some((c) => /messages\/send/.test(c.url))).toBe(false);
+  });
+  it("nazwy i rodzaje plików", async () => {
+    const { cleanFileName, checkAgendaFile } = await import("@/lib/meeting/agenda");
+    expect(cleanFileName("../../etc/Plan.DOCX")).toMatchObject({ name: "Plan.DOCX" });
+    expect(cleanFileName("wirus.exe")).toBeNull();
+    expect(cleanFileName(".pdf")).toBeNull();
+    expect(checkAgendaFile({ id: "x", name: "a.pdf", size: 1 })).toBeNull();
+    expect(checkAgendaFile({ id: "00000000-0000-4000-8000-000000000000", name: "a.pdf", size: 16 * 1024 * 1024 })).toBeNull();
+  });
+  it("stopka z ustawień w mailach Spotkania", async () => {
+    await stores.settings.put({ ...(await stores.settings.get()), mailSignature: "Piotr B.\ntel. 600 000 000" });
+    const r = await createMeetingRequest(deps(), { email: "anna@firma.pl", title: "Oferta", minutes: 60, ...range, sessionHash: S, conversationId: "", now: new Date(), appOrigin: ORIGIN });
+    if ("error" in r) throw new Error(r.error);
+    expect(String((await stores.actions.get(r.actionId))!.args.body)).toContain("Piotr B.\ntel. 600 000 000");
+    const d = mailDraft("odwolanie", { title: "X", minutes: 30, booked: null }, "p@x.pl", "Piotr B.");
+    expect(d.body).toContain("Piotr B.");
+    expect(d.body).not.toContain("p@x.pl");
+    expect(mailDraft("odwolanie", { title: "X", minutes: 30, booked: null }, "p@x.pl").body).toContain("p@x.pl");
+  });
+});
+
+describe("usunięcie umówionego spotkania z kalendarza", () => {
+  it("delete_event na wpisie spotkania: Google powiadamia gościa, spotkanie odwołane", async () => {
+    const { meetingId } = await booked();
+    const a = {
+      id: "del1", tool: "delete_event" as const, accountId: "acc1", args: { calendarId: "primary", eventId: "new1" }, summary: "Usunąć", warning: null, destructive: true,
+      confirmationsNeeded: 1 as const, confirmationsGiven: 0, status: "pending" as const, sessionHash: S, conversationId: "", result: null, createdAt: new Date(), expireAt: new Date(Date.now() + 60_000),
+    };
+    await stores.actions.create(a);
+    expect(await confirm("del1")).toMatchObject({ state: "done", action: { result: expect.stringContaining("odwołanie") } });
+    expect(calls.some((c) => c.method === "DELETE" && /\/events\/new1\?sendUpdates=all/.test(c.url))).toBe(true);
+    expect((await stores.meetings.get(meetingId))!.status).toBe("cancelled");
   });
 });

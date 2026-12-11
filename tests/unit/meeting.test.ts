@@ -34,7 +34,7 @@ function fetcher() {
     calls.push({ method, url, body: typeof init?.body === "string" ? init.body : null });
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     if (/\/messages\/send/.test(url)) return json(sendStatus === 200 ? { id: "sent1" } : { error: { code: sendStatus } }, sendStatus);
-    if (/\/events\?sendUpdates=none/.test(url) && method === "POST") return json({ id: "new1", summary: "x", start: ev.start, end: ev.end });
+    if (/\/events\?sendUpdates=(none|all)/.test(url) && method === "POST") return json({ id: "new1", summary: "x", start: ev.start, end: ev.end });
     if (/\/events\?/.test(url)) return json({ items: [ev] });
     return json({}, 404);
   };
@@ -163,8 +163,10 @@ describe("odpowiedź i umówienie", () => {
     if ("error" in b) throw new Error(b.error);
     expect(calls).toEqual([]);
     expect(await confirm(b.actionId)).toMatchObject({ state: "done" });
-    const ev = calls.find((c) => /\/events\?sendUpdates=none/.test(c.url))!;
+    // Wyjątek tylko dla Spotkania: druga osoba jako gość dostaje zaproszenie Google.
+    const ev = calls.find((c) => /\/events\?sendUpdates=all/.test(c.url))!;
     expect(JSON.parse(ev.body!).summary).toContain("Oferta");
+    expect(JSON.parse(ev.body!).attendees).toEqual([{ email: "anna@firma.pl" }]);
     expect(calls.filter((c) => /\/messages\/send/.test(c.url))).toHaveLength(1);
     expect((await stores.meetings.get(meetingId))!).toMatchObject({ status: "booked", booked: m.offered[0] });
     expect(await answerMeeting(stores, { token, picked: [m.offered[0].start], note: null, now: new Date() })).toBeNull();

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ContactInput } from "./ContactInput";
 import { getSession, send } from "@/lib/client/api";
 import { CALENDAR_CHANGED_EVENT, CONVERSATION_EVENT, CONVERSATION_KEY, FOCUS_EVENT } from "@/lib/client/speech";
 import { btnPrimary, btnSecondary, card } from "./Ui";
@@ -45,7 +46,9 @@ function saveConversation(id: string) {
   window.dispatchEvent(new CustomEvent(CONVERSATION_EVENT, { detail: id }));
 }
 
-type Draft = { title: string; date: string; time: string; minutes: number; calendar: string; location: string };
+type Draft = { title: string; date: string; time: string; minutes: number; calendar: string; location: string; guests: string };
+/** „anna@firma.pl, jan@firma.pl” → lista adresów. */
+const guestsOf = (s: string) => s.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
 
 /**
  * Zakładka „Kalendarz”: dziś i 13 dni, dodawanie, zmiana i usuwanie. Każda zmiana to propozycja,
@@ -102,7 +105,7 @@ export function CalendarTab() {
     if (!next) return setDraft(null);
     const s = local(it.start);
     const minutes = Math.round((new Date(it.end).getTime() - new Date(it.start).getTime()) / 60_000);
-    setDraft({ title: it.title, date: s.date, time: s.time, minutes, calendar: "", location: it.location ?? "" });
+    setDraft({ title: it.title, date: s.date, time: s.time, minutes, calendar: "", location: it.location ?? "", guests: "" });
   }
 
   function startAdding() {
@@ -113,7 +116,7 @@ export function CalendarTab() {
     setDraft(null);
     setNote(null);
     window.dispatchEvent(new CustomEvent(FOCUS_EVENT, { detail: null }));
-    setAdding({ title: "", date: s.date, time: s.time, minutes: 60, calendar: targets[0]?.alias ?? "", location: "" });
+    setAdding({ title: "", date: s.date, time: s.time, minutes: 60, calendar: targets[0]?.alias ?? "", location: "", guests: "" });
   }
 
   async function propose(edit: Record<string, unknown>) {
@@ -137,6 +140,7 @@ export function CalendarTab() {
     if (!it.allDay && draft.date !== s.date) edit.date = draft.date;
     if (!it.allDay && draft.time !== s.time) edit.time = draft.time;
     if (!it.allDay && draft.minutes !== minutes) edit.minutes = draft.minutes;
+    if (guestsOf(draft.guests).length) edit.addGuests = guestsOf(draft.guests);
     if (Object.keys(edit).length === 2) return setNote("Nic się nie zmieniło.");
     void propose(edit);
   }
@@ -221,7 +225,7 @@ export function CalendarTab() {
           className="space-y-3 rounded-2xl border border-indigo-200 p-4 dark:border-indigo-900"
           onSubmit={(e) => {
             e.preventDefault();
-            void propose({ op: "create", title: adding.title, date: adding.date, time: adding.time, minutes: adding.minutes, calendar: adding.calendar || undefined, location: adding.location || undefined });
+            void propose({ op: "create", title: adding.title, date: adding.date, time: adding.time, minutes: adding.minutes, calendar: adding.calendar || undefined, location: adding.location || undefined, ...(guestsOf(adding.guests).length ? { guests: guestsOf(adding.guests) } : {}) });
           }}
         >
           <p className="font-medium">Nowe wydarzenie</p>
@@ -247,6 +251,8 @@ export function CalendarTab() {
             </select>
           </div>
           <input maxLength={300} value={adding.location} onChange={(e) => setAdding({ ...adding, location: e.target.value })} placeholder="Miejsce (opcjonalnie)" aria-label="Miejsce" className={input} />
+          <ContactInput multi value={adding.guests} onChange={(v) => setAdding({ ...adding, guests: v })} placeholder="Zaproś (e-mail albo imię, opcjonalnie)" label="Zaproś gości" className={input} />
+          {guestsOf(adding.guests).length > 0 && <p className="text-xs text-slate-500">Google wyśle zaproszenie po Twoim potwierdzeniu.</p>}
           <div className="grid grid-cols-2 gap-2">
             <button type="submit" disabled={busy || !adding.title.trim()} className={btnPrimary}>
               Dodaj
@@ -304,6 +310,7 @@ export function CalendarTab() {
                             </select>
                           </div>
                         )}
+                        <ContactInput multi value={draft.guests} onChange={(v) => setDraft({ ...draft, guests: v })} placeholder="Zaproś (e-mail albo imię)" label="Zaproś gości" className={input} />
                         <p className="text-xs text-slate-500">🎙 Asystent wie, że masz otwarte to wydarzenie: powiedz np. „przesuń to na piątek”.</p>
                         {actionCard}
                         {!action && scopeFor === it.ref && (
