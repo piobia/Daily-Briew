@@ -9,7 +9,9 @@ import type { AccountRecord, MeetingRecord, PendingActionRecord, Stores, TimeRan
 /** Link do odpowiedzi jest ważny 14 dni. */
 export const MEETING_TTL_MS = 14 * 86400_000;
 /** Najwyżej tyle proponowanych początków spotkania. */
-export const MAX_OFFERED = 40;
+export const MAX_OFFERED = 60;
+/** Najdłuższy okres, z którego proponujemy terminy (link działa do jego końca). */
+export const MAX_PERIOD_DAYS = 30;
 const STEP_MS = 30 * 60_000;
 export const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 
@@ -27,6 +29,23 @@ export function slotStarts(windows: { start: Date; end: Date }[], minutes: numbe
   return out;
 }
 
+const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw" }).format(new Date(iso));
+
+/**
+ * Propozycje rozłożone na wszystkie dni: każdy dzień dostaje po równo (najwcześniejsze godziny),
+ * a resztę limitu wypełniają kolejne terminy po kolei. Bez tego 60 terminów zajęłyby pierwsze dni.
+ */
+export function spreadSlots(all: TimeRange[], max = MAX_OFFERED): TimeRange[] {
+  if (all.length <= max) return all;
+  const byDay = new Map<string, TimeRange[]>();
+  for (const s of all) byDay.set(dayKey(s.start), [...(byDay.get(dayKey(s.start)) ?? []), s]);
+  const per = Math.max(1, Math.floor(max / byDay.size));
+  const chosen = new Set<TimeRange>();
+  for (const list of byDay.values()) for (const s of list.slice(0, per)) if (chosen.size < max) chosen.add(s);
+  for (const s of all) if (chosen.size < max) chosen.add(s);
+  return all.filter((s) => chosen.has(s));
+}
+
 function ctxFor(deps: { stores: Stores; data: DataDeps }, accounts: AccountRecord[], settings: ToolContext["settings"], sessionHash: string, now: Date): ToolContext {
   return { stores: deps.stores, data: deps.data, settings, aliases: buildAliases(accounts), refs: emptyRefs(), now, sessionHash, conversationId: "", proposed: [] };
 }
@@ -40,7 +59,8 @@ function senderAccount(ctx: ToolContext): AccountRecord | null {
 
 export const MAIL_FOOTER = "Wiadomość wysłana z aplikacji DailyBrief.";
 
-export function inviteText(p: { from: string; title: string; minutes: number; link: string; reschedule?: boolean }) {
+export function inviteText(p: { from: string; title: string; minutes: number; link: string; reschedule?: boolean; until?: Date }) {
+  const until = p.until ? `do ${p.until.toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", day: "numeric", month: "long" })}` : "14 dni";
   return {
     subject: p.reschedule ? `Prośba o nowy termin spotkania: ${p.title}` : `Prośba o termin spotkania: ${p.title}`,
     body: [
@@ -52,7 +72,7 @@ export function inviteText(p: { from: string; title: string; minutes: number; li
       "Zaznacz godziny, które Ci pasują:",
       p.link,
       "",
-      "Link jest ważny 14 dni. Widać w nim tylko wolne godziny, bez szczegółów kalendarza. Nie trzeba się logować.",
+      `Link jest ważny ${until}. Widać w nim tylko wolne godziny, bez szczegółów kalendarza. Nie trzeba się logować.`,
       "",
       "Wiadomość wysłana z aplikacji DailyBrief.",
     ].join("\n"),
@@ -66,7 +86,18 @@ export function confirmText(p: { from: string; title: string; when: string }) {
   };
 }
 
-export type CreateMeetingInput = { email: string; title: string; minutes: number; from: string; to: string; dayStart: string; dayEnd: string; rescheduleOf?: string | null };
+export type CreateMeetingInput = {
+  email: string;
+  title: string;
+  minutes: number;
+  from: string;
+  to: string;
+  dayStart: string;
+  dayEnd: string;
+  /** Tylko te dni z okresu (RRRR-MM-DD); brak = wszystkie. */
+  onlyDays?: string[];
+  rescheduleOf?: string | null;
+};
 
 /**
  * Prośba o termin: liczy moje wolne okna, zapisuje prośbę (szkic) i tworzy oczekującą akcję wysyłki.
@@ -81,10 +112,14 @@ export async function createMeetingRequest(
   const ctx = p.ctx ?? ctxFor(deps, await deps.stores.accounts.list(), await deps.stores.settings.get(), p.sessionHash, p.now);
   const sender = senderAccount(ctx);
   if (!sender) return { error: "Nie ma podłączonego konta, z którego można wysłać zaproszenie." };
-  const free = await freeSlots(ctx, { from: p.from, to: p.to, durationMinutes: p.minutes, dayStart: p.dayStart, dayEnd: p.dayEnd });
+  const onlyDays = p.onlyDays?.filter((d) => d >= p.from && d <= p.to);
+  if (p.onlyDays?.length && !onlyDays?.length) return { error: "Wybrane dni są poza okresem." };
+  const free = await freeSlots(ctx, { from: p.from, to: p.to, durationMinutes: p.minutes, dayStart: p.dayStart, dayEnd: p.dayEnd, onlyDays, maxDays: MAX_PERIOD_DAYS, maxWindows: 500 });
   if ("error" in free) return { error: free.error };
-  const offered = slotStarts(free.slots, p.minutes);
-  if (!offered.length) return { error: "W tym zakresie nie masz wolnego okna o tej długości." };
+  const offered = spreadSlots(slotStarts(free.slots, p.minutes, 2000));
+  if (!offered.length) return { error: onlyDays?.length ? "W wybranych dniach nie masz wolnego okna o tej długości." : "W tym zakresie nie masz wolnego okna o tej długości." };
+  // Link działa co najmniej 14 dni, a przy dłuższym okresie do końca ostatniego proponowanego terminu.
+  const expireAt = new Date(Math.max(p.now.getTime() + MEETING_TTL_MS, new Date(offered[offered.length - 1].end).getTime() + 86400_000));
 
   const token = randomBytes(24).toString("base64url");
   const meeting: MeetingRecord = {
@@ -101,10 +136,10 @@ export async function createMeetingRequest(
     rescheduleOf: p.rescheduleOf ?? null,
     createdAt: p.now,
     updatedAt: p.now,
-    expireAt: new Date(p.now.getTime() + MEETING_TTL_MS),
+    expireAt,
   };
   await deps.stores.meetings.put(meeting);
-  const text = inviteText({ from: sender.email, title: meeting.title, minutes: meeting.minutes, link: `${p.appOrigin}/spotkanie/${token}`, reschedule: !!p.rescheduleOf });
+  const text = inviteText({ from: sender.email, title: meeting.title, minutes: meeting.minutes, link: `${p.appOrigin}/spotkanie/${token}`, reschedule: !!p.rescheduleOf, until: expireAt });
   const first = new Date(offered[0].start);
   const last = new Date(offered[offered.length - 1].start);
   const action: PendingActionRecord = {
