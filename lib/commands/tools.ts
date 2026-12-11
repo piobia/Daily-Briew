@@ -14,6 +14,7 @@ import type { AccountRecord, ActionTool, PendingActionRecord, Settings, Stores }
 import { addNotes, archiveDone, editNote, MAX_NOTE_CHARS, MAX_NOTES_PER_ADD, setNoteArchived, setNoteDone, sortNotes } from "../notes";
 import { accountAlias, eventRef, mailRef, noteRef, type Aliases, type EventRef, type MailRefC, type Refs } from "./context";
 import { isoWarsaw, plRange, shortRange } from "./format";
+import { wikiImage, type TopicCard } from "./topic";
 
 export const ACTION_TTL_MS = 5 * 60_000;
 export const MAX_ACTIONS_PER_COMMAND = 3;
@@ -36,6 +37,8 @@ export type ToolContext = {
   proposed: string[];
   /** „Edytuj” na karcie: ta propozycja ma zastąpić wskazaną. */
   supersede?: string;
+  /** Karta tematu z sieci (brief o temacie); źródła dopisuje runCommand z wyników wyszukiwania. */
+  topic?: TopicCard;
   /** Maile pokazane w przeglądzie (karta na ekranie). */
   shown?: MailCard[];
   /** Testy: konta innych osób, gdy nie ma listy dozwolonych adresów. */
@@ -172,6 +175,10 @@ const schemas = {
   }),
   archive_done_notes: z.object({}),
   delete_note: z.object({ ref: noteRefSchema }),
+  show_topic_card: z.object({
+    title: z.string().trim().min(1).max(120).describe("Krótki tytuł tematu, np. „Misja Artemis II”"),
+    wikipedia: z.string().trim().max(200).optional().describe("Tytuł artykułu w Wikipedii do zdjęcia (polski, jeśli jest; inaczej angielski). Pomiń przy świeżych newsach bez artykułu."),
+  }),
 } as const;
 
 export type ToolName = keyof typeof schemas;
@@ -182,6 +189,8 @@ const descriptions: Record<ToolName, string> = {
   list_notes: "Notatki z zakładki „Notatki”: odnośniki n1, n2…, treść i czy odhaczone. Używaj, gdy użytkownik pyta o listę albo chce coś odhaczyć, zmienić lub usunąć.",
   update_note: "Odhacza notatkę (done=true), przywraca ją (done=false), archiwizuje (archived=true) albo zmienia jej treść. Działa od razu.",
   archive_done_notes: "Przenosi wszystkie odhaczone notatki do archiwum („zarchiwizuj zrobione”, „posprzątaj listę”). Działa od razu; z archiwum można je przywrócić w zakładce Notatki.",
+  show_topic_card:
+    "Pokazuje na ekranie kartę tematu: tytuł, zdjęcie z Wikipedii i źródła z wyszukiwania. Używaj przy „brief o…”, „streść mi temat…”, „co wiadomo o…”, po web_search. Samo streszczenie mówisz w odpowiedzi.",
   delete_note: "Usuwa notatkę na stałe. Działa od razu, więc używaj tylko na wyraźną prośbę o usunięcie (do „zrobione” służy update_note z done=true).",
   list_events:
     "Lista wydarzeń z wybranych kalendarzy w zakresie dni. Zwraca odnośniki e1, e2…, których używasz w update_event i delete_event. Najwyżej 31 dni.",
@@ -546,6 +555,12 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     ctx.notesChanged = true;
     const lines = r.added.map((n) => `${noteRef(ctx.refs, n.id)}: ${n.text}`);
     return { content: `Zapisano w Notatkach (${lines.length}):\n${lines.join("\n")}\nTo już jest zapisane: możesz powiedzieć „zapisałem”.` };
+  },
+
+  async show_topic_card(ctx, i) {
+    const image = i.wikipedia ? await wikiImage(ctx.data.fetcher, i.wikipedia) : null;
+    ctx.topic = { title: i.title, image, sources: [] };
+    return { content: `Karta „${i.title}” jest na ekranie${image ? " ze zdjęciem" : ""}. Teraz powiedz streszczenie.` };
   },
 
   async list_notes(ctx, i) {

@@ -20,7 +20,8 @@ export function pageCsp(nonce: string, isDev: boolean): string {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'nonce-${nonce}'${isDev ? " 'unsafe-inline'" : ""}`,
-    "img-src 'self' blob: data:",
+    // Zdjęcia do karty tematu (brief o temacie) tylko z Wikipedii.
+    "img-src 'self' blob: data: https://upload.wikimedia.org",
     "media-src 'self' blob:",
     "font-src 'self'",
     "connect-src 'self'",
