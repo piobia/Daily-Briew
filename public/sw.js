@@ -22,12 +22,17 @@ self.addEventListener("push", (event) => {
       icon: "/icons/icon-192-v2.png",
       badge: "/icons/badge-96.png",
       data: { url },
-      actions: data.actions
-        ? [
-            { action: "play", title: "Odtwórz" },
-            { action: "show", title: "Pokaż" },
-          ]
-        : [],
+      actions: Array.isArray(data.buttons)
+        ? data.buttons
+            .filter((b) => b && typeof b.action === "string" && typeof b.title === "string")
+            .slice(0, 2)
+            .map((b) => ({ action: b.action.slice(0, 20), title: b.title.slice(0, 30) }))
+        : data.actions
+          ? [
+              { action: "play", title: "Odtwórz" },
+              { action: "show", title: "Pokaż" },
+            ]
+          : [],
     }),
   );
 });

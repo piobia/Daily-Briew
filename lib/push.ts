@@ -4,7 +4,8 @@ import type { BriefRecord } from "./brief/types";
 import { errorFields, log } from "./log";
 import type { PushStore, PushSubscriptionRecord } from "./store/types";
 
-export type PushPayload = { title: string; body: string; url: string; tag: string; actions: boolean };
+/** `buttons`: własne przyciski powiadomienia (każdy otwiera `url`); `actions`: Odtwórz/Pokaż briefu. */
+export type PushPayload = { title: string; body: string; url: string; tag: string; actions: boolean; buttons?: { action: string; title: string }[] };
 
 /** Wysyłka jednego powiadomienia; w testach podstawiamy własną. */
 export type PushSender = (sub: PushSubscriptionRecord, payload: string) => Promise<void>;

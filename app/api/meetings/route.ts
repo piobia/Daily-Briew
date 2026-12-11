@@ -4,6 +4,7 @@ import { actionView } from "@/lib/commands/actions";
 import { dataDeps } from "@/lib/deps";
 import { jsonError, requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
+import { meetingGroup } from "@/lib/meeting/manage";
 import { createMeetingRequest } from "@/lib/meeting/request";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +28,9 @@ export async function GET(req: NextRequest) {
   if (!g.ok) return g.response;
   const now = new Date();
   const items = (await g.stores.meetings.list())
-    .filter((m) => m.status !== "draft" && m.status !== "cancelled")
+    .filter((m) => m.status !== "draft")
     .reverse()
-    .slice(0, 20)
+    .slice(0, 40)
     .map((m) => ({
       id: m.id,
       inviteeEmail: m.inviteeEmail,
@@ -40,6 +41,9 @@ export async function GET(req: NextRequest) {
       offeredCount: m.offered.length,
       inviteeNote: m.inviteeNote,
       booked: m.booked,
+      group: meetingGroup(m, now),
+      reschedule: !!m.rescheduleOf,
+      remindedAt: m.remindedAt ? m.remindedAt.toISOString() : null,
       expired: m.expireAt <= now,
       createdAt: m.createdAt.toISOString(),
     }));

@@ -20,9 +20,9 @@ function greeting(now: Date): string {
   return h < 5 ? "Dobranoc" : h < 12 ? "Dzień dobry" : h < 18 ? "Miłego popołudnia" : "Dobry wieczór";
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string; widok?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string; widok?: string; przypomnij?: string }> }) {
   await requireFullSession();
-  const { akcja, widok } = await searchParams;
+  const { akcja, widok, przypomnij } = await searchParams;
   const mails = widok === "maile";
   const calendar = widok === "kalendarz";
   const meeting = widok === "spotkanie";
@@ -72,7 +72,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       <CommandBar autoFocus={akcja === "mow"} />
 
       {meeting ? (
-        <MeetingPlanner />
+        <MeetingPlanner remindId={przypomnij && /^[a-f0-9]{64}$/.test(przypomnij) ? przypomnij : null} />
       ) : notes ? (
         <NotesTab />
       ) : calendar ? (

@@ -2,8 +2,9 @@ import { googleWrite, type Fetcher } from "../google/http";
 
 /**
  * JEDYNE miejsce w aplikacji, które wysyła maile (decyzja Piotra z 2026-12-10, tylko zakładka
- * „Spotkanie”). Wołane wyłącznie z wykonania potwierdzonej akcji (send_meeting_request,
- * book_meeting) z treścią złożoną przez serwer z szablonu. Test no-email-send pilnuje,
+ * „Spotkanie”). Wołane wyłącznie z wykonania potwierdzonej akcji (send_meeting_request, book_meeting,
+ * cancel_request, cancel_meeting, remind_meeting) z treścią z szablonu albo poprawioną przez
+ * użytkownika na ekranie przed potwierdzeniem. Test no-email-send pilnuje,
  * żeby wysyłka nie pojawiła się w innym pliku.
  */
 
