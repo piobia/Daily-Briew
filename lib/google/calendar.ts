@@ -18,6 +18,8 @@ export type CalEvent = {
   declined: boolean;
   /** „Dostępny” w kalendarzu: nie blokuje czasu. */
   transparent: boolean;
+  /** Wystąpienie serii: id całej serii (wydarzenia głównego), inaczej null. */
+  recurringEventId: string | null;
 };
 
 type RawTime = { dateTime?: string; date?: string };
@@ -32,10 +34,17 @@ type RawEvent = {
   end?: RawTime;
   attendees?: { self?: boolean; responseStatus?: string; email?: string; displayName?: string }[];
   description?: string;
+  recurringEventId?: string;
+  recurrence?: string[];
+  originalStartTime?: RawTime;
 };
 
-/** Wydarzenie do zmian: wiemy, czy ma gości (wtedy ostrzegamy, że nie dostaną powiadomienia). */
-export type EditableEvent = CalEvent & { guestCount: number };
+/**
+ * Wydarzenie do zmian: wiemy, czy ma gości (wtedy ostrzegamy, że nie dostaną powiadomienia).
+ * Dla wydarzenia głównego serii `recurrence` to jego reguły (RRULE/EXDATE…), dla wystąpienia
+ * `originalStart` to pierwotny początek tego wystąpienia w serii.
+ */
+export type EditableEvent = CalEvent & { guestCount: number; recurrence: string[] | null; originalStart: Date | null };
 
 export async function listCalendars(fetcher: Fetcher, token: string): Promise<CalendarInfo[]> {
   const r = await googleGet<{ items?: { id: string; summary?: string; summaryOverride?: string; primary?: boolean; accessRole?: string }[] }>(
@@ -97,6 +106,7 @@ export function toCalEvent(e: RawEvent, calendarId: string): CalEvent | null {
     location: e.location ?? null,
     declined: e.attendees?.some((a) => a.self && a.responseStatus === "declined") ?? false,
     transparent: e.transparency === "transparent",
+    recurringEventId: e.recurringEventId ?? null,
   };
 }
 
@@ -114,7 +124,12 @@ function eventUrl(calendarId: string, eventId?: string) {
 function toEditable(e: RawEvent, calendarId: string): EditableEvent | null {
   const ev = toCalEvent(e, calendarId);
   if (!ev) return null;
-  return { ...ev, guestCount: (e.attendees ?? []).filter((a) => !a.self).length };
+  return {
+    ...ev,
+    guestCount: (e.attendees ?? []).filter((a) => !a.self).length,
+    recurrence: e.recurrence?.length ? e.recurrence : null,
+    originalStart: parseTime(e.originalStartTime)?.at ?? null,
+  };
 }
 
 export async function getEvent(fetcher: Fetcher, token: string, calendarId: string, eventId: string): Promise<EditableEvent | null> {
@@ -162,9 +177,10 @@ export async function patchEvent(
   token: string,
   calendarId: string,
   eventId: string,
-  patch: { title?: string; start?: Date; end?: Date },
+  patch: { title?: string; start?: Date; end?: Date; recurrence?: string[] },
 ): Promise<EditableEvent | null> {
   const body = {
+    ...(patch.recurrence ? { recurrence: patch.recurrence } : {}),
     ...(patch.title !== undefined ? { summary: patch.title } : {}),
     ...(patch.start ? { start: timeBody(patch.start) } : {}),
     ...(patch.end ? { end: timeBody(patch.end) } : {}),

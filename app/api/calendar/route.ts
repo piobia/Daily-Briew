@@ -24,7 +24,7 @@ const edit = z.discriminatedUnion("op", [
     location: z.string().trim().max(300).optional(),
   }),
   z.object({ op: z.literal("update"), ref, title: z.string().trim().min(1).max(200).optional(), date: date.optional(), time: time.optional(), minutes: minutes.optional() }),
-  z.object({ op: z.literal("delete"), ref }),
+  z.object({ op: z.literal("delete"), ref, scope: z.enum(["one", "following", "all"]).optional() }),
 ]);
 
 const body = z.object({ conversationId: z.string().uuid().nullish(), edit: edit.optional() });

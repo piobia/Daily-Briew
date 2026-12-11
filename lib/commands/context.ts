@@ -109,7 +109,7 @@ export function contextText(p: {
   for (const c of aliases.calendars) lines.push(`- ${c.alias}: ${c.name}${c.primary ? " (główny)" : ""}, konto ${accountAlias(aliases, c.accountId)}`);
   if (p.upcoming.length) {
     lines.push("", "Wydarzenia od dziś do pojutrza:");
-    for (const u of p.upcoming) lines.push(`- ${u.ref}: ${shortRange(u.ev.start, u.ev.end, u.ev.allDay)} „${u.ev.title}” [${accountAlias(aliases, u.accountId)}]`);
+    for (const u of p.upcoming) lines.push(`- ${u.ref}: ${shortRange(u.ev.start, u.ev.end, u.ev.allDay)} „${u.ev.title}”${u.ev.recurringEventId ? " (cykliczne)" : ""} [${accountAlias(aliases, u.accountId)}]`);
   } else {
     lines.push("", "Od dziś do pojutrza nie ma wydarzeń w wybranych kalendarzach.");
   }

@@ -4,7 +4,7 @@ import { getSession, send } from "@/lib/client/api";
 import { CALENDAR_CHANGED_EVENT, CONVERSATION_EVENT, CONVERSATION_KEY, FOCUS_EVENT } from "@/lib/client/speech";
 import { btnPrimary, btnSecondary, card } from "./Ui";
 
-type Item = { ref: string; title: string; start: string; end: string; allDay: boolean; location: string | null; account: string; color: string };
+type Item = { ref: string; title: string; start: string; end: string; allDay: boolean; location: string | null; account: string; color: string; recurring?: boolean };
 type Target = { alias: string; name: string; account: string; color: string };
 type ActionView = { id: string; summary: string; warning: string | null; destructive: boolean; confirmationsGiven: number; status: string; result: string | null };
 type CalendarResponse = { conversationId: string; events?: Item[]; calendars?: Target[]; action: ActionView | null; note: string | null };
@@ -62,6 +62,8 @@ export function CalendarTab() {
   const [question, setQuestion] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Usuwanie wydarzenia cyklicznego: wydarzenie, dla którego pokazujemy wybór zakresu. */
+  const [scopeFor, setScopeFor] = useState<string | null>(null);
   /** Chwila ostatniego wczytania: od niej liczymy „Dziś” i „Jutro”. */
   const [clock, setClock] = useState(0);
   const csrf = useRef("");
@@ -115,6 +117,7 @@ export function CalendarTab() {
   }
 
   async function propose(edit: Record<string, unknown>) {
+    setScopeFor(null);
     setBusy(true);
     setNote(null);
     setQuestion(null);
@@ -271,7 +274,14 @@ export function CalendarTab() {
                       <span className="h-9 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: it.color }} aria-hidden />
                       <span className="w-24 shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-400">{it.allDay ? "cały dzień" : `${local(it.start).time}–${local(it.end).time}`}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{it.title}</span>
+                        <span className="block truncate font-medium">
+                          {it.recurring && (
+                            <span className="mr-1 text-slate-400" title="Wydarzenie cykliczne" aria-label="cykliczne">
+                              ↻
+                            </span>
+                          )}
+                          {it.title}
+                        </span>
                         <span className="block truncate text-xs text-slate-500">
                           {it.account}
                           {it.location ? ` · ${it.location}` : ""}
@@ -296,12 +306,31 @@ export function CalendarTab() {
                         )}
                         <p className="text-xs text-slate-500">🎙 Asystent wie, że masz otwarte to wydarzenie: powiedz np. „przesuń to na piątek”.</p>
                         {actionCard}
-                        {!action && (
+                        {!action && scopeFor === it.ref && (
+                          <div className="space-y-2 rounded-xl bg-rose-50 p-3 dark:bg-rose-950/30">
+                            <p className="text-sm font-medium">To wydarzenie cykliczne. Co usunąć?</p>
+                            <div className="grid gap-2">
+                              <button disabled={busy} onClick={() => void propose({ op: "delete", ref: it.ref, scope: "one" })} className={btnSecondary}>
+                                Tylko to wystąpienie
+                              </button>
+                              <button disabled={busy} onClick={() => void propose({ op: "delete", ref: it.ref, scope: "following" })} className={btnSecondary}>
+                                To i następne
+                              </button>
+                              <button disabled={busy} onClick={() => void propose({ op: "delete", ref: it.ref, scope: "all" })} className={btnSecondary}>
+                                Całą serię
+                              </button>
+                              <button disabled={busy} onClick={() => setScopeFor(null)} className="py-1 text-sm text-slate-500">
+                                Anuluj
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        {!action && scopeFor !== it.ref && (
                           <div className="grid grid-cols-2 gap-2">
                             <button disabled={busy} onClick={() => saveChange(it)} className={btnPrimary}>
                               Zapisz zmianę
                             </button>
-                            <button disabled={busy} onClick={() => void propose({ op: "delete", ref: it.ref })} className="rounded-xl border border-rose-300 px-4 py-2.5 text-rose-700 disabled:opacity-50 dark:border-rose-800 dark:text-rose-400">
+                            <button disabled={busy} onClick={() => (it.recurring ? setScopeFor(it.ref) : void propose({ op: "delete", ref: it.ref }))} className="rounded-xl border border-rose-300 px-4 py-2.5 text-rose-700 disabled:opacity-50 dark:border-rose-800 dark:text-rose-400">
                               Usuń
                             </button>
                           </div>

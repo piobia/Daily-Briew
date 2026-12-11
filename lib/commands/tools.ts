@@ -105,7 +105,13 @@ const schemas = {
     end: isoOffset.optional().describe("Nowy koniec, ISO 8601 z przesunięciem strefy"),
     durationMinutes: z.number().int().min(5).max(1440).optional().describe("Nowa długość w minutach"),
   }),
-  delete_event: z.object({ ref: ref.describe("Odnośnik wydarzenia, np. e2") }),
+  delete_event: z.object({
+    ref: ref.describe("Odnośnik wydarzenia, np. e2"),
+    scope: z
+      .enum(["one", "following", "all"])
+      .optional()
+      .describe("Tylko dla wydarzeń cyklicznych: one = tylko to wystąpienie, following = to i następne, all = cała seria"),
+  }),
   create_reply_draft: z.object({
     ref: ref.describe("Odnośnik maila, np. m1"),
     body: z.string().trim().min(1).max(4000).describe("Treść odpowiedzi po polsku, bez podpisu i bez cytatu"),
@@ -139,7 +145,8 @@ const descriptions: Record<ToolName, string> = {
   create_event:
     "PROPONUJE nowe wydarzenie, także cykliczne (pole repeat, np. we wtorki i czwartki). Nic nie zapisuje: użytkownik musi potwierdzić. Bez gości i zaproszeń. Bez konta i kalendarza: konto ostatnio użyte w rozmowie albo pierwsze (widać je w propozycji). Bez długości: 60 minut.",
   update_event: "PROPONUJE zmianę godziny, długości albo tytułu wydarzenia. Nic nie zapisuje: użytkownik musi potwierdzić.",
-  delete_event: "PROPONUJE usunięcie wydarzenia. Nic nie usuwa: użytkownik musi potwierdzić dwa razy.",
+  delete_event:
+    "PROPONUJE usunięcie wydarzenia. Nic nie usuwa: użytkownik musi potwierdzić dwa razy. Wydarzenie cykliczne (oznaczone „cykliczne”) wymaga pola scope: najpierw zapytaj, czy usunąć tylko to wystąpienie, to i następne, czy całą serię.",
   create_reply_draft:
     "PROPONUJE wersję roboczą odpowiedzi na mail. Nic nie wysyła: wersja robocza trafia do Gmaila dopiero po potwierdzeniu, a wysłać może tylko użytkownik.",
   review_next_mail:
@@ -436,7 +443,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     return {
       content: evs
         .filter((e) => !e.ev.declined)
-        .map((e) => `${eventRef(ctx.refs, e.ev, e.accountId)}: ${shortRange(e.ev.start, e.ev.end, e.ev.allDay)} „${e.ev.title}” [${accountAlias(ctx.aliases, e.accountId)}]`)
+        .map((e) => `${eventRef(ctx.refs, e.ev, e.accountId)}: ${shortRange(e.ev.start, e.ev.end, e.ev.allDay)} „${e.ev.title}”${e.ev.recurringEventId ? " (cykliczne)" : ""} [${accountAlias(ctx.aliases, e.accountId)}]`)
         .join("\n"),
     };
   },
@@ -562,9 +569,29 @@ const handlers: { [N in ToolName]: Handler<N> } = {
       throw e;
     });
     if (!current) return err("To wydarzenie już nie istnieje.");
-    const summary = `Usunąć „${current.title}” (${plRange(current.start, current.end, current.allDay)}) z kalendarza ${account.label}`;
+    const when = plRange(current.start, current.end, current.allDay);
     const warning = current.guestCount ? "To spotkanie ma gości. Nie dostaną powiadomienia." : null;
-    return propose(ctx, "delete_event", account.id, { calendarId: r.calendarId, eventId: r.eventId }, summary, warning);
+    // Wydarzenie główne serii (bez rozwinięcia na wystąpienia) traktujemy jak całą serię.
+    const seriesId = current.recurringEventId ?? (current.recurrence ? current.id : null);
+    if (!seriesId) {
+      const summary = `Usunąć „${current.title}” (${when}) z kalendarza ${account.label}`;
+      return propose(ctx, "delete_event", account.id, { calendarId: r.calendarId, eventId: r.eventId }, summary, warning);
+    }
+    const scope = current.recurringEventId ? i.scope : "all";
+    if (!scope) {
+      return {
+        content: `„${current.title}” (${when}) to wydarzenie cykliczne. Zapytaj krótko: usunąć tylko to wystąpienie, to i następne, czy całą serię? Potem wywołaj delete_event z tym samym ref i polem scope (one, following albo all).`,
+      };
+    }
+    const from = current.originalStart ?? current.start;
+    const base = { calendarId: r.calendarId, eventId: r.eventId, scope, seriesId, from: from.toISOString(), allDay: current.allDay ? "1" : null };
+    const summary =
+      scope === "one"
+        ? `Usunąć tylko to wystąpienie „${current.title}” (${when}) z kalendarza ${account.label}; reszta serii zostaje`
+        : scope === "following"
+          ? `Usunąć „${current.title}” od ${when} i wszystkie następne wystąpienia z kalendarza ${account.label}; wcześniejsze zostają`
+          : `Usunąć całą serię „${current.title}” (wszystkie wystąpienia, także przeszłe) z kalendarza ${account.label}`;
+    return propose(ctx, "delete_event", account.id, base, summary, warning);
   },
 
   async create_reply_draft(ctx, i) {
