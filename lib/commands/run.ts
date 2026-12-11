@@ -38,6 +38,8 @@ export type CommandModelCall = (req: {
   messages: Message[];
   tools: CommandTools[];
   container?: string | null;
+  /** Strumień: kolejne kawałki tekstu odpowiedzi, zanim model skończy (lektor zaczyna od pierwszego zdania). */
+  onText?: (delta: string) => void;
 }) => Promise<CommandModelResponse>;
 
 /**
@@ -54,7 +56,7 @@ export const COMMAND_TOOLS: CommandTools[] = [...TOOL_DEFS, WEB_SEARCH];
 
 export function anthropicCommandCall(apiKey: string): CommandModelCall {
   const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 40_000 });
-  return async ({ model, system, messages, tools, container }) => {
+  return async ({ model, system, messages, tools, container, onText }) => {
     const params = {
       model,
       ...(container ? { container } : {}),
@@ -67,6 +69,11 @@ export function anthropicCommandCall(apiKey: string): CommandModelCall {
       // Asystent głosowy: niski wysiłek myślenia, żeby odpowiedź przyszła w 2–4 sekundy.
       output_config: { effort: "low" },
     };
+    if (onText) {
+      const stream = client.messages.stream(params as unknown as Anthropic.MessageStreamParams);
+      stream.on("text", (delta) => onText(delta));
+      return (await stream.finalMessage()) as unknown as CommandModelResponse;
+    }
     const res = await client.messages.create(params as unknown as Anthropic.MessageCreateParamsNonStreaming);
     return res as unknown as CommandModelResponse;
   };
@@ -244,7 +251,7 @@ const STATUS_PL: Record<string, string> = {
  */
 export async function runCommand(
   deps: RunDeps,
-  p: { sessionHash: string; text: string; conversationId?: string | null; now: Date; focus?: string | null },
+  p: { sessionHash: string; text: string; conversationId?: string | null; now: Date; focus?: string | null; onText?: (delta: string) => void },
 ): Promise<CommandResult> {
   const { stores } = deps;
   const now = p.now;
@@ -317,6 +324,18 @@ export async function runCommand(
   const model = settings.assistantModel;
   const started = Date.now();
   const prepMs = started - t0;
+  // Tekst kolejnych kroków (np. „Sprawdzam.” przed narzędziem, potem odpowiedź) oddzielamy spacją.
+  let streamed = false;
+  let stepHasText = false;
+  const emit = p.onText
+    ? (delta: string) => {
+        if (!delta) return;
+        if (!stepHasText && streamed) p.onText!(" ");
+        stepHasText = true;
+        streamed = true;
+        p.onText!(delta);
+      }
+    : undefined;
   const modelMs: number[] = [];
   let toolsMs = 0;
   let container: string | null = null;
@@ -327,21 +346,22 @@ export async function runCommand(
     if (steps > 0 && Date.now() - started > STEP_BUDGET_MS) break;
     steps++;
     let res: CommandModelResponse;
+    stepHasText = false;
     const m0 = Date.now();
     try {
-      res = await deps.modelCall({ model, system, messages, tools, container });
+      res = await deps.modelCall({ model, system, messages, tools, container, onText: emit });
     } catch (e) {
       if (!isBadRequest(e)) throw e;
       try {
         // Wyszukiwarka wyłączona w organizacji Anthropic (albo inny problem z nią): dalej bez niej.
         tools = TOOL_DEFS;
-        res = await deps.modelCall({ model, system, messages, tools, container });
+        res = await deps.modelCall({ model, system, messages, tools, container, onText: emit });
       } catch (e2) {
         // Historia, której API nie przyjmuje: zaczynamy rozmowę od tego polecenia, zamiast blokować ją na stałe.
         if (!isBadRequest(e2) || steps > 1 || messages.length <= 1) throw e2;
         messages = [messages[messages.length - 1]];
         tools = COMMAND_TOOLS;
-        res = await deps.modelCall({ model, system, messages, tools, container });
+        res = await deps.modelCall({ model, system, messages, tools, container, onText: emit });
       }
     }
     modelMs.push(Date.now() - m0);

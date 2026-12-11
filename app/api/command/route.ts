@@ -40,8 +40,8 @@ export async function POST(req: NextRequest) {
   const started = Date.now();
   const cold = !served;
   served = true;
-  try {
-    const r = await runCommand(deps, { sessionHash: g.hash, text: parsed.data.text, conversationId: parsed.data.conversationId, focus: parsed.data.focus, now: new Date() });
+  const input = { sessionHash: g.hash, text: parsed.data.text, conversationId: parsed.data.conversationId, focus: parsed.data.focus, now: new Date() };
+  const finish = (r: Awaited<ReturnType<typeof runCommand>>) => {
     const t = r.timing;
     log("INFO", "command.done", {
       count: r.actions.length,
@@ -54,9 +54,36 @@ export async function POST(req: NextRequest) {
       model: t.model,
       cold,
     });
-    return NextResponse.json({ ...r, timing: { ...t, cold } }, { headers: { "Cache-Control": "private, no-store" } });
+    return { ...r, timing: { ...t, cold } };
+  };
+  const fail = (err: unknown) => log("ERROR", "command.error", { durationMs: Date.now() - started, ...errorFields(err), ...apiReason(err) });
+
+  // Strumień (NDJSON): tekst odpowiedzi kawałkami, a na końcu cały wynik. Lektor zaczyna od pierwszego zdania.
+  if ((req.headers.get("accept") ?? "").includes("application/x-ndjson")) {
+    const enc = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(ctrl) {
+        const line = (o: unknown) => ctrl.enqueue(enc.encode(`${JSON.stringify(o)}\n`));
+        try {
+          const r = await runCommand(deps, { ...input, onText: (d) => line({ t: "text", d }) });
+          line({ t: "done", r: finish(r) });
+        } catch (err) {
+          fail(err);
+          line({ t: "error", status: 502 });
+        }
+        ctrl.close();
+      },
+    });
+    return new Response(stream, {
+      headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" },
+    });
+  }
+
+  try {
+    const r = await runCommand(deps, input);
+    return NextResponse.json(finish(r), { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
-    log("ERROR", "command.error", { durationMs: Date.now() - started, ...errorFields(err), ...apiReason(err) });
+    fail(err);
     return jsonError(502, "command-failed");
   }
 }
