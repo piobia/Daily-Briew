@@ -228,6 +228,18 @@ export async function captureServer(maxMs: number, csrfToken: string): Promise<C
   };
 }
 
+/**
+ * Jedno wysłuchanie poza rozmową z asystentem (np. „Dodaj notatkę” w trybie jazdy).
+ * Ten sam sposób rozpoznawania co w rozmowie: na urządzeniu, a gdy się nie da, Speech-to-Text w Twoim GCP.
+ * null = ta przeglądarka nie nagrywa.
+ */
+export async function listenOnce(maxMs: number, csrfToken: string): Promise<Capture | null> {
+  const m = await detectMode();
+  if (m === "local") return captureLocal(maxMs);
+  if (m === "server" || m === "downloadable") return captureServer(maxMs, csrfToken);
+  return null;
+}
+
 /** Odpowiedzi czyta lektor briefu (Speechify przez serwer, klucz zostaje na serwerze); głos telefonu tylko awaryjnie. */
 /** Szybkość mowy asystenta (ustawiana w nagłówku, wspólna dla wszystkich zakładek). */
 export const RATE_KEY = "brief.speech-rate";
