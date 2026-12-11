@@ -21,3 +21,50 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 }
+
+/* Kula trybu rozmowy: oddycha, gdy słucha; kręci się, gdy myśli; faluje, gdy mówi. */
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(0.94);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+@keyframes orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes orb-talk {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(1.1, 0.95);
+  }
+  50% {
+    transform: scale(0.96, 1.08);
+  }
+  75% {
+    transform: scale(1.06, 0.98);
+  }
+}
+.orb-listening {
+  animation: orb-breathe 1.6s ease-in-out infinite;
+}
+.orb-thinking {
+  animation: orb-spin 1.4s linear infinite;
+}
+.orb-speaking {
+  animation: orb-talk 0.9s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .orb-listening,
+  .orb-thinking,
+  .orb-speaking {
+    animation: none;
+  }
+}

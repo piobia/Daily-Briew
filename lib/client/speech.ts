@@ -549,6 +549,15 @@ export function yesNo(text: string): "yes" | "no" | null {
   return null;
 }
 
+/** Krótkie „koniec”, „zakończ”, „dziękuję, to wszystko”: koniec rozmowy głosowej (bez wysyłania do Claude). */
+export function endIntent(text: string): boolean {
+  const words = text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+  if (!words.length || words.length > 4) return false;
+  const set = new Set(words);
+  if (["koniec", "zakończ", "zakończmy", "kończymy", "wystarczy"].some((w) => set.has(w))) return true;
+  return set.has("to") && set.has("wszystko");
+}
+
 /** Wstawienie polecenia z briefu („Proponowane działania”) do paska komend. */
 export const COMMAND_EVENT = "brief:command";
 /** Ekran jazdy: „Maile” (następny mail na karcie asystenta) i „Stop” (ucina rozmowę i mowę). */
