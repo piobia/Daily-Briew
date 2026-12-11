@@ -26,7 +26,7 @@ export function clearCookieHeader(secure = true): string {
 export async function createSession(
   store: SessionStore,
   cfg: AppConfig,
-  init: { stage: Stage; email?: string | null; oauth?: SessionRecord["oauth"] },
+  init: { stage: Stage; email?: string | null; uid?: string | null; oauth?: SessionRecord["oauth"] },
   now = new Date(),
 ): Promise<{ id: string; hash: string; record: SessionRecord }> {
   const id = randomToken();
@@ -35,6 +35,7 @@ export async function createSession(
   const record: SessionRecord = {
     stage: init.stage,
     email: init.email ?? null,
+    uid: init.uid ?? null,
     csrfToken: randomToken(24),
     oauth: init.oauth ?? null,
     webauthn: null,
@@ -76,7 +77,7 @@ export async function rotateSession(
   store: SessionStore,
   cfg: AppConfig,
   oldHash: string,
-  next: { stage: Stage; email: string | null },
+  next: { stage: Stage; email: string | null; uid?: string | null },
   now = new Date(),
 ): Promise<{ id: string; hash: string; record: SessionRecord }> {
   await store.delete(oldHash);

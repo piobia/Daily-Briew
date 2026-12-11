@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { MeetingAnswer } from "@/components/MeetingAnswer";
 import { publicMeeting } from "@/lib/meeting/request";
-import { getStores } from "@/lib/store";
+import { getHub } from "@/lib/store";
+import { getConfig } from "@/lib/config";
+import { storesForMeetingToken } from "@/lib/meeting/public-stores";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Wybierz termin spotkania", robots: { index: false, follow: false } };
@@ -9,7 +11,8 @@ export const metadata: Metadata = { title: "Wybierz termin spotkania", robots: {
 /** Strona dla osoby zaproszonej: bez logowania, dostęp tylko przez token z linku. */
 export default async function MeetingAnswerPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const m = await publicMeeting(getStores(), token, new Date());
+  const stores = await storesForMeetingToken(getHub(), getConfig(), token);
+  const m = stores ? await publicMeeting(stores, token, new Date()) : null;
   return (
     <div className="mx-auto max-w-lg space-y-5">
       {!m ? (

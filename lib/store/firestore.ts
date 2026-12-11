@@ -1,4 +1,4 @@
-import { Firestore, Timestamp } from "@google-cloud/firestore";
+import { Firestore, Timestamp, type CollectionReference, type DocumentReference } from "@google-cloud/firestore";
 import type { BriefRecord } from "../brief/types";
 import {
   withDefaults,
@@ -14,6 +14,14 @@ import {
   type PasskeyRecord,
   type BriefStore,
   type PasskeyStore,
+  type GlobalPasskeyStore,
+  type GlobalStores,
+  type DataHub,
+  type DataLayout,
+  type LayoutStore,
+  type MeetingIndexStore,
+  type UserRecord,
+  type UserStore,
   type PushStore,
   type RateLimitStore,
   type PushSubscriptionRecord,
@@ -31,6 +39,10 @@ import {
   type PendingActionRecord,
   type PendingActionStore,
 } from "./types";
+import { layeredHub, scopedPasskeys } from "./hub";
+
+/** Miejsce kolekcji użytkownika: cała baza (układ „legacy”) albo dokument users/{uid}. */
+type Root = Firestore | DocumentReference;
 
 /** Zamienia Timestampy Firestore z powrotem na Date (rekurencyjnie, płytko po obiektach). */
 function revive<T>(value: unknown): T {
@@ -45,10 +57,10 @@ function revive<T>(value: unknown): T {
 }
 
 /** Usuwa wszystkie dokumenty kolekcji partiami po 400 („Wyczyść wszystko”). */
-async function clearCollection(db: Firestore, name: string): Promise<number> {
+async function clearCollection(db: Firestore, col: CollectionReference): Promise<number> {
   let total = 0;
   for (;;) {
-    const snap = await db.collection(name).limit(400).get();
+    const snap = await col.limit(400).get();
     if (snap.empty) return total;
     const batch = db.batch();
     for (const d of snap.docs) batch.delete(d.ref);
@@ -77,7 +89,7 @@ class FirestoreSessionStore implements SessionStore {
   }
 }
 
-class FirestorePasskeyStore implements PasskeyStore {
+class FirestorePasskeyStore implements GlobalPasskeyStore {
   constructor(private db: Firestore) {}
   private col() {
     return this.db.collection("passkeys");
@@ -96,12 +108,18 @@ class FirestorePasskeyStore implements PasskeyStore {
   async updateCounter(id: string, counter: number) {
     await this.col().doc(id).update({ counter });
   }
+  async listFor(uid: string, includeLegacy: boolean) {
+    return (await this.list()).filter((p) => p.uid === uid || (includeLegacy && !p.uid));
+  }
 }
 
 class FirestoreAccountStore implements AccountStore {
-  constructor(private db: Firestore) {}
+  constructor(
+    private db: Firestore,
+    private root: Root,
+  ) {}
   private col() {
-    return this.db.collection("accounts");
+    return this.root.collection("accounts");
   }
   async list() {
     const snap = await this.col().orderBy("createdAt").get();
@@ -123,9 +141,12 @@ class FirestoreAccountStore implements AccountStore {
 }
 
 class FirestoreSettingsStore implements SettingsStore {
-  constructor(private db: Firestore) {}
+  constructor(
+    private db: Firestore,
+    private root: Root,
+  ) {}
   private ref() {
-    return this.db.collection("config").doc("settings");
+    return this.root.collection("config").doc("settings");
   }
   async get(): Promise<Settings> {
     const snap = await this.ref().get();
@@ -143,11 +164,14 @@ const ALREADY_EXISTS = 6;
 
 class FirestoreRunStore implements RunStore {
   async clear() {
-    return clearCollection(this.db, "runs");
+    return clearCollection(this.db, this.root.collection("runs"));
   }
-  constructor(private db: Firestore) {}
+  constructor(
+    private db: Firestore,
+    private root: Root,
+  ) {}
   private ref(id: string) {
-    return this.db.collection("runs").doc(id);
+    return this.root.collection("runs").doc(id);
   }
   async create(rec: RunRecord) {
     try {
@@ -181,11 +205,14 @@ class FirestoreRunStore implements RunStore {
 
 class FirestoreBriefStore implements BriefStore {
   async clear() {
-    return clearCollection(this.db, "briefs");
+    return clearCollection(this.db, this.root.collection("briefs"));
   }
-  constructor(private db: Firestore) {}
+  constructor(
+    private db: Firestore,
+    private root: Root,
+  ) {}
   private col() {
-    return this.db.collection("briefs");
+    return this.root.collection("briefs");
   }
   async create(rec: BriefRecord) {
     await this.col().doc(rec.id).create(rec);
@@ -211,11 +238,11 @@ class FirestoreBriefStore implements BriefStore {
 
 class FirestoreDocs<T extends { id: string }> {
   constructor(
-    private db: Firestore,
+    private root: Root,
     private name: string,
   ) {}
   protected col() {
-    return this.db.collection(this.name);
+    return this.root.collection(this.name);
   }
   async list() {
     const snap = await this.col().orderBy("createdAt").get();
@@ -238,11 +265,14 @@ class FirestoreDocs<T extends { id: string }> {
 
 class FirestorePendingActionStore implements PendingActionStore {
   async clear() {
-    return clearCollection(this.db, "pendingActions");
+    return clearCollection(this.db, this.root.collection("pendingActions"));
   }
-  constructor(private db: Firestore) {}
+  constructor(
+    private db: Firestore,
+    private root: Root,
+  ) {}
   private ref(id: string) {
-    return this.db.collection("pendingActions").doc(id);
+    return this.root.collection("pendingActions").doc(id);
   }
   async create(rec: PendingActionRecord) {
     await this.ref(rec.id).create(rec);
@@ -269,11 +299,14 @@ class FirestorePendingActionStore implements PendingActionStore {
 
 class FirestoreConversationStore implements ConversationStore {
   async clear() {
-    return clearCollection(this.db, "conversations");
+    return clearCollection(this.db, this.root.collection("conversations"));
   }
-  constructor(private db: Firestore) {}
+  constructor(
+    private db: Firestore,
+    private root: Root,
+  ) {}
   private ref(id: string) {
-    return this.db.collection("conversations").doc(id);
+    return this.root.collection("conversations").doc(id);
   }
   async get(id: string) {
     const snap = await this.ref(id).get();
@@ -301,10 +334,13 @@ class FirestoreRateLimitStore implements RateLimitStore {
 
 /** notices/{id}: create() nie powiedzie się, gdy znacznik już jest. TTL kasuje stare (expireAt). */
 class FirestoreNoticeStore implements NoticeStore {
-  constructor(private db: Firestore) {}
+  constructor(
+    private db: Firestore,
+    private root: Root,
+  ) {}
   async claim(id: string, expireAt: Date) {
     try {
-      await this.db.collection("notices").doc(id).create({ expireAt });
+      await this.root.collection("notices").doc(id).create({ expireAt });
       return true;
     } catch (err) {
       if ((err as { code?: number }).code === ALREADY_EXISTS) return false;
@@ -330,22 +366,111 @@ export function firestore(): Firestore {
   return db;
 }
 
-export function firestoreStores(instance: Firestore = firestore()): Stores {
+class FirestoreUserStore implements UserStore {
+  constructor(private db: Firestore) {}
+  private col() {
+    return this.db.collection("users");
+  }
+  async get(id: string) {
+    const snap = await this.col().doc(id).get();
+    return snap.exists ? { ...revive<UserRecord>(snap.data()), id: snap.id } : null;
+  }
+  async findByEmail(email: string) {
+    const snap = await this.col().where("emails", "array-contains", email.trim().toLowerCase()).limit(1).get();
+    return snap.empty ? null : { ...revive<UserRecord>(snap.docs[0].data()), id: snap.docs[0].id };
+  }
+  async list() {
+    const snap = await this.col().get();
+    return snap.docs.map((d) => ({ ...revive<UserRecord>(d.data()), id: d.id }));
+  }
+  async put(rec: UserRecord) {
+    await this.col().doc(rec.id).set(rec);
+  }
+}
+
+class FirestoreMeetingIndexStore implements MeetingIndexStore {
+  constructor(private db: Firestore) {}
+  async get(tokenHash: string) {
+    const snap = await this.db.collection("meetingIndex").doc(tokenHash).get();
+    return snap.exists ? ((snap.data()?.uid as string | undefined) ?? null) : null;
+  }
+  async put(tokenHash: string, uid: string, expireAt: Date) {
+    await this.db.collection("meetingIndex").doc(tokenHash).set({ uid, expireAt });
+  }
+}
+
+/** meta/layout: przełącznik układu danych (ustawia go skrypt migracji). */
+class FirestoreLayoutStore implements LayoutStore {
+  constructor(private db: Firestore) {}
+  async get() {
+    const snap = await this.db.collection("meta").doc("layout").get();
+    const v = snap.exists ? snap.data()?.layout : null;
+    return v === "legacy" || v === "users" ? (v as DataLayout) : null;
+  }
+  async set(layout: DataLayout) {
+    await this.db.collection("meta").doc("layout").set({ layout, updatedAt: new Date() });
+  }
+}
+
+/** Magazyny jednego użytkownika pod wskazanym korzeniem (cała baza albo users/{uid}). */
+function userStores(db: Firestore, root: Root, global: GlobalStores, passkeys: PasskeyStore): Stores {
   return {
-    sessions: new FirestoreSessionStore(instance),
-    passkeys: new FirestorePasskeyStore(instance),
-    accounts: new FirestoreAccountStore(instance),
-    settings: new FirestoreSettingsStore(instance),
-    runs: new FirestoreRunStore(instance),
-    briefs: new FirestoreBriefStore(instance),
-    slots: new FirestoreDocs<SlotRecord>(instance, "slots") as SlotStore,
-    actions: new FirestorePendingActionStore(instance),
-    conversations: new FirestoreConversationStore(instance),
-    push: new FirestoreDocs<PushSubscriptionRecord>(instance, "pushSubscriptions") as PushStore,
-    limits: new FirestoreRateLimitStore(instance),
-    notices: new FirestoreNoticeStore(instance),
-    meetings: new FirestoreDocs<MeetingRecord>(instance, "meetings") as MeetingStore,
-    notes: new FirestoreDocs<NoteRecord>(instance, "notes") as NoteStore,
-    timings: new FirestoreDocs<TimingRecord>(instance, "timings") as TimingStore,
+    sessions: global.sessions,
+    limits: global.limits,
+    passkeys,
+    accounts: new FirestoreAccountStore(db, root),
+    settings: new FirestoreSettingsStore(db, root),
+    runs: new FirestoreRunStore(db, root),
+    briefs: new FirestoreBriefStore(db, root),
+    slots: new FirestoreDocs<SlotRecord>(root, "slots") as SlotStore,
+    actions: new FirestorePendingActionStore(db, root),
+    conversations: new FirestoreConversationStore(db, root),
+    push: new FirestoreDocs<PushSubscriptionRecord>(root, "pushSubscriptions") as PushStore,
+    notices: new FirestoreNoticeStore(db, root),
+    meetings: new FirestoreDocs<MeetingRecord>(root, "meetings") as MeetingStore,
+    notes: new FirestoreDocs<NoteRecord>(root, "notes") as NoteStore,
+    timings: new FirestoreDocs<TimingRecord>(root, "timings") as TimingStore,
   };
+}
+
+export function firestoreGlobalStores(db: Firestore): GlobalStores {
+  return {
+    sessions: new FirestoreSessionStore(db),
+    limits: new FirestoreRateLimitStore(db),
+    passkeys: new FirestorePasskeyStore(db),
+    users: new FirestoreUserStore(db),
+    meetingIndex: new FirestoreMeetingIndexStore(db),
+    layout: new FirestoreLayoutStore(db),
+  };
+}
+
+/** Wszystkie kolekcje użytkownika (do migracji i usuwania konta). */
+export const USER_COLLECTIONS = [
+  "accounts",
+  "config",
+  "runs",
+  "briefs",
+  "slots",
+  "pendingActions",
+  "conversations",
+  "pushSubscriptions",
+  "notices",
+  "meetings",
+  "notes",
+  "timings",
+] as const;
+
+export function firestoreHub(db: Firestore = firestore(), opts: { defaultLayout: DataLayout; layoutCacheMs?: number }): DataHub {
+  const global = firestoreGlobalStores(db);
+  return layeredHub(global, opts, (uid, layout, user) =>
+    layout === "legacy"
+      ? userStores(db, db, global, global.passkeys)
+      : userStores(db, db.collection("users").doc(uid), global, scopedPasskeys(global.passkeys, uid, user.role === "owner")),
+  );
+}
+
+/** Tylko testy integracyjne (emulator): stare kolekcje jak przed etapem wielu użytkowników. */
+export function firestoreStores(instance: Firestore = firestore()): Stores {
+  const global = firestoreGlobalStores(instance);
+  return userStores(instance, instance, global, global.passkeys);
 }

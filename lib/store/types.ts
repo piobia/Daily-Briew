@@ -20,6 +20,11 @@ export type WebAuthnPending = {
 export type SessionRecord = {
   stage: Stage;
   email: string | null;
+  /**
+   * Użytkownik aplikacji, do którego należy sesja (od etapu wielu użytkowników).
+   * Starsze sesje go nie mają: bramka ustala go wtedy z adresu albo przypisuje właścicielowi.
+   */
+  uid?: string | null;
   csrfToken: string;
   oauth: OAuthPending | null;
   webauthn: WebAuthnPending | null;
@@ -31,6 +36,8 @@ export type SessionRecord = {
 
 export type PasskeyRecord = {
   id: string; // credential ID (base64url)
+  /** Właściciel passkeya. Brak w passkeyach sprzed etapu wielu użytkowników = właściciel aplikacji. */
+  uid?: string;
   publicKey: string; // base64url
   counter: number;
   transports: string[];
@@ -255,6 +262,61 @@ export interface PushStore {
   put(rec: PushSubscriptionRecord): Promise<void>;
   update(id: string, patch: Partial<PushSubscriptionRecord>): Promise<void>;
   delete(id: string): Promise<void>;
+}
+
+/** Użytkownik aplikacji (przestrzeń users/{id}). Adresy służą tylko do logowania. */
+export type UserRecord = {
+  id: string;
+  /** Adresy logowania przypisane do tego użytkownika (małymi literami). */
+  emails: string[];
+  role: "owner" | "user";
+  /** Flagi funkcji. pers = pełna wersja aplikacji (dziś tylko właściciel). */
+  features: { pers: boolean };
+  createdAt: Date;
+};
+
+export interface UserStore {
+  get(id: string): Promise<UserRecord | null>;
+  findByEmail(email: string): Promise<UserRecord | null>;
+  list(): Promise<UserRecord[]>;
+  put(rec: UserRecord): Promise<void>;
+}
+
+/** Passkeye leżą we wspólnej kolekcji (logowanie samym passkeyem nie zna jeszcze użytkownika). */
+export interface GlobalPasskeyStore extends PasskeyStore {
+  listFor(uid: string, includeLegacy: boolean): Promise<PasskeyRecord[]>;
+}
+
+/** Skrót tokenu z linku do spotkania → użytkownik, do którego należy prośba (strona publiczna). */
+export interface MeetingIndexStore {
+  get(tokenHash: string): Promise<string | null>;
+  put(tokenHash: string, uid: string, expireAt: Date): Promise<void>;
+}
+
+/** Układ danych: legacy = stare kolekcje na najwyższym poziomie (jeden użytkownik), users = users/{uid}/…. */
+export type DataLayout = "legacy" | "users";
+export interface LayoutStore {
+  get(): Promise<DataLayout | null>;
+  set(layout: DataLayout): Promise<void>;
+}
+
+/** Magazyny wspólne dla wszystkich użytkowników. Nie zawierają treści żadnego użytkownika. */
+export type GlobalStores = {
+  sessions: SessionStore;
+  limits: RateLimitStore;
+  passkeys: GlobalPasskeyStore;
+  users: UserStore;
+  meetingIndex: MeetingIndexStore;
+  layout: LayoutStore;
+};
+
+/**
+ * Dostęp do danych. Magazyny konkretnego użytkownika daje wyłącznie forUser(uid),
+ * a uid pochodzi zawsze z sesji albo z zadania podpisanego przez Google, nigdy od klienta.
+ */
+export interface DataHub {
+  global: GlobalStores;
+  forUser(uid: string): Promise<Stores>;
 }
 
 export type Stores = {

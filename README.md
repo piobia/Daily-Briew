@@ -24,7 +24,8 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 12. [Przypomnienia: maile bez odpowiedzi, notatka przed spotkaniem, brief tygodniowy](#przypomnienia-maile-bez-odpowiedzi-notatka-przed-spotkaniem-brief-tygodniowy)
 13. [Kopie zapasowe i odtworzenie](#kopie-zapasowe-i-odtworzenie)
 14. [Środowisko testowe](#środowisko-testowe)
-15. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+15. [Wielu użytkowników: dane każdego osobno](#wielu-użytkowników-dane-każdego-osobno-etap-2a)
+16. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
@@ -416,6 +417,21 @@ Uruchomienie (raz):
 5. GitHub → Settings → Secrets and variables → Actions → Variables: dodaj `GCP_TEST_WIF_PROVIDER` i `GCP_TEST_DEPLOYER_SA` z `terraform output test_env`.
 
 Logowanie na teście: te same adresy co na produkcji, osobny passkey (inna domena). Skrzynki podłączasz na teście osobno; dane testu nie mieszają się z produkcją. Konto `biuro@certisec.net` wymaga na teście dodania klienta TEST jako zaufanego w konsoli administratora Workspace (jak w kroku 5 wdrożenia), więc do testów wystarczy `pbiadun@gmail.com`.
+
+## Wielu użytkowników: dane każdego osobno (etap 2a)
+
+Dane użytkownika leżą w `users/{uid}/…` (konta, ustawienia, briefy, notatki, spotkania itd.). Każde żądanie bierze `uid` wyłącznie z sesji, nigdy od przeglądarki; inny użytkownik nie odczyta ani nie zmieni cudzych danych (sprawdzają to testy `tests/unit/multiuser.test.ts`). Właściciel aplikacji ma stały identyfikator `owner`, oba Twoje adresy logują do tego samego konta, a flaga `features.pers` oznacza pełną wersję.
+
+Który układ działa, decyduje dokument `meta/layout` w bazie (`legacy` = stare kolekcje, `users` = nowy). Bez niego: zmienna `DATA_LAYOUT_DEFAULT` (produkcja: `legacy`, test: `users`).
+
+Przeniesienie produkcji (robi kopię zapasową, kopiuje dane, przypisuje passkeye i sesje do Ciebie, przełącza aplikację; bez ponownego logowania i podłączania skrzynek):
+
+```powershell
+npm run migrate:users -- --dry-run
+npm run migrate:users
+```
+
+Wycofanie (aplikacja wraca do starych kolekcji, zmiany zrobione po migracji są kopiowane z powrotem): `npm run migrate:users -- --rollback`. Stan: `npm run migrate:users -- --status`. Stare kolekcje zostają nietknięte; usuniemy je osobnym krokiem, gdy nowy układ będzie sprawdzony.
 
 ## Rozwiązywanie problemów
 

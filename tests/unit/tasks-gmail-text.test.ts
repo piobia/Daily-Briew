@@ -37,19 +37,19 @@ describe("Cloud Tasks", () => {
 
   it("zadanie woła /api/internal/generate z tokenem OIDC konta invoker, nazwa z klucza przebiegu", async () => {
     const f = fakeAuth();
-    await cloudTasksEnqueue(cfg, f.auth)({ runId: "manual_202612091200" });
+    await cloudTasksEnqueue(cfg, f.auth)({ runId: "manual_202612091200", uid: "owner" });
     const t = f.sent[0];
     expect(t.url).toBe("https://cloudtasks.googleapis.com/v2/projects/p/locations/europe-central2/queues/brief-generate/tasks");
-    expect(t.data.task.name).toMatch(/\/tasks\/manual_202612091200$/);
+    expect(t.data.task.name).toMatch(/\/tasks\/owner_manual_202612091200$/);
     expect(t.data.task.httpRequest.url).toBe(`${cfg.targetOrigin}/api/internal/generate`);
     expect(t.data.task.httpRequest.oidcToken).toEqual({ serviceAccountEmail: cfg.invokerEmail, audience: cfg.targetOrigin });
-    expect(JSON.parse(Buffer.from(t.data.task.httpRequest.body, "base64").toString())).toEqual({ runId: "manual_202612091200" });
+    expect(JSON.parse(Buffer.from(t.data.task.httpRequest.body, "base64").toString())).toEqual({ runId: "manual_202612091200", uid: "owner" });
   });
 
   it("duplikat jest w porządku, brak kolejki lub uprawnień to QueueUnavailableError", async () => {
-    await expect(cloudTasksEnqueue(cfg, fakeAuth(409).auth)({ runId: "a" })).resolves.toBeUndefined();
-    await expect(cloudTasksEnqueue(cfg, fakeAuth(403).auth)({ runId: "a" })).rejects.toBeInstanceOf(QueueUnavailableError);
-    await expect(cloudTasksEnqueue(cfg, fakeAuth(500).auth)({ runId: "a" })).rejects.not.toBeInstanceOf(QueueUnavailableError);
+    await expect(cloudTasksEnqueue(cfg, fakeAuth(409).auth)({ runId: "a", uid: "owner" })).resolves.toBeUndefined();
+    await expect(cloudTasksEnqueue(cfg, fakeAuth(403).auth)({ runId: "a", uid: "owner" })).rejects.toBeInstanceOf(QueueUnavailableError);
+    await expect(cloudTasksEnqueue(cfg, fakeAuth(500).auth)({ runId: "a", uid: "owner" })).rejects.not.toBeInstanceOf(QueueUnavailableError);
     expect(taskName("slot/x y")).toBe("slot-x-y");
   });
 });

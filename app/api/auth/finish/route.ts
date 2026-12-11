@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ipLimited } from "@/lib/guard";
+import { ipLimited, storesForSession } from "@/lib/guard";
 import { finishConnect } from "@/lib/accounts/connect";
 import { googleOAuth } from "@/lib/auth/google";
 import { getKms } from "@/lib/crypto";
@@ -9,7 +9,8 @@ import { simplePage, withClearedCookie, withSessionCookie } from "@/lib/http";
 import { errorFields, log } from "@/lib/log";
 import { isSameOriginRequest } from "@/lib/security/origin";
 import { loadSession, SESSION_COOKIE } from "@/lib/session";
-import { getStores } from "@/lib/store";
+import { getHub } from "@/lib/store";
+import { resolveUid } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +18,13 @@ export async function POST(req: NextRequest) {
   const limited = await ipLimited(req);
   if (limited) return limited;
   const cfg = getConfig();
-  const stores = getStores();
+  const hub = getHub();
   // Tu nie ma jeszcze tokenu CSRF (callback go nie zna). Ochroną jest Origin + `state` z sesji.
   if (!isSameOriginRequest(req.headers, cfg.appOrigin)) {
     log("WARNING", "login.finish.bad-origin");
     return simplePage(403, "Brak dostępu", "<p>Nieprawidłowe żądanie.</p>");
   }
-  const loaded = await loadSession(stores.sessions, cfg, req.cookies.get(SESSION_COOKIE)?.value);
+  const loaded = await loadSession(hub.global.sessions, cfg, req.cookies.get(SESSION_COOKIE)?.value);
   if (!loaded) {
     return NextResponse.redirect(`${cfg.appOrigin}/login?blad=sesja`, 303);
   }
@@ -34,6 +35,9 @@ export async function POST(req: NextRequest) {
   // Powrót z podłączania konta danych (sesja pełna, cel „connect”).
   if (loaded.record.oauth?.purpose === "connect") {
     try {
+      const scoped = await storesForSession(hub, cfg, loaded.hash, loaded.record);
+      if (!scoped) return NextResponse.redirect(`${cfg.appOrigin}/konta?wynik=blad`, 303);
+      const stores = scoped.stores;
       const r = await finishConnect(
         { stores, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), kms: getKms() },
         { hash: loaded.hash, session: loaded.record, code, state },
@@ -52,9 +56,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { requirePasskey } = await stores.settings.get();
+    const userFor = async (email: string) => {
+      const uid = await resolveUid(hub.global, cfg, { uid: null, email });
+      if (!uid) return null;
+      const { requirePasskey } = await (await hub.forUser(uid)).settings.get();
+      return { uid, requirePasskey };
+    };
     const result = await finishLogin(
-      { store: stores.sessions, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), requirePasskey },
+      { store: hub.global.sessions, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), userFor },
       { hash: loaded.hash, session: loaded.record, code, state },
     );
     if (result.kind === "ok") {

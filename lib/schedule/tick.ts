@@ -4,7 +4,7 @@ import type { Settings, SlotRecord, Stores } from "../store/types";
 import { QueueUnavailableError, type Enqueue } from "../tasks";
 import { dueSlots } from "./slots";
 
-export type TickDeps = { stores: Stores; enqueue: Enqueue | null; generate: () => GenerateDeps; now: Date };
+export type TickDeps = { stores: Stores; uid: string; enqueue: Enqueue | null; generate: () => GenerateDeps; now: Date };
 
 /**
  * Co 5 minut: dla slotów w oknie startu tworzy przebieg {slot}_{data} (create
@@ -30,7 +30,7 @@ export async function runTick(deps: TickDeps): Promise<{ due: number; queued: nu
     if (!run.created) continue;
     if (deps.enqueue) {
       try {
-        await deps.enqueue({ runId: run.runId });
+        await deps.enqueue({ runId: run.runId, uid: deps.uid });
         queued++;
         continue;
       } catch (err) {

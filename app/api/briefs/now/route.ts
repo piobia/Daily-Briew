@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   const enqueue = briefEnqueue(g.cfg);
   if (enqueue) {
     try {
-      await enqueue({ runId: run.runId });
+      await enqueue({ runId: run.runId, uid: g.uid! });
       log("INFO", "brief.queued", { runId: run.runId, briefId: run.briefId });
       return NextResponse.json({ briefId: run.briefId, queued: true }, { status: 202 });
     } catch (err) {
