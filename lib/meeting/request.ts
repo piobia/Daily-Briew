@@ -10,9 +10,9 @@ import type { AccountRecord, AgendaFile, MeetingRecord, PendingActionRecord, Sto
 /** Link do odpowiedzi jest ważny 14 dni. */
 export const MEETING_TTL_MS = 14 * 86400_000;
 /** Najwyżej tyle proponowanych początków spotkania. */
-export const MAX_OFFERED = 400;
+export const MAX_OFFERED = 1000;
 /** Najdłuższy okres, z którego proponujemy terminy (link działa do jego końca). */
-export const MAX_PERIOD_DAYS = 30;
+export const MAX_PERIOD_DAYS = 366;
 const STEP_MS = 30 * 60_000;
 export const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
 
@@ -159,9 +159,9 @@ export async function createMeetingRequest(
   if (!sender) return { error: "Nie ma podłączonego konta, z którego można wysłać zaproszenie." };
   const onlyDays = p.onlyDays?.filter((d) => d >= p.from && d <= p.to);
   if (p.onlyDays?.length && !onlyDays?.length) return { error: "Wybrane dni są poza okresem." };
-  const free = await freeSlots(ctx, { from: p.from, to: p.to, durationMinutes: p.minutes, dayStart: p.dayStart, dayEnd: p.dayEnd, onlyDays, maxDays: MAX_PERIOD_DAYS, maxWindows: 500 });
+  const free = await freeSlots(ctx, { from: p.from, to: p.to, durationMinutes: p.minutes, dayStart: p.dayStart, dayEnd: p.dayEnd, onlyDays, maxDays: MAX_PERIOD_DAYS, maxWindows: 5000 });
   if ("error" in free) return { error: free.error };
-  const offered = spreadSlots(slotStarts(free.slots, p.minutes, 2000));
+  const offered = spreadSlots(slotStarts(free.slots, p.minutes, 20000));
   if (!offered.length) return { error: onlyDays?.length ? "W wybranych dniach nie masz wolnego okna o tej długości." : "W tym zakresie nie masz wolnego okna o tej długości." };
   // Link działa co najmniej 14 dni, a przy dłuższym okresie do końca ostatniego proponowanego terminu.
   const expireAt = new Date(Math.max(p.now.getTime() + MEETING_TTL_MS, new Date(offered[offered.length - 1].end).getTime() + 86400_000));

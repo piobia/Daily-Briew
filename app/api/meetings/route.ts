@@ -21,7 +21,7 @@ const body = z.object({
   to: date,
   dayStart: hhmm,
   dayEnd: hhmm,
-  onlyDays: z.array(date).max(31).optional(),
+  onlyDays: z.array(date).max(366).optional(),
   agenda: z.string().max(MAX_AGENDA_TEXT + 500).nullish(),
   file: z.object({ id: z.string(), name: z.string().max(300), size: z.number() }).nullish(),
 });

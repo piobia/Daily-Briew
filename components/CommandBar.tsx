@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSession, send, sendStream } from "@/lib/client/api";
 import { ActionEditor, type EventDraft } from "./ActionEditor";
+import { TopicView, type TopicCard } from "./TopicView";
 import { AssistantModelSwitch } from "./AssistantModelSwitch";
 import {
   captureLocal,
@@ -70,6 +71,7 @@ type CommandResponse = {
   actions: ActionView[];
   mail?: MailCard | null;
   notesChanged?: boolean;
+  topic?: TopicCard | null;
   steps?: number;
   timing?: ServerTiming;
 };
@@ -162,6 +164,8 @@ export function CommandBar({
   const [error, setError] = useState<string | null>(null);
   const [actions, setActions] = useState<ActionView[]>([]);
   const [second, setSecond] = useState<Record<string, string>>({});
+  /** Brief o temacie z sieci: zdjęcie i źródła. */
+  const [topic, setTopic] = useState<TopicCard | null>(null);
   /** Karta propozycji otwarta w „Edytuj”. */
   const [editing, setEditing] = useState<string | null>(null);
   const [card, setCard] = useState<MailCard | null>(null);
@@ -412,6 +416,8 @@ export function CommandBar({
     const gotAt = perfClock();
     setBusy(false);
     if (r.ok && r.data.notesChanged) window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
+    // Karta tematu zostaje do następnej odpowiedzi, która jej nie ma.
+    if (r.ok && at === epoch.current) setTopic(r.data.topic ?? null);
     const finishWatch = () => {
       const off = stopWatch;
       stopWatch = null;
@@ -977,6 +983,7 @@ export function CommandBar({
           </div>
         </article>
       )}
+      {topic && <TopicView topic={topic} drive={drive} />}
       {reply && (
         <p
           className={`mt-3 rounded-2xl rounded-tl-md bg-white/80 p-3 shadow-sm dark:bg-slate-800/80 ${drive ? "text-lg" : ""}`}

@@ -14,6 +14,7 @@ import type { AccountRecord, ActionTool, PendingActionRecord, Settings, Stores }
 import { addNotes, archiveDone, editNote, MAX_NOTE_CHARS, MAX_NOTES_PER_ADD, setNoteArchived, setNoteDone, sortNotes } from "../notes";
 import { accountAlias, eventRef, mailRef, noteRef, type Aliases, type EventRef, type MailRefC, type Refs } from "./context";
 import { isoWarsaw, plRange, shortRange } from "./format";
+import { wikiImage, type TopicCard } from "./topic";
 
 export const ACTION_TTL_MS = 5 * 60_000;
 export const MAX_ACTIONS_PER_COMMAND = 3;
@@ -36,6 +37,8 @@ export type ToolContext = {
   proposed: string[];
   /** „Edytuj” na karcie: ta propozycja ma zastąpić wskazaną. */
   supersede?: string;
+  /** Karta tematu z sieci (brief o temacie); źródła dopisuje runCommand z wyników wyszukiwania. */
+  topic?: TopicCard;
   /** Maile pokazane w przeglądzie (karta na ekranie). */
   shown?: MailCard[];
   /** Testy: konta innych osób, gdy nie ma listy dozwolonych adresów. */
@@ -70,9 +73,9 @@ const schemas = {
       .optional()
       .describe("Z kim szukać wspólnego terminu: skróty podłączonych kont innych osób (np. a3). Bez tego: tylko Twoje kalendarze."),
     from: isoDate.describe("Pierwszy dzień, RRRR-MM-DD"),
-    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej 30 dni od from"),
+    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej rok od from"),
     agenda: z.string().trim().max(2000).optional().describe("Opis / agenda spotkania dla tej osoby (trafi do maila i na stronę wyboru terminu)"),
-    onlyDays: z.array(isoDate).max(31).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
+    onlyDays: z.array(isoDate).max(366).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
     durationMinutes: z.number().int().min(5).max(600).describe("Długość szukanego okna w minutach"),
     dayStart: hhmm.default("08:00").describe("Początek dnia pracy, GG:MM"),
     dayEnd: hhmm.default("18:00").describe("Koniec dnia pracy, GG:MM"),
@@ -83,9 +86,9 @@ const schemas = {
     title: z.string().trim().min(1).max(200).default("Spotkanie").describe("Temat spotkania"),
     minutes: z.number().int().min(15).max(480).default(60).describe("Długość w minutach (domyślnie 60)"),
     from: isoDate.describe("Pierwszy dzień proponowanych terminów, RRRR-MM-DD"),
-    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej 30 dni od from"),
+    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej rok od from"),
     agenda: z.string().trim().max(2000).optional().describe("Opis / agenda spotkania dla tej osoby (trafi do maila i na stronę wyboru terminu)"),
-    onlyDays: z.array(isoDate).max(31).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
+    onlyDays: z.array(isoDate).max(366).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
     dayStart: hhmm.default("09:00").describe("Od której godziny, GG:MM"),
     dayEnd: hhmm.default("17:00").describe("Do której godziny, GG:MM"),
   }),
@@ -97,7 +100,7 @@ const schemas = {
   }),
   reschedule_meeting: z.object({
     who: z.string().trim().min(2).max(200).describe("Imię, adres e-mail albo temat umówionego spotkania"),
-    days: z.number().int().min(1).max(30).default(7).describe("Z ilu najbliższych dni zaproponować nowe terminy"),
+    days: z.number().int().min(1).max(366).default(7).describe("Z ilu najbliższych dni zaproponować nowe terminy"),
     dayStart: hhmm.default("09:00"),
     dayEnd: hhmm.default("17:00"),
   }),
@@ -172,6 +175,10 @@ const schemas = {
   }),
   archive_done_notes: z.object({}),
   delete_note: z.object({ ref: noteRefSchema }),
+  show_topic_card: z.object({
+    title: z.string().trim().min(1).max(120).describe("Krótki tytuł tematu, np. „Misja Artemis II”"),
+    wikipedia: z.string().trim().max(200).optional().describe("Tytuł artykułu w Wikipedii do zdjęcia (polski, jeśli jest; inaczej angielski). Pomiń przy świeżych newsach bez artykułu."),
+  }),
 } as const;
 
 export type ToolName = keyof typeof schemas;
@@ -182,6 +189,8 @@ const descriptions: Record<ToolName, string> = {
   list_notes: "Notatki z zakładki „Notatki”: odnośniki n1, n2…, treść i czy odhaczone. Używaj, gdy użytkownik pyta o listę albo chce coś odhaczyć, zmienić lub usunąć.",
   update_note: "Odhacza notatkę (done=true), przywraca ją (done=false), archiwizuje (archived=true) albo zmienia jej treść. Działa od razu.",
   archive_done_notes: "Przenosi wszystkie odhaczone notatki do archiwum („zarchiwizuj zrobione”, „posprzątaj listę”). Działa od razu; z archiwum można je przywrócić w zakładce Notatki.",
+  show_topic_card:
+    "Pokazuje na ekranie kartę tematu: tytuł, zdjęcie z Wikipedii i źródła z wyszukiwania. Używaj przy „brief o…”, „streść mi temat…”, „co wiadomo o…”, po web_search. Samo streszczenie mówisz w odpowiedzi.",
   delete_note: "Usuwa notatkę na stałe. Działa od razu, więc używaj tylko na wyraźną prośbę o usunięcie (do „zrobione” służy update_note z done=true).",
   list_events:
     "Lista wydarzeń z wybranych kalendarzy w zakresie dni. Zwraca odnośniki e1, e2…, których używasz w update_event i delete_event. Najwyżej 31 dni.",
@@ -269,7 +278,7 @@ function nextDay(iso: string): Date {
 export function daysBetween(from: string, to: string): string[] {
   const [y, m, d] = from.split("-").map(Number);
   const out: string[] = [];
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 400; i++) {
     const iso = new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10);
     if (iso > to) break;
     out.push(iso);
@@ -546,6 +555,12 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     ctx.notesChanged = true;
     const lines = r.added.map((n) => `${noteRef(ctx.refs, n.id)}: ${n.text}`);
     return { content: `Zapisano w Notatkach (${lines.length}):\n${lines.join("\n")}\nTo już jest zapisane: możesz powiedzieć „zapisałem”.` };
+  },
+
+  async show_topic_card(ctx, i) {
+    const image = i.wikipedia ? await wikiImage(ctx.data.fetcher, i.wikipedia) : null;
+    ctx.topic = { title: i.title, image, sources: [] };
+    return { content: `Karta „${i.title}” jest na ekranie${image ? " ze zdjęciem" : ""}. Teraz powiedz streszczenie.` };
   },
 
   async list_notes(ctx, i) {

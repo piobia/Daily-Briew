@@ -321,7 +321,7 @@ describe("okres i wybrane dni", () => {
     const r = await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(30, 12)) });
     if ("error" in r) throw new Error(r.error);
     const m = (await stores.meetings.get(r.meetingId))!;
-    expect(m.offered.length).toBeLessThanOrEqual(400);
+    expect(m.offered.length).toBeLessThanOrEqual(1000);
     // Cały dzień 9–17 przy 60 min: 15 początków co pół godziny, nie tylko poranek.
     expect(m.offered.filter((s) => dayOf(s.start) === ymd(inDays(3, 12))).length).toBe(15);
     expect(new Set(m.offered.map((s) => dayOf(s.start))).size).toBe(30);
@@ -329,8 +329,16 @@ describe("okres i wybrane dni", () => {
     const body = String((await stores.actions.get(r.actionId))!.args.body);
     expect(body).not.toContain("14 dni");
   });
-  it("więcej niż 30 dni: komunikat", async () => {
-    expect(await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(32, 12)) })).toEqual({ error: expect.stringContaining("30 dni") });
+  it("dłuższy okres (pół roku): propozycje także w dalszych miesiącach, link do końca okresu", async () => {
+    const r = await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(180, 12)) });
+    if ("error" in r) throw new Error(r.error);
+    const m = (await stores.meetings.get(r.meetingId))!;
+    expect(m.offered.length).toBeLessThanOrEqual(1000);
+    expect(new Set(m.offered.map((s) => dayOf(s.start))).size).toBe(180);
+    expect(m.expireAt.getTime()).toBeGreaterThan(inDays(180, 12).getTime());
+  });
+  it("więcej niż rok: komunikat", async () => {
+    expect(await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(400, 12)) })).toEqual({ error: expect.stringContaining("366 dni") });
   });
   it("spreadSlots: po równo na dzień, potem po kolei", () => {
     const at = (d: number, h: number) => ({ start: `2026-12-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:00:00.000Z`, end: "x" });
