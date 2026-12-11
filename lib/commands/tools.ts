@@ -73,9 +73,9 @@ const schemas = {
       .optional()
       .describe("Z kim szukać wspólnego terminu: skróty podłączonych kont innych osób (np. a3). Bez tego: tylko Twoje kalendarze."),
     from: isoDate.describe("Pierwszy dzień, RRRR-MM-DD"),
-    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej 30 dni od from"),
+    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej rok od from"),
     agenda: z.string().trim().max(2000).optional().describe("Opis / agenda spotkania dla tej osoby (trafi do maila i na stronę wyboru terminu)"),
-    onlyDays: z.array(isoDate).max(31).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
+    onlyDays: z.array(isoDate).max(366).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
     durationMinutes: z.number().int().min(5).max(600).describe("Długość szukanego okna w minutach"),
     dayStart: hhmm.default("08:00").describe("Początek dnia pracy, GG:MM"),
     dayEnd: hhmm.default("18:00").describe("Koniec dnia pracy, GG:MM"),
@@ -86,9 +86,9 @@ const schemas = {
     title: z.string().trim().min(1).max(200).default("Spotkanie").describe("Temat spotkania"),
     minutes: z.number().int().min(15).max(480).default(60).describe("Długość w minutach (domyślnie 60)"),
     from: isoDate.describe("Pierwszy dzień proponowanych terminów, RRRR-MM-DD"),
-    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej 30 dni od from"),
+    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej rok od from"),
     agenda: z.string().trim().max(2000).optional().describe("Opis / agenda spotkania dla tej osoby (trafi do maila i na stronę wyboru terminu)"),
-    onlyDays: z.array(isoDate).max(31).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
+    onlyDays: z.array(isoDate).max(366).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
     dayStart: hhmm.default("09:00").describe("Od której godziny, GG:MM"),
     dayEnd: hhmm.default("17:00").describe("Do której godziny, GG:MM"),
   }),
@@ -100,7 +100,7 @@ const schemas = {
   }),
   reschedule_meeting: z.object({
     who: z.string().trim().min(2).max(200).describe("Imię, adres e-mail albo temat umówionego spotkania"),
-    days: z.number().int().min(1).max(30).default(7).describe("Z ilu najbliższych dni zaproponować nowe terminy"),
+    days: z.number().int().min(1).max(366).default(7).describe("Z ilu najbliższych dni zaproponować nowe terminy"),
     dayStart: hhmm.default("09:00"),
     dayEnd: hhmm.default("17:00"),
   }),
@@ -278,7 +278,7 @@ function nextDay(iso: string): Date {
 export function daysBetween(from: string, to: string): string[] {
   const [y, m, d] = from.split("-").map(Number);
   const out: string[] = [];
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 400; i++) {
     const iso = new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10);
     if (iso > to) break;
     out.push(iso);

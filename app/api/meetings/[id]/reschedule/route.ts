@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 type Ctx = { params: Promise<{ id: string }> };
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const body = z.object({ days: z.number().int().min(1).max(30).optional(), dayStart: hhmm.optional(), dayEnd: hhmm.optional() });
+const body = z.object({ days: z.number().int().min(1).max(366).optional(), dayStart: hhmm.optional(), dayEnd: hhmm.optional() });
 
 /** „Przełóż”: nowa prośba o termin do tej samej osoby (wysyłka po potwierdzeniu). */
 export async function POST(req: NextRequest, ctx: Ctx) {

@@ -61,6 +61,8 @@ export async function listCalendars(fetcher: Fetcher, token: string): Promise<Ca
   }));
 }
 
+const MAX_EVENT_PAGES = 20;
+
 export async function listEvents(fetcher: Fetcher, token: string, calendarId: string, from: Date, to: Date): Promise<CalEvent[]> {
   const params = new URLSearchParams({
     singleEvents: "true",
@@ -69,13 +71,21 @@ export async function listEvents(fetcher: Fetcher, token: string, calendarId: st
     timeMax: to.toISOString(),
     maxResults: "250",
   });
-  const r = await googleGet<{ items?: RawEvent[] }>(
-    fetcher,
-    token,
-    `${CAL}/calendars/${encodeURIComponent(calendarId)}/events?${params}`,
-    "calendar-events",
-  );
-  return (r.items ?? []).flatMap((e) => {
+  // Długi zakres (np. prośba o spotkanie na rok) ma więcej niż 250 wydarzeń: pobieramy kolejne strony,
+  // inaczej zajęte terminy z dalszych miesięcy wyglądałyby na wolne.
+  const items: RawEvent[] = [];
+  for (let page = 0; page < MAX_EVENT_PAGES; page++) {
+    const r = await googleGet<{ items?: RawEvent[]; nextPageToken?: string }>(
+      fetcher,
+      token,
+      `${CAL}/calendars/${encodeURIComponent(calendarId)}/events?${params}`,
+      "calendar-events",
+    );
+    items.push(...(r.items ?? []));
+    if (!r.nextPageToken) break;
+    params.set("pageToken", r.nextPageToken);
+  }
+  return items.flatMap((e) => {
     const ev = toCalEvent(e, calendarId);
     return ev ? [ev] : [];
   });

@@ -52,6 +52,12 @@ const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: 
 const hm = (iso: string) => new Intl.DateTimeFormat("pl-PL", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 const dayName = (iso: string) => new Date(iso).toLocaleDateString("pl-PL", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
 const WEEKDAYS = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"];
+/** Okresy do wyboru (dni); dowolny koniec przez „Do wybranej daty”. */
+const PERIODS = [3, 7, 14, 21, 30, 60, 90, 180, 365];
+const MAX_DAYS = 366;
+/** Dłuższy okres: zamiast kalendarzyka dni przełączniki dni tygodnia. */
+const GRID_DAYS = 62;
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400_000);
 /** Kolejne dni okresu jako RRRR-MM-DD (bez stref: tylko daty). */
 function periodDays(from: string, count: number): string[] {
   const [y, m, d] = from.split("-").map(Number);
@@ -91,6 +97,8 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
   const [minutes, setMinutes] = useState(60);
   const [days, setDays] = useState(7);
   const [startDay] = useState(() => ymd(new Date()));
+  /** „Do wybranej daty”: ostatni dzień okresu (RRRR-MM-DD), inaczej null. */
+  const [untilDay, setUntilDay] = useState<string | null>(null);
   const [agenda, setAgenda] = useState("");
   const [file, setFile] = useState<AgendaFileView | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -147,7 +155,7 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
       .then((r) => r.ok && setOthers(r.data.others));
   }, [remindId, openEditor]);
 
-  const period = periodDays(startDay, days);
+  const period = periodDays(startDay, untilDay ? Math.min(MAX_DAYS, Math.max(1, dayDiff(startDay, untilDay) + 1)) : days);
   const chosenDays = period.filter((d) => !skipped.includes(d));
 
   /** Zakres dla prośby: okres i (gdy coś odznaczono) tylko wybrane dni. */
@@ -247,7 +255,7 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
     setBusy(true);
     setNote(null);
     setEditor(null);
-    const r = await send<ActionResponse>("POST", `/api/meetings/${m.id}/reschedule`, await token(), { days, dayStart, dayEnd });
+    const r = await send<ActionResponse>("POST", `/api/meetings/${m.id}/reschedule`, await token(), { days: period.length, dayStart, dayEnd });
     setBusy(false);
     if (!r.ok) return setNote("Nie udało się przygotować nowych terminów.");
     if (r.data.note) return setNote(r.data.note);
@@ -446,13 +454,33 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
           </label>
           <label>
             W ciągu
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))} className={`${input} mt-1`}>
-              {[3, 7, 14, 21, 30].map((d) => (
+            <select
+              value={untilDay ? "until" : String(days)}
+              onChange={(e) => {
+                if (e.target.value === "until") return setUntilDay(periodDays(startDay, days).at(-1)!);
+                setUntilDay(null);
+                setDays(Number(e.target.value));
+              }}
+              className={`${input} mt-1`}
+            >
+              {PERIODS.map((d) => (
                 <option key={d} value={d}>
-                  {d} dni
+                  {d === 365 ? "rok" : `${d} dni`}
                 </option>
               ))}
+              <option value="until">Do wybranej daty…</option>
             </select>
+            {untilDay && (
+              <input
+                type="date"
+                value={untilDay}
+                min={startDay}
+                max={periodDays(startDay, MAX_DAYS).at(-1)}
+                onChange={(e) => e.target.value && setUntilDay(e.target.value)}
+                className={`${input} mt-1`}
+                aria-label="Ostatni dzień okresu"
+              />
+            )}
           </label>
           <label>
             Od godziny
@@ -477,6 +505,25 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
               </button>
             </span>
           </div>
+          {period.length > GRID_DAYS ? (
+            <div className="grid grid-cols-7 gap-1 text-center text-xs" aria-label="Dni tygodnia">
+              {WEEKDAYS.map((w, i) => {
+                const all = period.filter((d) => weekday(d) === i);
+                const on = all.some((d) => !skipped.includes(d));
+                return (
+                  <button
+                    key={w}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setSkipped((p) => (on ? [...new Set([...p, ...all])] : p.filter((x) => !all.includes(x))))}
+                    className={`rounded-lg py-2 ${on ? "bg-indigo-600 text-white" : "border border-slate-300 text-slate-400 line-through dark:border-slate-700"}`}
+                  >
+                    {w}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
           <div className="grid grid-cols-7 gap-1 text-center text-xs">
             {WEEKDAYS.map((w) => (
               <span key={w} className="text-slate-500">
@@ -502,6 +549,7 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
               );
             })}
           </div>
+          )}
         </div>
         {confirmFor("invite") || (
           <button onClick={() => void invite()} disabled={busy || uploading || !emailOk || !chosenDays.length} className={`${btnPrimary} w-full py-3`}>
