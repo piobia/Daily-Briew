@@ -222,3 +222,15 @@ export async function insertMeetingWithGuest(fetcher: Fetcher, token: string, ca
   const r = await googleWrite<RawEvent>(fetcher, token, "POST", `${eventUrl(calendarId)}?sendUpdates=all`, "calendar-insert-guest", body);
   return r ? toEditable(r, calendarId) : null;
 }
+
+/** Goście wydarzeń z zakresu (adres i nazwa) do podpowiedzi kontaktów. */
+export async function listAttendees(fetcher: Fetcher, token: string, calendarId: string, from: Date, to: Date): Promise<{ email: string; name: string }[]> {
+  const params = new URLSearchParams({ singleEvents: "true", timeMin: from.toISOString(), timeMax: to.toISOString(), maxResults: "250", fields: "items(attendees(email,displayName,self,resource))" });
+  const r = await googleGet<{ items?: { attendees?: { email?: string; displayName?: string; self?: boolean; resource?: boolean }[] }[] }>(
+    fetcher,
+    token,
+    `${CAL}/calendars/${encodeURIComponent(calendarId)}/events?${params}`,
+    "calendar-attendees",
+  );
+  return (r.items ?? []).flatMap((e) => (e.attendees ?? []).filter((a) => a.email && !a.self && !a.resource).map((a) => ({ email: a.email!.toLowerCase(), name: a.displayName ?? "" })));
+}

@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { getJson, getSession, send } from "@/lib/client/api";
 import { CONVERSATION_EVENT, CONVERSATION_KEY } from "@/lib/client/speech";
 import { AGENDA_ACCEPT, fileSize } from "@/lib/meeting/agenda-client";
+import { ContactInput } from "./ContactInput";
 import { btnPrimary, btnSecondary, card } from "./Ui";
 
 type Slot = { start: string; end: string };
@@ -406,7 +407,7 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
             Wpisz adres. Ta osoba dostanie mail z linkiem, zaznaczy pasujące godziny spośród Twoich wolnych okien i odeśle. Nie zobaczy, co masz w kalendarzu.
           </p>
         </div>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="adres e-mail, np. anna@firma.pl" aria-label="Adres e-mail" inputMode="email" autoComplete="email" className={input} />
+        <ContactInput value={email} onChange={setEmail} placeholder="adres e-mail albo imię, np. anna@firma.pl" label="Adres e-mail" className={input} />
         <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="Temat spotkania" aria-label="Temat" className={input} />
         <textarea
           value={agenda}

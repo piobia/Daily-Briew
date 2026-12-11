@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ContactInput } from "./ContactInput";
 import { getSession, send } from "@/lib/client/api";
 import { CALENDAR_CHANGED_EVENT, CONVERSATION_EVENT, CONVERSATION_KEY, FOCUS_EVENT } from "@/lib/client/speech";
 import { btnPrimary, btnSecondary, card } from "./Ui";
@@ -250,7 +251,7 @@ export function CalendarTab() {
             </select>
           </div>
           <input maxLength={300} value={adding.location} onChange={(e) => setAdding({ ...adding, location: e.target.value })} placeholder="Miejsce (opcjonalnie)" aria-label="Miejsce" className={input} />
-          <input value={adding.guests} inputMode="email" onChange={(e) => setAdding({ ...adding, guests: e.target.value })} placeholder="Zaproś (e-mail, opcjonalnie)" aria-label="Zaproś gości" className={input} />
+          <ContactInput multi value={adding.guests} onChange={(v) => setAdding({ ...adding, guests: v })} placeholder="Zaproś (e-mail albo imię, opcjonalnie)" label="Zaproś gości" className={input} />
           {guestsOf(adding.guests).length > 0 && <p className="text-xs text-slate-500">Google wyśle zaproszenie po Twoim potwierdzeniu.</p>}
           <div className="grid grid-cols-2 gap-2">
             <button type="submit" disabled={busy || !adding.title.trim()} className={btnPrimary}>
@@ -309,7 +310,7 @@ export function CalendarTab() {
                             </select>
                           </div>
                         )}
-                        <input value={draft.guests} inputMode="email" onChange={(e) => setDraft({ ...draft, guests: e.target.value })} placeholder="Zaproś (e-mail), np. anna@firma.pl" aria-label="Zaproś gości" className={input} />
+                        <ContactInput multi value={draft.guests} onChange={(v) => setDraft({ ...draft, guests: v })} placeholder="Zaproś (e-mail albo imię)" label="Zaproś gości" className={input} />
                         <p className="text-xs text-slate-500">🎙 Asystent wie, że masz otwarte to wydarzenie: powiedz np. „przesuń to na piątek”.</p>
                         {actionCard}
                         {!action && scopeFor === it.ref && (
