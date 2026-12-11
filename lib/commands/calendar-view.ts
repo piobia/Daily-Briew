@@ -23,10 +23,10 @@ export type CalendarItem = {
   /** Wystąpienie serii: przy usuwaniu pytamy, czy tylko to, to i następne, czy całą serię. */
   recurring: boolean;
 };
-export type CalendarTarget = { alias: string; name: string; account: string; color: string };
+export type CalendarTarget = { alias: string; name: string; account: string; color: string; calendarId: string; accountId: string };
 
 export type CalendarEdit =
-  | { op: "create"; title: string; date: string; time: string; minutes: number; calendar?: string; location?: string; guests?: string[] }
+  | { op: "create"; title: string; date: string; time: string; minutes: number; calendar?: string; location?: string; guests?: string[]; description?: string; replaces?: string }
   | { op: "update"; ref: string; title?: string; date?: string; time?: string; minutes?: number; addGuests?: string[] }
   | { op: "delete"; ref: string; scope?: "one" | "following" | "all" };
 
@@ -88,13 +88,21 @@ export async function calendarStep(
       })),
       calendars: aliases.calendars
         .filter((c) => byId.get(c.accountId)?.calendars.some((x) => x.id === c.calendarId && x.selected))
-        .map((c) => ({ alias: c.alias, name: c.name, account: byId.get(c.accountId)?.label ?? "", color: byId.get(c.accountId)?.color ?? "#4f46e5" })),
+        .map((c) => ({ alias: c.alias, name: c.name, account: byId.get(c.accountId)?.label ?? "", color: byId.get(c.accountId)?.color ?? "#4f46e5", calendarId: c.calendarId, accountId: c.accountId })),
     };
   } else {
     const e = p.edit;
     let out;
     if (e.op === "create") {
-      out = await runTool(ctx, "create_event", { title: e.title, start: isoWarsaw(at(e.date, e.time)), durationMinutes: e.minutes, calendar: e.calendar, location: e.location || undefined, guests: e.guests });
+      if (e.replaces) {
+        // Tylko własna, oczekująca propozycja wpisu z tej sesji.
+        const old = await stores.actions.get(e.replaces);
+        if (old && old.sessionHash === p.sessionHash && old.status === "pending" && old.tool === "create_event") ctx.supersede = old.id;
+        else note = "Tej propozycji nie da się już zmienić.";
+      }
+      out = note
+        ? { content: note, isError: true }
+        : await runTool(ctx, "create_event", { title: e.title, start: isoWarsaw(at(e.date, e.time)), durationMinutes: e.minutes, calendar: e.calendar, location: e.location || undefined, guests: e.guests, description: e.description || undefined });
     } else if (e.op === "update") {
       const cur = refs.items[e.ref];
       const input: Record<string, unknown> = { ref: e.ref, title: e.title };
