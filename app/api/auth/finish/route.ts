@@ -52,12 +52,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const { requirePasskey } = await stores.settings.get();
     const result = await finishLogin(
-      { store: stores.sessions, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret) },
+      { store: stores.sessions, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), requirePasskey },
       { hash: loaded.hash, session: loaded.record, code, state },
     );
     if (result.kind === "ok") {
-      log("INFO", "login.google.ok");
+      log("INFO", "login.google.ok", { full: result.full });
+      if (result.full) return withSessionCookie(NextResponse.redirect(`${cfg.appOrigin}/`, 303), cfg, result.cookieId);
       return withSessionCookie(NextResponse.redirect(`${cfg.appOrigin}/passkey`, 303), cfg, result.cookieId, cfg.preAuthMs);
     }
     if (result.kind === "forbidden") {

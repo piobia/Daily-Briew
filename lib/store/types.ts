@@ -117,6 +117,8 @@ export type Settings = {
   assistantModel: AssistantModel;
   /** Automatyczne przypomnienia z harmonogramu (Cloud Scheduler co 5 minut). */
   extras: Extras;
+  /** Po logowaniu Google wymagany jeszcze passkey (wyłączone: samo Google, passkey to druga droga). */
+  requirePasskey: boolean;
   /** Moja stopka do maili wysyłanych z aplikacji i szkiców odpowiedzi; pusta = domyślny podpis. */
   mailSignature: string;
 };
@@ -169,6 +171,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceIdEn: "george",
   assistantModel: "claude-opus-5-5",
   extras: DEFAULT_EXTRAS,
+  requirePasskey: false,
   mailSignature: "",
 };
 

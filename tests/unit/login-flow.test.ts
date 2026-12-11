@@ -55,6 +55,27 @@ describe("logowanie Google", () => {
     expect(next?.email).toBe("owner@gmail.com");
   });
 
+  it("bez wymogu passkeya: samo Google daje pełną sesję", async () => {
+    const session = (await store.get(hash))!;
+    const google = fakeGoogle((nonce) => ({ email: "owner@gmail.com", email_verified: true, nonce }));
+    google.nonce = session.oauth!.nonce;
+    const r = await finishLogin({ store, cfg, google, requirePasskey: false }, { hash, session, code: "kod", state: session.oauth!.state });
+    expect(r.kind).toBe("ok");
+    if (r.kind !== "ok") return;
+    expect(r.full).toBe(true);
+    expect((await store.get(hashSessionId(r.cookieId)))?.stage).toBe("full");
+    expect(await store.get(hash)).toBeNull();
+  });
+
+  it("bez wymogu passkeya allowlista nadal obowiązuje", async () => {
+    const session = (await store.get(hash))!;
+    const google = fakeGoogle((nonce) => ({ email: "intruz@gmail.com", email_verified: true, nonce }));
+    google.nonce = session.oauth!.nonce;
+    const r = await finishLogin({ store, cfg, google, requirePasskey: false }, { hash, session, code: "kod", state: session.oauth!.state });
+    expect(r.kind).toBe("forbidden");
+    expect(store.data.size).toBe(0);
+  });
+
   it("adres spoza allowlisty: forbidden i brak sesji", async () => {
     const r = await finish((nonce) => ({ email: "intruz@gmail.com", email_verified: true, nonce }));
     expect(r.kind).toBe("forbidden");

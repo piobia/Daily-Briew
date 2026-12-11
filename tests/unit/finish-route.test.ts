@@ -51,7 +51,16 @@ describe("POST /api/auth/finish", () => {
     expect(await stores.sessions.get(hashSessionId(cookie))).toBeNull();
   });
 
-  it("konto z allowlisty przechodzi do passkeya", async () => {
+  it("konto z allowlisty: domyślnie od razu do aplikacji (samo Google)", async () => {
+    claimsEmail = "biuro@firma.net";
+    const res = await POST(finishReq());
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/`);
+    expect(res.headers.get("set-cookie")!).toMatch(/^__session=/);
+  });
+
+  it("z wymogiem passkeya konto z allowlisty przechodzi do passkeya", async () => {
+    await stores.settings.put({ ...(await stores.settings.get()), requirePasskey: true });
     claimsEmail = "biuro@firma.net";
     const res = await POST(finishReq());
     expect(res.status).toBe(303);
