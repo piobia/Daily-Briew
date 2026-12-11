@@ -1,6 +1,6 @@
 import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
-import { deleteEvent, getEvent, insertEvent, insertMeetingWithGuest, patchEvent } from "../google/calendar";
+import { addGuests, deleteEvent, getEvent, insertEvent, insertMeetingWithGuest, patchEvent } from "../google/calendar";
 import { buildReplyMime, createReplyDraft, trashThread } from "../google/gmail";
 import { GoogleApiError } from "../google/http";
 import { cutRecurrence } from "./recurrence";
@@ -62,15 +62,19 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
     const a = rec.args as Record<string, string | null | undefined>;
     switch (rec.tool) {
       case "create_event":
-        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, recurrence: a.recurrence ?? null });
-        return a.recurrence ? "Dodano wydarzenie cykliczne do kalendarza." : "Dodano do kalendarza.";
-      case "update_event":
-        await patchEvent(data.fetcher, token, a.calendarId!, a.eventId!, {
-          title: a.title ?? undefined,
-          start: a.start ? new Date(a.start) : undefined,
-          end: a.end ? new Date(a.end) : undefined,
-        });
-        return "Zmieniono wydarzenie.";
+        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, recurrence: a.recurrence ?? null, guests: a.guests ? a.guests.split(",") : undefined });
+        return `${a.recurrence ? "Dodano wydarzenie cykliczne do kalendarza." : "Dodano do kalendarza."}${a.guests ? " Goście dostali zaproszenie." : ""}`;
+      case "update_event": {
+        if (a.title || a.start || a.end)
+          await patchEvent(data.fetcher, token, a.calendarId!, a.eventId!, {
+            title: a.title ?? undefined,
+            start: a.start ? new Date(a.start) : undefined,
+            end: a.end ? new Date(a.end) : undefined,
+          });
+        const added = a.addGuests ? await addGuests(data.fetcher, token, a.calendarId!, a.eventId!, a.addGuests.split(",")) : 0;
+        if (a.addGuests && !a.title && !a.start && !a.end) return added ? "Dodano gości. Dostali zaproszenie." : "Ci goście już byli zaproszeni.";
+        return added ? "Zmieniono wydarzenie i zaproszono gości." : "Zmieniono wydarzenie.";
+      }
       case "delete_event": {
         // Starsze propozycje (bez scope) i wydarzenia pojedyncze: usuwamy dokładnie to wydarzenie.
         if (!a.scope || a.scope === "one") {

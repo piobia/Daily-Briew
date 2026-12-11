@@ -26,8 +26,8 @@ export type CalendarItem = {
 export type CalendarTarget = { alias: string; name: string; account: string; color: string };
 
 export type CalendarEdit =
-  | { op: "create"; title: string; date: string; time: string; minutes: number; calendar?: string; location?: string }
-  | { op: "update"; ref: string; title?: string; date?: string; time?: string; minutes?: number }
+  | { op: "create"; title: string; date: string; time: string; minutes: number; calendar?: string; location?: string; guests?: string[] }
+  | { op: "update"; ref: string; title?: string; date?: string; time?: string; minutes?: number; addGuests?: string[] }
   | { op: "delete"; ref: string; scope?: "one" | "following" | "all" };
 
 export type CalendarResult = {
@@ -94,7 +94,7 @@ export async function calendarStep(
     const e = p.edit;
     let out;
     if (e.op === "create") {
-      out = await runTool(ctx, "create_event", { title: e.title, start: isoWarsaw(at(e.date, e.time)), durationMinutes: e.minutes, calendar: e.calendar, location: e.location || undefined });
+      out = await runTool(ctx, "create_event", { title: e.title, start: isoWarsaw(at(e.date, e.time)), durationMinutes: e.minutes, calendar: e.calendar, location: e.location || undefined, guests: e.guests });
     } else if (e.op === "update") {
       const cur = refs.items[e.ref];
       const input: Record<string, unknown> = { ref: e.ref, title: e.title };
@@ -106,6 +106,7 @@ export async function calendarStep(
         input.start = isoWarsaw(at(date, time));
       }
       if (e.minutes) input.durationMinutes = e.minutes;
+      if (e.addGuests?.length) input.addGuests = e.addGuests;
       out = await runTool(ctx, "update_event", input);
     } else {
       out = await runTool(ctx, "delete_event", { ref: e.ref, scope: e.scope });

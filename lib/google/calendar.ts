@@ -152,14 +152,15 @@ export async function getEventDetails(fetcher: Fetcher, token: string, calendarI
   return { ...ev, attendees, description };
 }
 
-export type NewEvent = { title: string; start: Date; end: Date; location?: string | null; description?: string | null; recurrence?: string | null };
+export type NewEvent = { title: string; start: Date; end: Date; location?: string | null; description?: string | null; recurrence?: string | null; guests?: string[] };
 
 function timeBody(at: Date) {
   return { dateTime: at.toISOString(), timeZone: "Europe/Warsaw" };
 }
 
 export async function insertEvent(fetcher: Fetcher, token: string, calendarId: string, ev: NewEvent): Promise<EditableEvent | null> {
-  // Celowo bez pola attendees.
+  // Goście tylko wtedy, gdy użytkownik ich podał (Google wysyła im zaproszenie); inaczej bez attendees i bez powiadomień.
+  const guests = ev.guests?.length ? ev.guests : null;
   const body = {
     summary: ev.title,
     start: timeBody(ev.start),
@@ -167,8 +168,9 @@ export async function insertEvent(fetcher: Fetcher, token: string, calendarId: s
     ...(ev.location ? { location: ev.location } : {}),
     ...(ev.description ? { description: ev.description } : {}),
     ...(ev.recurrence ? { recurrence: [ev.recurrence] } : {}),
+    ...(guests ? { attendees: guests.map((email) => ({ email })) } : {}),
   };
-  const r = await googleWrite<RawEvent>(fetcher, token, "POST", `${eventUrl(calendarId)}?${NO_UPDATES}`, "calendar-insert", body);
+  const r = await googleWrite<RawEvent>(fetcher, token, "POST", `${eventUrl(calendarId)}?${guests ? "sendUpdates=all" : NO_UPDATES}`, "calendar-insert", body);
   return r ? toEditable(r, calendarId) : null;
 }
 
@@ -192,6 +194,17 @@ export async function patchEvent(
 export async function deleteEvent(fetcher: Fetcher, token: string, calendarId: string, eventId: string, notifyGuests = false): Promise<void> {
   // Gość z zakładki „Spotkanie” dostaje od Google odwołanie; wszystko inne bez powiadomień.
   await googleWrite(fetcher, token, "DELETE", `${eventUrl(calendarId, eventId)}?${notifyGuests ? "sendUpdates=all" : NO_UPDATES}`, "calendar-delete");
+}
+
+/** Dopisuje gości do istniejącego wpisu (dotychczasowi zostają); Google wysyła zaproszenie tylko nowym. */
+export async function addGuests(fetcher: Fetcher, token: string, calendarId: string, eventId: string, emails: string[]): Promise<number> {
+  const raw = await googleGet<RawEvent>(fetcher, token, eventUrl(calendarId, eventId), "calendar-get");
+  const cur = (raw.attendees ?? []).filter((a) => a.email).map((a) => ({ email: a.email!, ...(a.displayName ? { displayName: a.displayName } : {}), ...(a.responseStatus ? { responseStatus: a.responseStatus } : {}) }));
+  const have = new Set(cur.map((a) => a.email.toLowerCase()));
+  const add = [...new Set(emails.map((e) => e.toLowerCase()))].filter((e) => !have.has(e));
+  if (!add.length) return 0;
+  await googleWrite(fetcher, token, "PATCH", `${eventUrl(calendarId, eventId)}?sendUpdates=all`, "calendar-add-guests", { attendees: [...cur, ...add.map((email) => ({ email }))] });
+  return add.length;
 }
 
 /**

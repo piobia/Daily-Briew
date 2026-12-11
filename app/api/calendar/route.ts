@@ -22,8 +22,9 @@ const edit = z.discriminatedUnion("op", [
     minutes,
     calendar: z.string().regex(/^k\d{1,3}$/).optional(),
     location: z.string().trim().max(300).optional(),
+    guests: z.array(z.string().trim().max(200)).max(20).optional(),
   }),
-  z.object({ op: z.literal("update"), ref, title: z.string().trim().min(1).max(200).optional(), date: date.optional(), time: time.optional(), minutes: minutes.optional() }),
+  z.object({ op: z.literal("update"), ref, title: z.string().trim().min(1).max(200).optional(), date: date.optional(), time: time.optional(), minutes: minutes.optional(), addGuests: z.array(z.string().trim().max(200)).max(20).optional() }),
   z.object({ op: z.literal("delete"), ref, scope: z.enum(["one", "following", "all"]).optional() }),
 ]);
 

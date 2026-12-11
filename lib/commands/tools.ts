@@ -106,6 +106,7 @@ const schemas = {
     calendar: z.string().optional().describe("Skrót kalendarza (k1…)"),
     account: z.string().optional().describe("Skrót konta (a1…); wtedy kalendarz główny tego konta"),
     location: z.string().trim().max(300).optional(),
+    guests: z.array(z.string().trim().max(200)).max(20).optional().describe("Adresy e-mail gości: Google wyśle im zaproszenie (tylko gdy użytkownik o to prosi)"),
     repeat: z
       .object({
         freq: z.enum(["daily", "weekly", "monthly"]),
@@ -123,6 +124,7 @@ const schemas = {
     start: isoOffset.optional().describe("Nowy początek, ISO 8601 z przesunięciem strefy"),
     end: isoOffset.optional().describe("Nowy koniec, ISO 8601 z przesunięciem strefy"),
     durationMinutes: z.number().int().min(5).max(1440).optional().describe("Nowa długość w minutach"),
+    addGuests: z.array(z.string().trim().max(200)).max(20).optional().describe("Dopisz gości (adresy e-mail): Google wyśle im zaproszenie"),
   }),
   delete_event: z.object({
     ref: ref.describe("Odnośnik wydarzenia, np. e2"),
@@ -192,8 +194,9 @@ const descriptions: Record<ToolName, string> = {
   reschedule_meeting:
     "PROPONUJE przełożenie umówionego spotkania („przełóż spotkanie z Janem”): ta sama osoba dostaje mail z nowymi wolnymi terminami. Stary wpis znika z kalendarza dopiero, gdy wybierzesz nowy termin. Nic nie wysyła bez potwierdzenia.",
   create_event:
-    "PROPONUJE nowe wydarzenie, także cykliczne (pole repeat, np. we wtorki i czwartki). Nic nie zapisuje: użytkownik musi potwierdzić. Bez gości i zaproszeń. Bez konta i kalendarza: konto ostatnio użyte w rozmowie albo pierwsze (widać je w propozycji). Bez długości: 60 minut.",
-  update_event: "PROPONUJE zmianę godziny, długości albo tytułu wydarzenia. Nic nie zapisuje: użytkownik musi potwierdzić.",
+    "PROPONUJE nowe wydarzenie, także cykliczne (pole repeat, np. we wtorki i czwartki). Nic nie zapisuje: użytkownik musi potwierdzić. Gości (guests) dodawaj tylko na prośbę użytkownika: Google wyśle im zaproszenie. Bez konta i kalendarza: konto ostatnio użyte w rozmowie albo pierwsze (widać je w propozycji). Bez długości: 60 minut.",
+  update_event:
+    "PROPONUJE zmianę godziny, długości albo tytułu wydarzenia albo dopisanie gości (addGuests: „dodaj anna@firma.pl do spotkania o 15”, Google wyśle im zaproszenie). Nic nie zapisuje: użytkownik musi potwierdzić.",
   delete_event:
     "PROPONUJE usunięcie wydarzenia. Nic nie usuwa: użytkownik musi potwierdzić dwa razy. Wydarzenie cykliczne (oznaczone „cykliczne”) wymaga pola scope: najpierw zapytaj, czy usunąć tylko to wystąpienie, to i następne, czy całą serię.",
   create_reply_draft:
@@ -667,22 +670,34 @@ const handlers: { [N in ToolName]: Handler<N> } = {
       if ("error" in r) return err(r.error);
       recurrence = r.rule;
     }
+    const guests = guestList(i.guests);
+    if ("error" in guests) return err(guests.error);
     const when = i.repeat ? `od ${plRange(start, end)}, ${describeRepeat(i.repeat)}` : plRange(start, end);
-    const summary = `Dodać „${i.title}”: ${when}, kalendarz ${t.calendarName} (${t.account.label})${i.location ? `, miejsce: ${i.location}` : ""}`;
+    const summary = `Dodać „${i.title}”: ${when}, kalendarz ${t.calendarName} (${t.account.label})${i.location ? `, miejsce: ${i.location}` : ""}${guests.length ? `, goście: ${guests.join(", ")}` : ""}`;
     return propose(
       ctx,
       "create_event",
       t.account.id,
-      { calendarId: t.calendarId, title: i.title, start: start.toISOString(), end: end.toISOString(), location: i.location ?? null, ...(recurrence ? { recurrence } : {}) },
+      {
+        calendarId: t.calendarId,
+        title: i.title,
+        start: start.toISOString(),
+        end: end.toISOString(),
+        location: i.location ?? null,
+        ...(recurrence ? { recurrence } : {}),
+        ...(guests.length ? { guests: guests.join(",") } : {}),
+      },
       summary,
-      null,
+      guests.length ? `Google wyśle zaproszenie do: ${guests.join(", ")}.` : null,
     );
   },
 
   async update_event(ctx, i) {
     const r = eventRefOf(ctx, i.ref);
     if (typeof r === "string") return err(r);
-    if (!i.title && !i.start && !i.end && !i.durationMinutes) return err("Nie podano, co zmienić.");
+    if (!i.title && !i.start && !i.end && !i.durationMinutes && !i.addGuests?.length) return err("Nie podano, co zmienić.");
+    const guests = guestList(i.addGuests);
+    if ("error" in guests) return err(guests.error);
     const account = accountById(ctx, r.accountId);
     if (!account) return err("To konto nie jest już podłączone.");
     const t = await token(ctx, account);
@@ -702,9 +717,15 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     const parts: string[] = [];
     if (timeChanged) parts.push(`nowy termin: ${plRange(start, end)}`);
     if (i.title && i.title !== current.title) parts.push(`nowy tytuł: „${i.title}”`);
+    if (guests.length) parts.push(`zaprosić: ${guests.join(", ")}`);
     if (!parts.length) return err("Nic by się nie zmieniło.");
     const summary = `Zmienić „${current.title}” (${plRange(current.start, current.end, current.allDay)}): ${parts.join(", ")}`;
-    const warning = current.guestCount ? "To spotkanie ma gości. Nie dostaną powiadomienia o zmianie." : null;
+    const warning = [
+      guests.length ? `Google wyśle zaproszenie do: ${guests.join(", ")}.` : null,
+      current.guestCount && (timeChanged || (i.title && i.title !== current.title)) ? "To spotkanie ma gości. Nie dostaną powiadomienia o zmianie." : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || null;
     return propose(
       ctx,
       "update_event",
@@ -714,6 +735,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
         eventId: r.eventId,
         ...(i.title && i.title !== current.title ? { title: i.title } : {}),
         ...(timeChanged ? { start: start.toISOString(), end: end.toISOString() } : {}),
+        ...(guests.length ? { addGuests: guests.join(",") } : {}),
       },
       summary,
       warning,
@@ -913,6 +935,17 @@ export async function runTool(ctx: ToolContext, name: string, input: unknown): P
     if (e instanceof GoogleApiError) return err(`Google odpowiedziało błędem ${e.status}. Spróbuj później.`);
     throw e;
   }
+}
+
+/** Adresy gości: poprawne, bez powtórzeń, małymi literami. Błąd, gdy któryś nie jest adresem. */
+function guestList(raw: string[] | undefined): string[] | { error: string } {
+  const out: string[] = [];
+  for (const g of raw ?? []) {
+    const e = g.trim().toLowerCase();
+    if (!EMAIL.test(e)) return { error: `„${g}” to nie adres e-mail. Zapytaj o adres.` };
+    if (!out.includes(e)) out.push(e);
+  }
+  return out;
 }
 
 export function isWriteTool(name: string): boolean {
