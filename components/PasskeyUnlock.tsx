@@ -1,7 +1,7 @@
 "use client";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { useEffect, useState } from "react";
-import { alertBox, FingerprintIcon, primaryBtn } from "@/components/AuthCard";
+import { alertBox, FingerprintIcon, primaryBtn, secondaryBtn } from "@/components/AuthCard";
 
 /** Znacznik w tym urządzeniu: „tu jest passkey Brief” (sam znacznik, bez żadnych danych). */
 export const PASSKEY_FLAG = "brief.passkey";
@@ -15,7 +15,7 @@ export function markPasskeyDevice() {
 }
 
 /** Logowanie samym odciskiem palca / PIN-em na urządzeniu, które ma już passkey. */
-export function PasskeyUnlock() {
+export function PasskeyUnlock({ secondary = false }: { secondary?: boolean }) {
   const [known, setKnown] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +65,7 @@ export function PasskeyUnlock() {
   return (
     <div className="space-y-3">
       {known ? (
-        <button onClick={unlock} disabled={busy} className={primaryBtn}>
+        <button onClick={unlock} disabled={busy} className={secondary ? secondaryBtn : primaryBtn}>
           <FingerprintIcon />
           {busy ? "Sprawdzam…" : "Zaloguj odciskiem palca"}
         </button>

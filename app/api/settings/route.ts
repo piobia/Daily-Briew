@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { normalizeList } from "@/lib/data/filters";
+import { currentPasskeys } from "@/lib/auth/passkey";
 import { jsonError, requireSession } from "@/lib/guard";
 import { ASSISTANT_MODELS, BRIEF_MODELS } from "@/lib/store/types";
 
@@ -21,6 +22,7 @@ const patchBody = z
     audioEnabled: z.boolean().optional(),
     voiceId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
     voiceIdEn: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+    requirePasskey: z.boolean().optional(),
     extras: z
       .object({
         followUp: z.object({ enabled: z.boolean(), days: z.number().int().min(1).max(14), time: hhmm }).strict(),
@@ -45,6 +47,8 @@ export async function PATCH(req: NextRequest) {
   if (!parsed.success) return jsonError(400, "bad-request");
   const cur = await g.stores.settings.get();
   const p = parsed.data;
+  // Wymóg passkeya bez żadnego passkeya na tej domenie zamknąłby drogę logowania.
+  if (p.requirePasskey === true && (await currentPasskeys(g.stores, g.cfg)).length === 0) return jsonError(409, "no-passkey");
   const next = {
     ...cur,
     ...(p.vip ? { vip: normalizeList(p.vip) } : {}),
@@ -67,6 +71,7 @@ export async function PATCH(req: NextRequest) {
     ...(p.voiceId ? { voiceId: p.voiceId } : {}),
     ...(p.voiceIdEn ? { voiceIdEn: p.voiceIdEn } : {}),
     ...(p.extras ? { extras: p.extras } : {}),
+    ...(p.requirePasskey !== undefined ? { requirePasskey: p.requirePasskey } : {}),
   };
   await g.stores.settings.put(next);
   return NextResponse.json({ settings: next });

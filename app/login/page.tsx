@@ -1,4 +1,4 @@
-import { alertBox, AuthCard, GoogleIcon, secondaryBtn } from "@/components/AuthCard";
+import { alertBox, AuthCard, GoogleIcon, primaryBtn } from "@/components/AuthCard";
 import { PasskeyUnlock } from "@/components/PasskeyUnlock";
 
 const ERRORS: Record<string, string> = {
@@ -10,20 +10,20 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { blad } = await searchParams;
   const error = blad ? ERRORS[blad] : null;
   return (
-    <AuthCard title="Zaloguj się" subtitle="Na tym urządzeniu wystarczy odcisk palca lub PIN. Na nowym urządzeniu użyj konta Google.">
+    <AuthCard title="Zaloguj się" subtitle="Zaloguj się kontem Google. Jeśli masz na tym urządzeniu passkey, możesz też użyć odcisku palca lub PIN-u.">
       <div className="space-y-4">
         {error && <p className={alertBox}>{error}</p>}
-        <PasskeyUnlock />
-        <div className="flex items-center gap-3 text-xs uppercase tracking-wider text-slate-400">
-          <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-          nowe urządzenie
-          <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-        </div>
         {/* Zwykły link (GET): logowanie zaczyna się od przekierowania do Google. */}
-        <a href="/api/auth/login" className={secondaryBtn}>
+        <a href="/api/auth/login" className={primaryBtn}>
           <GoogleIcon />
           Zaloguj się przez Google
         </a>
+        <div className="flex items-center gap-3 text-xs uppercase tracking-wider text-slate-400">
+          <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+          albo passkeyem
+          <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+        </div>
+        <PasskeyUnlock secondary />
       </div>
     </AuthCard>
   );
