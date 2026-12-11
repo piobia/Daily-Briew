@@ -80,6 +80,11 @@ export async function detectMode(): Promise<SpeechMode> {
   return canRecord ? "server" : "none";
 }
 
+/** Czy da się nagrywać do rozpoznania przez serwer (Speech-to-Text w Twoim GCP). */
+export function canRecord(): boolean {
+  return typeof window !== "undefined" && "MediaRecorder" in window && !!navigator.mediaDevices?.getUserMedia;
+}
+
 /** Pobranie polskiego modelu na urządzenie (Chrome). */
 export async function installLocal(): Promise<boolean> {
   const C = ctor();
@@ -141,6 +146,10 @@ function pickMime(): string | null {
 /** Parametry wykrywania końca wypowiedzi. */
 export const SILENCE_MS = 1200;
 export const NO_SPEECH_MS = 8000;
+/** Najwyższy poziom tła (RMS); wyżej to już mowa. */
+const MAX_FLOOR = 0.03;
+/** Głośność, która od razu znaczy „ktoś mówi”. */
+const SPEECH_LEVEL = 0.08;
 
 /**
  * Wykrywanie mowy i ciszy na podstawie głośności (bez wysyłania czegokolwiek).
@@ -156,7 +165,13 @@ export function silenceDetector(opts: { silenceMs?: number; noSpeechMs?: number 
     /** level: RMS 0–1, t: ms od początku nagrania. */
     push(level: number, t: number): "continue" | "stop" | "no-speech" {
       if (t < 300) {
-        floor = floor === null ? level : Math.max(floor, level);
+        // Tło mierzymy na początku, ale z limitem: ktoś, kto mówi od pierwszej chwili
+        // (np. po przerwaniu lektora), nie może podnieść progu ponad własny głos.
+        floor = Math.min(MAX_FLOOR, floor === null ? level : Math.max(floor, level));
+        if (level > SPEECH_LEVEL) {
+          spoke = true;
+          lastLoud = t;
+        }
         return "continue";
       }
       const threshold = Math.max(0.02, (floor ?? 0) * 2.5);
@@ -450,10 +465,11 @@ export function speechQueue(csrfToken: string, onStart?: () => void): SpeechQueu
 const IOS = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/i.test(navigator.userAgent);
 /** Przerywanie głosem (ustawienie na tym urządzeniu). Na iPhonie domyślnie wyłączone: mikrofon ścisza tam lektora. */
 export const BARGE_IN_KEY = "brief.barge-in";
-export function bargeInEnabled(): boolean {
+/** `preferOn`: tryb jazdy, gdzie przerywanie głosem jest domyślnie włączone także na iPhonie. */
+export function bargeInEnabled(preferOn = false): boolean {
   if (typeof window === "undefined") return false;
   const v = localStorage.getItem(BARGE_IN_KEY);
-  return v === null ? !IOS() : v === "1";
+  return v === null ? preferOn || !IOS() : v === "1";
 }
 export function setBargeIn(on: boolean) {
   localStorage.setItem(BARGE_IN_KEY, on ? "1" : "0");

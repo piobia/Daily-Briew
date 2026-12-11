@@ -16,6 +16,8 @@ const body = z.object({
   conversationId: z.string().uuid().nullish(),
   /** Wydarzenie otwarte w zakładce „Kalendarz” (odnośnik e…). */
   focus: z.string().regex(/^e\d{1,4}$/).nullish(),
+  /** Rozmowa z ekranu trybu jazdy: krótsze odpowiedzi i szybszy model. */
+  drive: z.boolean().optional(),
 });
 
 /**
@@ -40,7 +42,7 @@ export async function POST(req: NextRequest) {
   const started = Date.now();
   const cold = !served;
   served = true;
-  const input = { sessionHash: g.hash, text: parsed.data.text, conversationId: parsed.data.conversationId, focus: parsed.data.focus, now: new Date() };
+  const input = { sessionHash: g.hash, text: parsed.data.text, conversationId: parsed.data.conversationId, focus: parsed.data.focus, drive: parsed.data.drive === true, now: new Date() };
   const finish = (r: Awaited<ReturnType<typeof runCommand>>) => {
     const t = r.timing;
     log("INFO", "command.done", {

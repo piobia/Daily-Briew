@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { buildAliases, emptyRefs } from "@/lib/commands/context";
 import {
   COMMAND_TOOLS,
+  DRIVE_NOTE,
   runCommand,
   storableHistory,
   WEB_SEARCH,
@@ -197,6 +198,21 @@ describe("asystent: model, internet, historia", () => {
       { sessionHash: "s", text: "cześć", now: new Date() },
     );
     expect(seen[1].model).toBe("claude-sonnet-5-5");
+  });
+
+  it("tryb jazdy: ten sam model, krótka odpowiedź zamówiona w wiadomości (prompt systemowy bez zmian)", async () => {
+    const seen: { model: string; system: string; last: string }[] = [];
+    const model: CommandModelCall = async (req) => {
+      const last = req.messages[req.messages.length - 1];
+      seen.push({ model: req.model, system: req.system, last: typeof last.content === "string" ? last.content : JSON.stringify(last.content) });
+      return { stop_reason: "end_turn", content: [{ type: "text", text: "Dobrze." }] };
+    };
+    await runCommand({ stores, data: data(), modelCall: model }, { sessionHash: "s", text: "co dziś?", drive: true, now: new Date() });
+    await runCommand({ stores, data: data(), modelCall: model }, { sessionHash: "s", text: "co dziś?", now: new Date() });
+    expect(seen[0].model).toBe(seen[1].model);
+    expect(seen[0].last).toContain(DRIVE_NOTE);
+    expect(seen[1].last).not.toContain(DRIVE_NOTE);
+    expect(seen[0].system.split("\n\n")[0]).toBe(seen[1].system.split("\n\n")[0]);
   });
 
   it("pause_turn: kontynuacja w tym samym kontenerze i jedna odpowiedź", async () => {
