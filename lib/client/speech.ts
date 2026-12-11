@@ -289,12 +289,16 @@ function playBlob(blob: Blob, rate: number, onStart?: () => void): Promise<void>
     const done = () => {
       if (current?.audio === audio) current = null;
       URL.revokeObjectURL(url);
+      setSpeaking(false);
       resolve();
     };
     current = { audio, done };
     audio.onended = done;
     audio.onerror = done;
-    if (onStart) audio.onplaying = () => onStart();
+    audio.onplaying = () => {
+      setSpeaking(true);
+      onStart?.();
+    };
     audio.play().catch(done);
   });
 }
@@ -309,9 +313,18 @@ function speakBrowser(text: string, rate: number, onStart?: () => void): Promise
   const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("pl"));
   if (voice) u.voice = voice;
   return new Promise<void>((resolve) => {
-    u.onstart = () => onStart?.();
-    u.onend = () => resolve();
-    u.onerror = () => resolve();
+    u.onstart = () => {
+      setSpeaking(true);
+      onStart?.();
+    };
+    u.onend = () => {
+      setSpeaking(false);
+      resolve();
+    };
+    u.onerror = () => {
+      setSpeaking(false);
+      resolve();
+    };
     synth.speak(u);
   });
 }
@@ -350,6 +363,167 @@ export async function speak(text: string, csrfToken: string, onStart?: () => voi
   await speakBrowser(text, rate, first);
 }
 
+/** Lektor mówi albo milknie (detail: boolean): kula trybu rozmowy pokazuje „mówię”. */
+export const SPEAKING_EVENT = "brief:speaking";
+function setSpeaking(on: boolean) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SPEAKING_EVENT, { detail: on }));
+}
+
+/**
+ * Pierwsze pełne zdanie z bufora: kończy się na . ! ? … i spację. Pierwsze może być krótkie
+ * (szybki start), kolejne łączymy do `minChars`, żeby nie wysyłać do lektora pojedynczych słów.
+ * Zwraca [zdanie, reszta] albo null, gdy zdanie jeszcze się nie skończyło.
+ */
+export function takeSentence(buf: string, minChars: number): [string, string] | null {
+  const re = /[.!?…]+["”»)]?\s+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(buf))) {
+    const end = m.index + m[0].length;
+    const sentence = buf.slice(0, end).trim();
+    if (sentence.length >= minChars) return [sentence, buf.slice(end)];
+  }
+  return null;
+}
+
+export type SpeechQueue = {
+  /** Kolejny kawałek tekstu ze strumienia odpowiedzi. */
+  push(delta: string): void;
+  /** Koniec odpowiedzi: czyta resztę i czeka, aż lektor skończy (albo zostanie ucięty). */
+  finish(): Promise<void>;
+  /** Czy cokolwiek trafiło już do lektora. */
+  readonly started: boolean;
+};
+
+/**
+ * Lektor dla odpowiedzi w strumieniu: każde skończone zdanie od razu idzie do Speechify
+ * (pobieranie równolegle), a odtwarzanie po kolei. Pierwsze zdanie słychać, zanim model skończy.
+ */
+export function speechQueue(csrfToken: string, onStart?: () => void): SpeechQueue {
+  stopSpeaking();
+  const mine = generation;
+  const rate = speechRate();
+  let buf = "";
+  let started = false;
+  let first = true;
+  let heard = false;
+  const onFirst = () => {
+    if (heard) return;
+    heard = true;
+    onStart?.();
+  };
+  let chain: Promise<void> = Promise.resolve();
+  const enqueue = (sentence: string) => {
+    if (!sentence || mine !== generation) return;
+    started = true;
+    const blob = sentence.length <= 1800 ? fetchTts(sentence, csrfToken) : Promise.resolve(null);
+    chain = chain.then(async () => {
+      if (mine !== generation) return;
+      const b = await blob;
+      if (mine !== generation) return;
+      if (!b) return speakBrowser(sentence, rate, onFirst);
+      await playBlob(b, rate, onFirst);
+    });
+  };
+  return {
+    push(delta) {
+      buf += delta;
+      for (;;) {
+        const next = takeSentence(buf, first ? 12 : 80);
+        if (!next) break;
+        first = false;
+        enqueue(next[0]);
+        buf = next[1];
+      }
+    },
+    finish() {
+      const rest = buf.trim();
+      buf = "";
+      if (rest) enqueue(rest);
+      return chain;
+    },
+    get started() {
+      return started;
+    },
+  };
+}
+
+const IOS = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/i.test(navigator.userAgent);
+/** Przerywanie głosem (ustawienie na tym urządzeniu). Na iPhonie domyślnie wyłączone: mikrofon ścisza tam lektora. */
+export const BARGE_IN_KEY = "brief.barge-in";
+export function bargeInEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  const v = localStorage.getItem(BARGE_IN_KEY);
+  return v === null ? !IOS() : v === "1";
+}
+export function setBargeIn(on: boolean) {
+  localStorage.setItem(BARGE_IN_KEY, on ? "1" : "0");
+}
+
+/**
+ * Wykrywanie wejścia w słowo, gdy mówi lektor. Próg liczymy względem typowego poziomu
+ * w mikrofonie podczas odtwarzania (echo lektora po usunięciu przez przeglądarkę):
+ * Twój głos przy telefonie musi być wyraźnie głośniejszy i trwać chwilę.
+ */
+export function bargeInDetector(opts: { warmupMs?: number; holdMs?: number; minLevel?: number; factor?: number } = {}) {
+  const warmup = opts.warmupMs ?? 500;
+  const hold = opts.holdMs ?? 350;
+  const minLevel = opts.minLevel ?? 0.04;
+  const factor = opts.factor ?? 3;
+  const recent: number[] = [];
+  let loudSince: number | null = null;
+  return {
+    /** level: RMS 0–1, t: ms od startu. true = ktoś zaczął mówić. */
+    push(level: number, t: number): boolean {
+      const sorted = [...recent].sort((a, b) => a - b);
+      const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : level;
+      recent.push(level);
+      if (recent.length > 60) recent.shift();
+      if (t < warmup) return false;
+      if (level > Math.max(minLevel, median * factor)) {
+        loudSince ??= t;
+        return t - loudSince >= hold;
+      }
+      loudSince = null;
+      return false;
+    },
+  };
+}
+
+/** Nasłuch podczas mowy lektora. Wywołuje onVoice raz i sam się wyłącza. Zwraca funkcję wyłączającą. */
+export async function watchBargeIn(onVoice: () => void): Promise<() => void> {
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch {
+    return () => undefined;
+  }
+  const audio = new AudioContext();
+  const analyser = audio.createAnalyser();
+  analyser.fftSize = 1024;
+  audio.createMediaStreamSource(stream).connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  const detector = bargeInDetector();
+  const t0 = performance.now();
+  let off = false;
+  const stop = () => {
+    if (off) return;
+    off = true;
+    clearInterval(poll);
+    audio.close().catch(() => undefined);
+    stream.getTracks().forEach((t) => t.stop());
+  };
+  const poll = setInterval(() => {
+    analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    if (detector.push(Math.sqrt(sum / buf.length), performance.now() - t0)) {
+      stop();
+      onVoice();
+    }
+  }, 50);
+  return stop;
+}
+
 /** Rośnie przy każdym ucięciu mowy; mowa sprawdza go po pobraniu nagrania. */
 let generation = 0;
 
@@ -373,6 +547,15 @@ export function yesNo(text: string): "yes" | "no" | null {
   if (any(["nie", "anuluj", "odrzuć", "stop", "zostaw", "zostawić"])) return "no";
   if (any(["tak", "potwierdzam", "potwierdź", "zgoda", "dobrze", "ok", "okej", "usuń", "wyrzuć", "kosza"])) return "yes";
   return null;
+}
+
+/** Krótkie „koniec”, „zakończ”, „dziękuję, to wszystko”: koniec rozmowy głosowej (bez wysyłania do Claude). */
+export function endIntent(text: string): boolean {
+  const words = text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+  if (!words.length || words.length > 4) return false;
+  const set = new Set(words);
+  if (["koniec", "zakończ", "zakończmy", "kończymy", "wystarczy"].some((w) => set.has(w))) return true;
+  return set.has("to") && set.has("wszystko");
 }
 
 /** Wstawienie polecenia z briefu („Proponowane działania”) do paska komend. */

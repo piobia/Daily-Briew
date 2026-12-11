@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { MAX_CHARS, SpeechError } from "@/lib/audio/speechify";
 import { audioDeps } from "@/lib/deps";
+import { normalizeScript } from "@/lib/brief/speech";
 import { jsonError, requireSession } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,9 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return jsonError(400, "bad-request");
   const settings = await g.stores.settings.get();
   try {
-    const { audio } = await deps.synth(parsed.data.text, settings.voiceId);
+    // Godziny i daty cyframi (gdyby model je tak napisał) lektor dostaje słowami, jak w briefie.
+    const text = normalizeScript(parsed.data.text) || parsed.data.text;
+    const { audio } = await deps.synth(text, settings.voiceId);
     return new Response(new Uint8Array(audio), {
       headers: { "Content-Type": "audio/mpeg", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'" },
     });

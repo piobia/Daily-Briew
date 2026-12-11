@@ -69,14 +69,30 @@ describe("tryb jazdy: kalendarz na dziś", () => {
         mk("spotkanie z Anną", "2026-12-11T13:00:00Z", "2026-12-11T14:00:00Z", { now: true }),
         mk("dentysta", "2026-12-11T16:00:00Z", "2026-12-11T17:00:00Z"),
       ]),
-    ).toBe("Do końca dnia masz jeszcze 2 rzeczy: teraz spotkanie z Anną do 15:00 i o 17:00 dentysta.");
-    expect(speakToday([mk("dentysta", "2026-12-11T16:00:00Z", "2026-12-11T17:00:00Z")])).toBe("Do końca dnia masz jeszcze jedną rzecz: o 17:00 dentysta.");
+    ).toBe("Do końca dnia masz jeszcze dwie rzeczy: teraz spotkanie z Anną do piętnastej i o siedemnastej dentysta.");
+    expect(speakToday([mk("dentysta", "2026-12-11T16:00:00Z", "2026-12-11T17:00:00Z")])).toBe("Do końca dnia masz jeszcze jedną rzecz: o siedemnastej dentysta.");
   });
 
   it("notatki na głos", () => {
     expect(speakNotes([])).toBe("Nie masz nic do zrobienia w notatkach.");
     expect(speakNotes([{ text: "mleko" }])).toBe("Do zrobienia masz jedną rzecz: mleko.");
-    expect(speakNotes([{ text: "mleko" }, { text: "chleb" }, { text: "masło" }])).toBe("Do zrobienia masz 3 punkty: mleko, chleb i masło.");
-    expect(speakNotes(Array.from({ length: 12 }, (_, i) => ({ text: `p${i}` })))).toMatch(/^Do zrobienia masz 12 punktów: .* i jeszcze 2\.$/);
+    expect(speakNotes([{ text: "mleko" }, { text: "chleb" }, { text: "masło" }])).toBe("Do zrobienia masz trzy punkty: mleko, chleb i masło.");
+    expect(speakNotes(Array.from({ length: 12 }, (_, i) => ({ text: `p${i}` })))).toMatch(/^Do zrobienia masz dwanaście punktów: .* i jeszcze dwa\.$/);
+  });
+});
+
+describe("polszczyzna na głos", () => {
+  it("liczebniki z rodzajem i godziny słowami", async () => {
+    const { count, numberWords, spokenTime } = await import("@/lib/speak-pl");
+    expect(count(2, "jedną rzecz", "rzeczy", "rzeczy", "f")).toBe("dwie rzeczy");
+    expect(count(2, "jeden punkt", "punkty", "punktów")).toBe("dwa punkty");
+    expect(count(5, "jedną rzecz", "rzeczy", "rzeczy", "f")).toBe("pięć rzeczy");
+    expect(count(22, "jedną rzecz", "rzeczy", "rzeczy", "f")).toBe("dwadzieścia dwie rzeczy");
+    expect(count(12, "jeden punkt", "punkty", "punktów")).toBe("dwanaście punktów");
+    expect(numberWords(21, "f")).toBe("dwadzieścia jeden");
+    expect(numberWords(105)).toBe("sto pięć");
+    expect(spokenTime(14, 30)).toBe("czternastej trzydzieści");
+    expect(spokenTime(9, 5)).toBe("dziewiątej zero pięć");
+    expect(spokenTime(0, 0)).toBe("północy");
   });
 });

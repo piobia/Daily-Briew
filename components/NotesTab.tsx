@@ -4,7 +4,8 @@ import { getJson, getSession, send } from "@/lib/client/api";
 import { NOTES_CHANGED_EVENT } from "@/lib/client/speech";
 import { btnPrimary, btnSecondary, card } from "./Ui";
 
-type Note = { id: string; text: string; done: boolean; createdAt: string };
+type Note = { id: string; text: string; done: boolean; archived?: boolean; createdAt: string };
+type ListResponse = { items: Note[]; archived?: number };
 
 const input = "w-full rounded-xl border border-slate-300 bg-white/80 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950/40";
 
@@ -21,6 +22,9 @@ export function NotesTab() {
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [showDone, setShowDone] = useState(false);
+  /** Archiwum: null = zwinięte, lista = rozwinięte. */
+  const [archive, setArchive] = useState<Note[] | null>(null);
+  const [archivedCount, setArchivedCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const csrf = useRef("");
@@ -30,14 +34,16 @@ export function NotesTab() {
     return csrf.current;
   }, []);
 
-  const apply = useCallback((r: { ok: boolean; data: { items: Note[] } }) => {
-    if (r.ok) setItems(r.data.items);
-    else setError("Nie udało się wczytać notatek.");
+  const apply = useCallback((r: { ok: boolean; data: ListResponse }) => {
+    if (r.ok) {
+      setItems(r.data.items);
+      setArchivedCount(r.data.archived ?? 0);
+    } else setError("Nie udało się wczytać notatek.");
   }, []);
-  const load = useCallback(() => getJson<{ items: Note[] }>("/api/notes").then(apply), [apply]);
+  const load = useCallback(() => getJson<ListResponse>("/api/notes").then(apply), [apply]);
 
   useEffect(() => {
-    getJson<{ items: Note[] }>("/api/notes").then(apply);
+    getJson<ListResponse>("/api/notes").then(apply);
     const onChanged = () => void load();
     window.addEventListener(NOTES_CHANGED_EVENT, onChanged);
     return () => window.removeEventListener(NOTES_CHANGED_EVENT, onChanged);
@@ -55,21 +61,40 @@ export function NotesTab() {
     void load();
   }
 
-  async function patch(n: Note, change: { done?: boolean; text?: string }) {
+  async function loadArchive() {
+    const r = await getJson<ListResponse>("/api/notes?archiwum=1");
+    if (r.ok) setArchive(r.data.items);
+  }
+
+  async function patch(n: Note, change: { done?: boolean; text?: string; archived?: boolean }) {
     setError(null);
     // Od razu na ekranie; przy błędzie wczytujemy listę od nowa.
-    setItems((prev) => prev?.map((x) => (x.id === n.id ? { ...x, ...change } : x)) ?? prev);
+    if (change.archived !== undefined) {
+      setItems((prev) => (change.archived ? (prev?.filter((x) => x.id !== n.id) ?? prev) : prev));
+      setArchive((prev) => (prev && !change.archived ? prev.filter((x) => x.id !== n.id) : prev));
+    } else setItems((prev) => prev?.map((x) => (x.id === n.id ? { ...x, ...change } : x)) ?? prev);
     const r = await send("PATCH", `/api/notes/${n.id}`, await token(), change);
     if (!r.ok) setError("Nie udało się zapisać zmiany.");
     void load();
+    if (archive) void loadArchive();
   }
 
   async function remove(n: Note) {
     setError(null);
     setItems((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
+    setArchive((prev) => prev?.filter((x) => x.id !== n.id) ?? prev);
     const r = await send("DELETE", `/api/notes/${n.id}`, await token());
     if (!r.ok) setError("Nie udało się usunąć.");
     void load();
+  }
+
+  async function archiveAllDone() {
+    setError(null);
+    setItems((prev) => prev?.filter((x) => !x.done) ?? prev);
+    const r = await send("POST", "/api/notes/archiwizuj", await token());
+    if (!r.ok) setError("Nie udało się przenieść do archiwum.");
+    void load();
+    if (archive) void loadArchive();
   }
 
   async function saveEdit() {
@@ -129,6 +154,14 @@ export function NotesTab() {
           <span className={`block break-words ${n.done ? "text-slate-400 line-through" : ""}`}>{n.text}</span>
           <span className="block text-xs text-slate-500">{when(n.createdAt)}</span>
         </button>
+        {n.done && (
+          <button onClick={() => void patch(n, { archived: true })} aria-label={`Do archiwum: ${n.text}`} title="Do archiwum" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+            📦
+          </button>
+        )}
+        <button onClick={() => void remove(n)} aria-label={`Usuń: ${n.text}`} title="Usuń" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg text-slate-500 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40">
+          🗑
+        </button>
       </li>
     );
   }
@@ -159,19 +192,51 @@ export function NotesTab() {
       {!items ? (
         <p className="text-sm text-slate-500">Wczytuję…</p>
       ) : !items.length ? (
-        <p className="text-sm text-slate-500">Nie masz jeszcze notatek.</p>
+        <p className="text-sm text-slate-500">{archivedCount ? "Lista jest pusta." : "Nie masz jeszcze notatek."}</p>
       ) : (
         <>
           <ul className="space-y-1.5">{open.map(row)}</ul>
           {done.length > 0 && (
             <div>
-              <button onClick={() => setShowDone(!showDone)} className="text-sm text-slate-500 underline-offset-2 hover:underline">
-                {showDone ? "Ukryj zrobione" : `Pokaż zrobione (${done.length})`}
-              </button>
+              <div className="flex items-center justify-between gap-2">
+                <button onClick={() => setShowDone(!showDone)} className="text-sm text-slate-500 underline-offset-2 hover:underline">
+                  {showDone ? "Ukryj zrobione" : `Pokaż zrobione (${done.length})`}
+                </button>
+                <button onClick={() => void archiveAllDone()} className="rounded-full border border-slate-300 px-3 py-1 text-sm dark:border-slate-700">
+                  📦 Zrobione do archiwum
+                </button>
+              </div>
               {showDone && <ul className="mt-2 space-y-1.5">{done.map(row)}</ul>}
             </div>
           )}
         </>
+      )}
+
+      {(archivedCount > 0 || archive) && (
+        <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
+          <button
+            onClick={() => (archive ? setArchive(null) : void loadArchive())}
+            className="text-sm text-slate-500 underline-offset-2 hover:underline"
+          >
+            {archive ? "Zwiń archiwum" : `Archiwum (${archivedCount})`}
+          </button>
+          {archive && (
+            <ul className="mt-2 space-y-1.5">
+              {!archive.length && <li className="text-sm text-slate-500">Archiwum jest puste.</li>}
+              {archive.map((n) => (
+                <li key={n.id} className="flex items-center gap-2 rounded-2xl border border-slate-200 px-3 py-2 dark:border-slate-800">
+                  <span className="min-w-0 flex-1 break-words text-slate-500">{n.text}</span>
+                  <button onClick={() => void patch(n, { archived: false })} className="shrink-0 rounded-lg px-2 py-1 text-sm text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/40">
+                    Przywróć
+                  </button>
+                  <button onClick={() => void remove(n)} aria-label={`Usuń na stałe: ${n.text}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg text-slate-500 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40">
+                    🗑
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </section>
   );

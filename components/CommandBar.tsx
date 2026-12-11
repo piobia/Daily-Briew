@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { getSession, send } from "@/lib/client/api";
+import { getSession, send, sendStream } from "@/lib/client/api";
 import { AssistantModelSwitch } from "./AssistantModelSwitch";
 import {
   captureLocal,
@@ -13,7 +13,12 @@ import {
   FOCUS_EVENT,
   REVIEW_EVENT,
   STOP_EVENT,
+  SPEAKING_EVENT,
+  bargeInEnabled,
   detectMode,
+  endIntent,
+  speechQueue,
+  watchBargeIn,
   installLocal,
   speak,
   stopSpeaking,
@@ -57,7 +62,7 @@ type CommandResponse = {
 type HeardTiming = Capture["timing"];
 
 /** Pomiar jednej odpowiedzi trafia do Ustawień → Asystent (same liczby, bez treści). Błąd zapisu nic nie psuje. */
-function reportTiming(csrf: string, heard: HeardTiming | null, sentAt: number, gotAt: number, audioAt: number | null, r: CommandResponse) {
+function reportTiming(csrf: string, heard: HeardTiming | null, sentAt: number, gotAt: number, audioAt: number | null, r: CommandResponse, ttsMs?: number | null) {
   const t = r.timing;
   if (!t) return;
   const from = heard?.stoppedAt ?? sentAt;
@@ -70,8 +75,8 @@ function reportTiming(csrf: string, heard: HeardTiming | null, sentAt: number, g
     modelMs: t.modelMs.slice(0, 10),
     toolsMs: t.toolsMs,
     saveMs: t.saveMs,
-    ttsMs: audioAt === null ? null : Math.round(audioAt - gotAt),
-    totalMs: Math.round(end - from),
+    ttsMs: ttsMs !== undefined ? ttsMs : audioAt === null ? null : Math.max(0, Math.round(audioAt - gotAt)),
+    totalMs: Math.max(0, Math.round(end - from)),
     cold: t.cold,
     model: t.model,
     steps: r.steps ?? t.modelMs.length,
@@ -122,6 +127,10 @@ export function CommandBar({
   const lastHeard = useRef<HeardTiming | null>(null);
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
+  /** Tryb rozmowy: ostatnio usłyszane polecenie (pokazane nad odpowiedzią). */
+  const [heardText, setHeardText] = useState<string | null>(null);
+  /** Lektor właśnie mówi (kula w trybie rozmowy). */
+  const [speaking, setSpeakingState] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actions, setActions] = useState<ActionView[]>([]);
   const [second, setSecond] = useState<Record<string, string>>({});
@@ -163,6 +172,8 @@ export function CommandBar({
     window.addEventListener(STOP_EVENT, onStop);
     window.addEventListener(FOCUS_EVENT, onFocus);
     window.addEventListener(CONVERSATION_EVENT, onConversation);
+    const onSpeaking = (e: Event) => setSpeakingState(Boolean((e as CustomEvent).detail));
+    window.addEventListener(SPEAKING_EVENT, onSpeaking);
     if (autoFocus) input.current?.focus();
     return () => {
       window.removeEventListener(COMMAND_EVENT, onSuggest);
@@ -170,6 +181,7 @@ export function CommandBar({
       window.removeEventListener(STOP_EVENT, onStop);
       window.removeEventListener(FOCUS_EVENT, onFocus);
       window.removeEventListener(CONVERSATION_EVENT, onConversation);
+      window.removeEventListener(SPEAKING_EVENT, onSpeaking);
     };
   }, [autoFocus]);
 
@@ -264,6 +276,8 @@ export function CommandBar({
         continue;
       }
       quickFails = 0;
+      // „Koniec”, „dziękuję, to wszystko”: kończy rozmowę głosem.
+      if (endIntent(heard)) break;
       setText(heard);
       // Przegląd maili: po decyzji „do kosza” sami prosimy o następny mail.
       let command: string | null = heard;
@@ -279,6 +293,7 @@ export function CommandBar({
   function endConversation() {
     talking.current = false;
     setInConversation(false);
+    setHeardText(null);
     capture.current?.stop();
     capture.current = null;
     stopSpeaking();
@@ -291,23 +306,65 @@ export function CommandBar({
     setBusy(true);
     setError(null);
     setReply(null);
+    setHeardText(talking.current ? t : null);
     const at = epoch.current;
     const sentAt = perfClock();
-    const r = await send<CommandResponse & { error?: string }>(
-      "POST",
+    const csrf = await token();
+    // Odpowiedź przychodzi kawałkami: pokazujemy ją na bieżąco, a lektor czyta od pierwszego zdania.
+    let streamed = "";
+    let queue: ReturnType<typeof speechQueue> | null = null;
+    let audioAt: number | null = null;
+    let firstTextAt: number | null = null;
+    let barged = false;
+    let stopWatch: (() => void) | null = null;
+    const startWatch = () => {
+      if (stopWatch || !talking.current || !bargeInEnabled()) return;
+      stopWatch = () => undefined;
+      void watchBargeIn(() => {
+        barged = true;
+        stopSpeaking();
+      }).then((off) => {
+        // Lektor skończył, zanim mikrofon się włączył: od razu wyłączamy nasłuch.
+        if (stopWatch === null) off();
+        else stopWatch = off;
+      });
+    };
+    const onFirstAudio = () => {
+      audioAt ??= perfClock();
+    };
+    const r = await sendStream<CommandResponse & { error?: string }>(
       "/api/command",
-      await token(),
+      csrf,
       { text: t, conversationId: conversation.current, focus: focus.current },
+      (d) => {
+        if (at !== epoch.current) return;
+        firstTextAt ??= perfClock();
+        streamed += d;
+        setReply(streamed.trim());
+        if (!queue) {
+          queue = speechQueue(csrf, onFirstAudio);
+          startWatch();
+        }
+        queue.push(d);
+      },
     );
     const gotAt = perfClock();
     setBusy(false);
     if (r.ok && r.data.notesChanged) window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
+    const finishWatch = () => {
+      const off = stopWatch;
+      stopWatch = null;
+      off?.();
+    };
     // W międzyczasie dotknięto przycisku karty: ta odpowiedź jest już nieaktualna.
     if (at !== epoch.current) {
+      finishWatch();
       if (r.ok) setConversation(r.data.conversationId);
       return null;
     }
     if (!r.ok) {
+      finishWatch();
+      stopSpeaking();
       setError(
         r.status === 409
           ? "Komendy wymagają klucza Claude."
@@ -332,20 +389,24 @@ export function CommandBar({
     );
     const only = r.data.actions.length === 1 ? r.data.actions[0] : null;
     const trash = only?.tool === "trash_email" && talking.current;
-    // Przy koszu w rozmowie pytanie zada voiceDecision; nie czytamy dwa razy tego samego.
-    const csrf = await token();
-    if (!trash) {
-      let reported = false;
-      await speak(r.data.reply, csrf, () => {
-        reported = true;
-        reportTiming(csrf, heard, sentAt, gotAt, perfClock(), r.data);
-      });
-      if (!reported) reportTiming(csrf, heard, sentAt, gotAt, null, r.data);
-    } else reportTiming(csrf, heard, sentAt, gotAt, null, r.data);
+    const q = queue as ReturnType<typeof speechQueue> | null;
+    if (q) {
+      // Część odpowiedzi już słychać: czytamy resztę.
+      await q.finish();
+    } else if (!trash) {
+      startWatch();
+      await speak(r.data.reply, csrf, onFirstAudio);
+    }
+    finishWatch();
+    const fromText = firstTextAt ?? gotAt;
+    reportTiming(csrf, heard, sentAt, gotAt, audioAt, r.data, audioAt === null ? null : Math.max(0, Math.round(audioAt - fromText)));
     if (at !== epoch.current) return null;
+    // Przerwano lektora głosem: od razu słuchamy, bez pytania o potwierdzenie (karta zostaje na ekranie).
+    if (barged) return null;
     // Jedna nowa propozycja: czytamy ją i słuchamy „tak” albo „nie”.
     if (only && talking.current) {
-      const decided = await voiceDecision(only, only.summary);
+      // Przy koszu model już zapytał w strumieniu („Do kosza?”): wtedy samo „Potwierdzasz?”.
+      const decided = await voiceDecision(only, trash && q ? "" : only.summary);
       if (trash && decided && talking.current) return "Następny mail.";
     }
     return null;
@@ -359,7 +420,7 @@ export function CommandBar({
     const m = modeRef.current;
     if (m !== "local" && m !== "server") return false;
     const at = epoch.current;
-    await speak(`${question}. Potwierdzasz?`, await token());
+    await speak(question ? `${question}. Potwierdzasz?` : "Potwierdzasz?", await token());
     if (!talking.current || at !== epoch.current) return false;
     const heard = await hear(YES_NO_MS);
     if (at !== epoch.current) return false;
@@ -528,10 +589,61 @@ export function CommandBar({
 
   return (
     <section
-      className="rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-white/90 to-indigo-50/80 p-5 shadow-sm backdrop-blur dark:border-indigo-900/60 dark:from-slate-900/80 dark:to-indigo-950/60"
+      className={
+        inConversation
+          ? "fixed inset-0 z-50 overflow-y-auto bg-gradient-to-b from-white to-indigo-50 px-5 pb-10 pt-[max(1.25rem,env(safe-area-inset-top))] dark:from-slate-950 dark:to-indigo-950"
+          : "rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-white/90 to-indigo-50/80 p-5 shadow-sm backdrop-blur dark:border-indigo-900/60 dark:from-slate-900/80 dark:to-indigo-950/60"
+      }
       aria-label="Asystent głosowy"
+      aria-modal={inConversation || undefined}
+      role={inConversation ? "dialog" : undefined}
     >
-      {drive ? (
+      {inConversation ? (
+        <div className="mx-auto flex max-w-md flex-col items-center">
+          <div className="flex w-full items-center justify-between">
+            <span className="text-sm font-medium text-slate-500">Rozmowa z asystentem</span>
+            <button
+              type="button"
+              onClick={() => {
+                interrupt();
+                endConversation();
+              }}
+              aria-label="Zakończ rozmowę"
+              className="grid h-12 w-12 place-items-center rounded-full bg-slate-200 text-2xl text-slate-700 active:scale-95 dark:bg-slate-800 dark:text-slate-200"
+            >
+              ✕
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              // Dotknięcie kuli w trakcie mowy: cisza i słuchanie (jak wejście w słowo).
+              if (speaking) stopSpeaking();
+              else capture.current?.stop();
+            }}
+            aria-label={speaking ? "Przerwij i mów" : listening ? "Skończyłem mówić" : "Asystent"}
+            className="my-8 grid h-56 w-56 place-items-center"
+          >
+            <span
+              className={`block h-48 w-48 rounded-full shadow-2xl transition-colors ${
+                listening
+                  ? "orb-listening bg-gradient-to-br from-sky-300 via-indigo-400 to-violet-500 shadow-indigo-500/40"
+                  : busy
+                    ? "orb-thinking bg-[conic-gradient(from_0deg,#818cf8,#c084fc,#38bdf8,#818cf8)] shadow-violet-500/40"
+                    : speaking
+                      ? "orb-speaking bg-gradient-to-br from-amber-300 via-orange-400 to-rose-500 shadow-orange-500/40"
+                      : "bg-gradient-to-br from-slate-300 to-slate-400 dark:from-slate-600 dark:to-slate-700"
+              }`}
+              aria-hidden
+            />
+          </button>
+          <p className="text-center text-xl font-medium" aria-live="polite">
+            {listening ? "Słucham…" : busy ? "Myślę…" : speaking ? "Mówię… (możesz mi przerwać)" : "Chwila…"}
+          </p>
+          {heardText && <p className="mt-3 text-center text-slate-500">„{heardText}”</p>}
+          <p className="mt-2 text-center text-xs text-slate-400">Powiedz „koniec”, żeby zakończyć.</p>
+        </div>
+      ) : drive ? (
         <button
           type="button"
           disabled={(busy && !inConversation) || mode === "none"}
@@ -619,7 +731,7 @@ export function CommandBar({
         </div>
       )}
 
-      {!drive && (
+      {!drive && !inConversation && (
         <form
           className="mt-4 flex items-center gap-2 rounded-full border border-slate-300 bg-white/70 py-1 pl-4 pr-1 focus-within:border-indigo-500 dark:border-slate-700 dark:bg-slate-950/40"
           onSubmit={(e) => {
@@ -682,7 +794,7 @@ export function CommandBar({
         </div>
       )}
 
-      {!drive && mode === "downloadable" && (
+      {!drive && !inConversation && mode === "downloadable" && (
         <p className="mt-3 text-xs text-slate-500">
           Polski może być rozpoznawany na tym urządzeniu, bez wysyłania dźwięku.{" "}
           <button

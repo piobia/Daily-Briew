@@ -1,10 +1,9 @@
 import type { Deps as DataDeps } from "./data/preview";
 import { buildAliases } from "./commands/context";
-import { plTime } from "./commands/format";
 import { eventsFor, type ToolContext } from "./commands/tools";
 import type { Stores } from "./store/types";
 import { startOfZonedDay } from "./time";
-import { count, joinPl } from "./speak-pl";
+import { count, joinPl, numberWords, spokenTimeAt } from "./speak-pl";
 
 /** Wydarzenie na ekranie jazdy: tylko to, co potrzebne do szybkiego spojrzenia. */
 export type TodayItem = { title: string; start: string; end: string; allDay: boolean; account: string; color: string; now: boolean };
@@ -35,14 +34,14 @@ export async function todayItems(deps: { stores: Stores; data: DataDeps }, now: 
 }
 
 
-/** Zdanie do przeczytania na głos: „Do końca dnia masz jeszcze 2 rzeczy: o 14:00 spotkanie z Anną i o 17:00 dentysta.” */
+/** Zdanie do przeczytania na głos: „Do końca dnia masz jeszcze dwie rzeczy: o czternastej spotkanie z Anną i o siedemnastej dentysta.” */
 export function speakToday(items: TodayItem[]): string {
   if (!items.length) return "Na dziś nic więcej w kalendarzu.";
   const parts = items.slice(0, 8).map((i) => {
     if (i.allDay) return `cały dzień ${i.title}`;
-    if (i.now) return `teraz ${i.title} do ${plTime(new Date(i.end))}`;
-    return `o ${plTime(new Date(i.start))} ${i.title}`;
+    if (i.now) return `teraz ${i.title} do ${spokenTimeAt(new Date(i.end))}`;
+    return `o ${spokenTimeAt(new Date(i.start))} ${i.title}`;
   });
-  const more = items.length > 8 ? ` i jeszcze ${items.length - 8}` : "";
-  return `Do końca dnia masz jeszcze ${count(items.length, "jedną rzecz", "rzeczy", "rzeczy")}: ${joinPl(parts)}${more}.`;
+  const more = items.length > 8 ? ` i jeszcze ${numberWords(items.length - 8, "f")}` : "";
+  return `Do końca dnia masz jeszcze ${count(items.length, "jedną rzecz", "rzeczy", "rzeczy", "f")}: ${joinPl(parts)}${more}.`;
 }

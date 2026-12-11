@@ -11,7 +11,7 @@ import { SCOPE } from "../accounts/connect";
 import { GoogleApiError } from "../google/http";
 import { zonedTime } from "../time";
 import type { AccountRecord, ActionTool, PendingActionRecord, Settings, Stores } from "../store/types";
-import { addNotes, editNote, MAX_NOTE_CHARS, MAX_NOTES_PER_ADD, setNoteDone, sortNotes } from "../notes";
+import { addNotes, archiveDone, editNote, MAX_NOTE_CHARS, MAX_NOTES_PER_ADD, setNoteArchived, setNoteDone, sortNotes } from "../notes";
 import { accountAlias, eventRef, mailRef, noteRef, type Aliases, type EventRef, type MailRefC, type Refs } from "./context";
 import { plRange, shortRange } from "./format";
 
@@ -147,7 +147,9 @@ const schemas = {
     ref: noteRefSchema,
     done: z.boolean().optional().describe("true = odhacz jako zrobione, false = przywróć"),
     text: z.string().trim().min(1).max(MAX_NOTE_CHARS).optional().describe("Nowa treść punktu"),
+    archived: z.boolean().optional().describe("true = przenieś do archiwum (znika z listy), false = przywróć z archiwum"),
   }),
+  archive_done_notes: z.object({}),
   delete_note: z.object({ ref: noteRefSchema }),
 } as const;
 
@@ -157,7 +159,8 @@ const descriptions: Record<ToolName, string> = {
   add_notes:
     "Zapisuje OD RAZU notatki użytkownika jako osobne punkty w zakładce „Notatki” („zanotuj”, „zapisz myśl”, „dodaj do listy”). Nie wymaga potwierdzenia. Dziel wypowiedź na krótkie punkty, nie dopisuj nic od siebie.",
   list_notes: "Notatki z zakładki „Notatki”: odnośniki n1, n2…, treść i czy odhaczone. Używaj, gdy użytkownik pyta o listę albo chce coś odhaczyć, zmienić lub usunąć.",
-  update_note: "Odhacza notatkę (done=true), przywraca ją (done=false) albo zmienia jej treść. Działa od razu.",
+  update_note: "Odhacza notatkę (done=true), przywraca ją (done=false), archiwizuje (archived=true) albo zmienia jej treść. Działa od razu.",
+  archive_done_notes: "Przenosi wszystkie odhaczone notatki do archiwum („zarchiwizuj zrobione”, „posprzątaj listę”). Działa od razu; z archiwum można je przywrócić w zakładce Notatki.",
   delete_note: "Usuwa notatkę na stałe. Działa od razu, więc używaj tylko na wyraźną prośbę o usunięcie (do „zrobione” służy update_note z done=true).",
   list_events:
     "Lista wydarzeń z wybranych kalendarzy w zakresie dni. Zwraca odnośniki e1, e2…, których używasz w update_event i delete_event. Najwyżej 31 dni.",
@@ -483,7 +486,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
   async update_note(ctx, i) {
     const id = noteIdOf(ctx, i.ref);
     if (typeof id !== "string") return id;
-    if (i.done === undefined && i.text === undefined) return err("Podaj done albo text.");
+    if (i.done === undefined && i.text === undefined && i.archived === undefined) return err("Podaj done, archived albo text.");
     let n = null;
     if (i.text !== undefined) {
       const e = await editNote(ctx.stores, id, i.text, ctx.now);
@@ -491,9 +494,16 @@ const handlers: { [N in ToolName]: Handler<N> } = {
       n = e;
     }
     if (i.done !== undefined) n = await setNoteDone(ctx.stores, id, i.done, ctx.now);
+    if (i.archived !== undefined) n = await setNoteArchived(ctx.stores, id, i.archived, ctx.now);
     if (!n) return err("Tej notatki już nie ma.");
     ctx.notesChanged = true;
-    return { content: `${i.ref}: ${n.done ? "[zrobione] " : ""}${n.text}. Zapisane.` };
+    return { content: `${i.ref}: ${n.archived ? "[w archiwum] " : ""}${n.done ? "[zrobione] " : ""}${n.text}. Zapisane.` };
+  },
+
+  async archive_done_notes(ctx) {
+    const count = await archiveDone(ctx.stores, ctx.now);
+    if (count) ctx.notesChanged = true;
+    return { content: count ? `Przeniesiono do archiwum odhaczonych notatek: ${count}.` : "Nie ma odhaczonych notatek do archiwizacji." };
   },
 
   async delete_note(ctx, i) {

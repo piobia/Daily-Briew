@@ -277,6 +277,9 @@ export type NoteRecord = {
   createdAt: Date;
   updatedAt: Date;
   doneAt: Date | null;
+  /** W archiwum: znika z listy, ale można ją przywrócić. Starsze notatki nie mają tego pola. */
+  archived?: boolean;
+  archivedAt?: Date | null;
 };
 
 export interface NoteStore {
