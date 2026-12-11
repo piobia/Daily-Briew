@@ -6,6 +6,7 @@ import { listEvents } from "../google/calendar";
 import { startOfZonedDay } from "../time";
 import type { ConversationRecord, Stores } from "../store/types";
 import { markupFilter, stripMarkup } from "./markup";
+import { cachedList } from "../google/calendar-cache";
 import { actionView, type ActionView } from "./actions";
 import { buildAliases, focusLine, contextText, emptyRefs, eventRef, mailRefsFromBrief, type Refs } from "./context";
 import { runTool, TOOL_DEFS, type MailCard, type ToolContext } from "./tools";
@@ -302,7 +303,10 @@ export async function runCommand(
         const lists = await Promise.all(
           account.calendars
             .filter((c) => c.selected)
-            .map((c) => listEvents(deps.data.fetcher, token, c.id, from, startOfZonedDay(to)).catch(() => [])),
+            .map((c) =>
+              // Lista z ostatniej minuty (bez czekania na Google), chyba że aplikacja w międzyczasie coś zapisała.
+              cachedList(`${account.id}|${c.id}|${from.toISOString()}`, () => listEvents(deps.data.fetcher, token, c.id, from, startOfZonedDay(to))).catch(() => []),
+            ),
         );
         return lists.flat().filter((ev) => !ev.declined).map((ev) => ({ ref: "", ev, accountId: account.id }));
       } catch {
