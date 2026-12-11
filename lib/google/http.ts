@@ -1,3 +1,4 @@
+import { calendarChanged } from "./calendar-cache";
 /** Błąd wywołania API Google. Treść odpowiedzi nie jest zachowywana (może zawierać dane). */
 export class GoogleApiError extends Error {
   constructor(
@@ -43,6 +44,7 @@ export async function googleWrite<T>(
   api: string,
   body?: unknown,
 ): Promise<T | null> {
+  if (api.startsWith("calendar")) calendarChanged();
   const res = await fetcher(url, {
     method,
     headers: {

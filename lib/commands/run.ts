@@ -5,6 +5,8 @@ import { accessTokenFor } from "../accounts/access";
 import { listEvents } from "../google/calendar";
 import { startOfZonedDay } from "../time";
 import type { ConversationRecord, Stores } from "../store/types";
+import { markupFilter, stripMarkup } from "./markup";
+import { cachedList } from "../google/calendar-cache";
 import { actionView, type ActionView } from "./actions";
 import { buildAliases, focusLine, contextText, emptyRefs, eventRef, mailRefsFromBrief, type Refs } from "./context";
 import { runTool, TOOL_DEFS, type MailCard, type ToolContext } from "./tools";
@@ -236,7 +238,7 @@ function isBadRequest(e: unknown): boolean {
 function textOf(content: Block[]): string {
   return content
     .filter((b): b is TextBlock => b.type === "text")
-    .map((b) => b.text)
+    .map((b) => stripMarkup(b.text))
     .join(" ")
     .trim();
 }
@@ -301,7 +303,10 @@ export async function runCommand(
         const lists = await Promise.all(
           account.calendars
             .filter((c) => c.selected)
-            .map((c) => listEvents(deps.data.fetcher, token, c.id, from, startOfZonedDay(to)).catch(() => [])),
+            .map((c) =>
+              // Lista z ostatniej minuty (bez czekania na Google), chyba że aplikacja w międzyczasie coś zapisała.
+              cachedList(`${account.id}|${c.id}|${from.toISOString()}`, () => listEvents(deps.data.fetcher, token, c.id, from, startOfZonedDay(to))).catch(() => []),
+            ),
         );
         return lists.flat().filter((ev) => !ev.declined).map((ev) => ({ ref: "", ev, accountId: account.id }));
       } catch {
@@ -335,7 +340,7 @@ export async function runCommand(
   // Tekst kolejnych kroków (np. „Sprawdzam.” przed narzędziem, potem odpowiedź) oddzielamy spacją.
   let streamed = false;
   let stepHasText = false;
-  const emit = p.onText
+  const out = p.onText
     ? (delta: string) => {
         if (!delta) return;
         if (!stepHasText && streamed) p.onText!(" ");
@@ -344,6 +349,9 @@ export async function runCommand(
         p.onText!(delta);
       }
     : undefined;
+  // Strumień przechodzi przez filtr, który wycina przypadkowe znaczniki formatowania modelu.
+  const filter = out ? markupFilter(out) : null;
+  const emit = filter ? (delta: string) => filter.push(delta) : undefined;
   const modelMs: number[] = [];
   let toolsMs = 0;
   let container: string | null = null;
@@ -373,8 +381,11 @@ export async function runCommand(
       }
     }
     modelMs.push(Date.now() - m0);
+    filter?.flush();
     if (res.container?.id) container = res.container.id;
-    messages.push({ role: "assistant", content: res.content.length ? res.content : [{ type: "text", text: "…" }] });
+    // W historii też bez przypadkowych znaczników, żeby model ich nie powtarzał w kolejnych odpowiedziach.
+    const content = res.content.map((b) => (b.type === "text" && "text" in b ? { ...b, text: stripMarkup(b.text as string).trim() || "…" } : b));
+    messages.push({ role: "assistant", content: content.length ? content : [{ type: "text", text: "…" }] });
     // Długie wyszukiwanie w internecie: API prosi o kontynuację tej samej odpowiedzi.
     if (res.stop_reason === "pause_turn") {
       partial = `${partial} ${textOf(res.content)}`.trim();
