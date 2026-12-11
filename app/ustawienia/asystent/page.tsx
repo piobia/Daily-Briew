@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AssistantModelSwitch } from "@/components/AssistantModelSwitch";
+import { AssistantTimings } from "@/components/AssistantTimings";
 import { SpeedControl } from "@/components/SpeedControl";
 import { card, PageTitle } from "@/components/Ui";
 import { VoiceSettings } from "@/components/VoiceSettings";
@@ -25,6 +26,7 @@ export default async function AssistantSettingsPage() {
         <SpeedControl />
       </section>
       <VoiceSettings />
+      <AssistantTimings />
     </div>
   );
 }

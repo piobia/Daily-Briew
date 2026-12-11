@@ -24,7 +24,20 @@ export type Refs = {
   reviewed?: string[];
   /** Konto ostatnio użyte w tej rozmowie: domyślne dla nowych wydarzeń. */
   lastAccountId?: string;
+  /** Notatki pokazane modelowi: n1 → id notatki. */
+  notes?: Record<string, string>;
+  nextNote?: number;
 };
+
+/** Nadaje notatce odnośnik n1, n2… (ta sama notatka dostaje ten sam odnośnik). */
+export function noteRef(refs: Refs, noteId: string): string {
+  refs.notes ??= {};
+  for (const [k, v] of Object.entries(refs.notes)) if (v === noteId) return k;
+  refs.nextNote ??= 1;
+  const key = `n${refs.nextNote++}`;
+  refs.notes[key] = noteId;
+  return key;
+}
 
 export function emptyRefs(): Refs {
   return { items: {}, nextEvent: 1 };

@@ -19,6 +19,13 @@ const ALLOWED_FIELDS = new Set([
   "errorName",
   "errorCode",
   "chars",
+  // Pomiar opóźnień asystenta (same liczby i nazwa modelu).
+  "prepMs",
+  "modelMs",
+  "toolsMs",
+  "saveMs",
+  "model",
+  "cold",
 ]);
 
 export type LogFields = Record<string, string | number | boolean | undefined>;

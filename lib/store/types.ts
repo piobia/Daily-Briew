@@ -265,7 +265,66 @@ export type Stores = {
   limits: RateLimitStore;
   notices: NoticeStore;
   meetings: MeetingStore;
+  notes: NoteStore;
+  timings: TimingStore;
 };
+
+/** Notatka (myśl, zadanie) w zakładce „Notatki”. Bez terminu ważności: zostaje, aż ją usuniesz. */
+export type NoteRecord = {
+  id: string;
+  text: string;
+  done: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  doneAt: Date | null;
+};
+
+export interface NoteStore {
+  list(): Promise<NoteRecord[]>;
+  get(id: string): Promise<NoteRecord | null>;
+  put(rec: NoteRecord): Promise<void>;
+  update(id: string, patch: Partial<NoteRecord>): Promise<void>;
+  delete(id: string): Promise<void>;
+}
+
+/**
+ * Czasy jednej odpowiedzi asystenta (ms), do szukania opóźnień. Bez treści poleceń i odpowiedzi.
+ * null = ten etap nie wystąpił albo nie dało się go zmierzyć (np. rozpoznawanie na urządzeniu).
+ */
+export type TimingRecord = {
+  id: string;
+  createdAt: Date;
+  /** Rozpoznawanie mowy: local (na urządzeniu), server (Speech-to-Text) albo typed (wpisane). */
+  sttMode: "local" | "server" | "typed";
+  /** Od końca nagrania do tekstu. */
+  sttMs: number | null;
+  /** Żądanie /api/command widziane z telefonu (z siecią). */
+  requestMs: number | null;
+  /** Na serwerze: przygotowanie (rozmowa, ustawienia, kalendarz na 3 dni). */
+  prepMs: number | null;
+  /** Na serwerze: każde wywołanie modelu po kolei. */
+  modelMs: number[];
+  /** Na serwerze: narzędzia (Google, notatki) łącznie. */
+  toolsMs: number | null;
+  /** Na serwerze: zapis rozmowy. */
+  saveMs: number | null;
+  /** Od wysłania tekstu do lektora do pierwszego dźwięku. */
+  ttsMs: number | null;
+  /** Od końca nagrania (albo wysłania) do pierwszego dźwięku: to, co słyszysz jako czekanie. */
+  totalMs: number | null;
+  /** Pierwsze żądanie nowego serwera (zimny start). */
+  cold: boolean;
+  model: string;
+  steps: number;
+};
+
+export interface TimingStore {
+  list(): Promise<TimingRecord[]>;
+  get(id: string): Promise<TimingRecord | null>;
+  put(rec: TimingRecord): Promise<void>;
+  update(id: string, patch: Partial<TimingRecord>): Promise<void>;
+  delete(id: string): Promise<void>;
+}
 
 /** Okno czasu w ISO (UTC). */
 export type TimeRange = { start: string; end: string };

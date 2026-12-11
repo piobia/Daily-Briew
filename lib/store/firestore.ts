@@ -4,6 +4,10 @@ import {
   withDefaults,
   type MeetingRecord,
   type MeetingStore,
+  type NoteRecord,
+  type NoteStore,
+  type TimingRecord,
+  type TimingStore,
   type NoticeStore,
   type AccountRecord,
   type AccountStore,
@@ -341,5 +345,7 @@ export function firestoreStores(instance: Firestore = firestore()): Stores {
     limits: new FirestoreRateLimitStore(instance),
     notices: new FirestoreNoticeStore(instance),
     meetings: new FirestoreDocs<MeetingRecord>(instance, "meetings") as MeetingStore,
+    notes: new FirestoreDocs<NoteRecord>(instance, "notes") as NoteStore,
+    timings: new FirestoreDocs<TimingRecord>(instance, "timings") as TimingStore,
   };
 }

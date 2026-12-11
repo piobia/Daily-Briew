@@ -8,6 +8,9 @@ import { errorFields, log } from "@/lib/log";
 export const dynamic = "force-dynamic";
 export const maxDuration = 55;
 
+/** Pierwsza komenda w tym procesie serwera = zimny start (do pomiaru opóźnień). */
+let served = false;
+
 const body = z.object({
   text: z.string().trim().min(1).max(MAX_COMMAND_CHARS),
   conversationId: z.string().uuid().nullish(),
@@ -35,10 +38,23 @@ export async function POST(req: NextRequest) {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError(400, "bad-request");
   const started = Date.now();
+  const cold = !served;
+  served = true;
   try {
     const r = await runCommand(deps, { sessionHash: g.hash, text: parsed.data.text, conversationId: parsed.data.conversationId, focus: parsed.data.focus, now: new Date() });
-    log("INFO", "command.done", { count: r.actions.length, stage: String(r.steps), durationMs: Date.now() - started });
-    return NextResponse.json(r, { headers: { "Cache-Control": "private, no-store" } });
+    const t = r.timing;
+    log("INFO", "command.done", {
+      count: r.actions.length,
+      stage: String(r.steps),
+      durationMs: Date.now() - started,
+      prepMs: t.prepMs,
+      modelMs: t.modelMs.join(","),
+      toolsMs: t.toolsMs,
+      saveMs: t.saveMs,
+      model: t.model,
+      cold,
+    });
+    return NextResponse.json({ ...r, timing: { ...t, cold } }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     log("ERROR", "command.error", { durationMs: Date.now() - started, ...errorFields(err), ...apiReason(err) });
     return jsonError(502, "command-failed");

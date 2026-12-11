@@ -91,7 +91,11 @@ export async function installLocal(): Promise<boolean> {
   }
 }
 
-export type Capture = { stop(): void; result: Promise<string> };
+/**
+ * Jedno słuchanie. `timing` (pomiar opóźnień): chwila końca nagrania (performance.now())
+ * i czas rozpoznania przez serwer; przy rozpoznawaniu na urządzeniu sttMs = null.
+ */
+export type Capture = { stop(): void; result: Promise<string>; timing: { mode: "local" | "server"; stoppedAt: number | null; sttMs: number | null } };
 
 /** Słuchanie lokalne (na urządzeniu). Bez `continuous` rozpoznawanie samo kończy się po ciszy. */
 export function captureLocal(maxMs: number): Capture {
@@ -102,6 +106,7 @@ export function captureLocal(maxMs: number): Capture {
   r.continuous = false;
   r.processLocally = true;
   let text = "";
+  const timing: Capture["timing"] = { mode: "local", stoppedAt: null, sttMs: null };
   const result = new Promise<string>((resolve, reject) => {
     r.onresult = (e) => {
       text = Array.from(e.results)
@@ -109,7 +114,10 @@ export function captureLocal(maxMs: number): Capture {
         .join(" ");
     };
     r.onerror = (e) => (e.error === "no-speech" || e.error === "aborted" ? resolve("") : reject(new Error(e.error)));
-    r.onend = () => resolve(text.trim());
+    r.onend = () => {
+      timing.stoppedAt = performance.now();
+      resolve(text.trim());
+    };
   });
   r.start();
   const timer = setTimeout(() => r.stop(), maxMs);
@@ -119,6 +127,7 @@ export function captureLocal(maxMs: number): Capture {
       r.stop();
     },
     result,
+    timing,
   };
 }
 
@@ -173,7 +182,11 @@ export async function captureServer(maxMs: number, csrfToken: string): Promise<C
   const rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 32000 });
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  const stopped = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
+  const timing: Capture["timing"] = { mode: "server", stoppedAt: null, sttMs: null };
+  const stopped = new Promise<void>((resolve) => (rec.onstop = () => {
+    timing.stoppedAt = performance.now();
+    resolve();
+  }));
   rec.start();
   const timer = setTimeout(() => rec.state === "recording" && rec.stop(), maxMs);
   // Koniec wypowiedzi: głośność z mikrofonu liczona lokalnie.
@@ -201,7 +214,9 @@ export async function captureServer(maxMs: number, csrfToken: string): Promise<C
     if (!detector.spoke || blob.size < 1000) return "";
     const res = await fetch("/api/stt", { method: "POST", headers: { "Content-Type": blob.type, "X-CSRF-Token": csrfToken }, body: blob });
     if (!res.ok) throw new Error(`stt-${res.status}`);
-    return ((await res.json()) as { text?: string }).text ?? "";
+    const text = ((await res.json()) as { text?: string }).text ?? "";
+    if (timing.stoppedAt !== null) timing.sttMs = Math.round(performance.now() - timing.stoppedAt);
+    return text;
   })();
   return {
     stop: () => {
@@ -209,6 +224,7 @@ export async function captureServer(maxMs: number, csrfToken: string): Promise<C
       if (rec.state === "recording") rec.stop();
     },
     result,
+    timing,
   };
 }
 
@@ -253,7 +269,7 @@ async function fetchTts(text: string, csrfToken: string): Promise<Blob | null> {
   }
 }
 
-function playBlob(blob: Blob, rate: number): Promise<void> {
+function playBlob(blob: Blob, rate: number, onStart?: () => void): Promise<void> {
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   audio.playbackRate = rate;
@@ -266,11 +282,12 @@ function playBlob(blob: Blob, rate: number): Promise<void> {
     current = { audio, done };
     audio.onended = done;
     audio.onerror = done;
+    if (onStart) audio.onplaying = () => onStart();
     audio.play().catch(done);
   });
 }
 
-function speakBrowser(text: string, rate: number): Promise<void> {
+function speakBrowser(text: string, rate: number, onStart?: () => void): Promise<void> {
   if (!("speechSynthesis" in window)) return Promise.resolve();
   const synth = window.speechSynthesis;
   synth.cancel();
@@ -280,17 +297,25 @@ function speakBrowser(text: string, rate: number): Promise<void> {
   const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("pl"));
   if (voice) u.voice = voice;
   return new Promise<void>((resolve) => {
+    u.onstart = () => onStart?.();
     u.onend = () => resolve();
     u.onerror = () => resolve();
     synth.speak(u);
   });
 }
 
-export async function speak(text: string, csrfToken: string): Promise<void> {
+/** `onStart`: wywoływane raz, gdy słychać pierwszy dźwięk (pomiar opóźnień). */
+export async function speak(text: string, csrfToken: string, onStart?: () => void): Promise<void> {
   if (!text) return;
   stopSpeaking();
   const mine = generation;
   const rate = speechRate();
+  let started = false;
+  const first = () => {
+    if (started) return;
+    started = true;
+    onStart?.();
+  };
   if (text.length <= 1800) {
     // Wszystkie części pobieramy od razu, odtwarzamy po kolei.
     const parts = splitForSpeech(text);
@@ -301,16 +326,16 @@ export async function speak(text: string, csrfToken: string): Promise<void> {
       if (mine !== generation) return;
       if (!blob) {
         // Lektor niedostępny: resztę czyta głos przeglądarki.
-        await speakBrowser(parts.slice(i).join(" "), rate);
+        await speakBrowser(parts.slice(i).join(" "), rate, first);
         return;
       }
-      await playBlob(blob, rate);
+      await playBlob(blob, rate, first);
       if (mine !== generation) return;
     }
     return;
   }
   if (mine !== generation) return;
-  await speakBrowser(text, rate);
+  await speakBrowser(text, rate, first);
 }
 
 /** Rośnie przy każdym ucięciu mowy; mowa sprawdza go po pobraniu nagrania. */
@@ -349,6 +374,8 @@ export const FOCUS_EVENT = "brief:focus";
 export const CONVERSATION_EVENT = "brief:conversation";
 /** Potwierdzona zmiana w kalendarzu: zakładka odświeża listę. */
 export const CALENDAR_CHANGED_EVENT = "brief:calendar-changed";
+/** Asystent dopisał, odhaczył albo usunął notatkę: zakładka odświeża listę. */
+export const NOTES_CHANGED_EVENT = "brief:notes-changed";
 export const CONVERSATION_KEY = "brief.conversation";
 export function suggestCommand(text: string) {
   window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: text }));

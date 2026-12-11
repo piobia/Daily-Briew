@@ -11,7 +11,8 @@ import { SCOPE } from "../accounts/connect";
 import { GoogleApiError } from "../google/http";
 import { zonedTime } from "../time";
 import type { AccountRecord, ActionTool, PendingActionRecord, Settings, Stores } from "../store/types";
-import { accountAlias, eventRef, mailRef, type Aliases, type EventRef, type MailRefC, type Refs } from "./context";
+import { addNotes, editNote, MAX_NOTE_CHARS, MAX_NOTES_PER_ADD, setNoteDone, sortNotes } from "../notes";
+import { accountAlias, eventRef, mailRef, noteRef, type Aliases, type EventRef, type MailRefC, type Refs } from "./context";
 import { plRange, shortRange } from "./format";
 
 export const ACTION_TTL_MS = 5 * 60_000;
@@ -37,6 +38,8 @@ export type ToolContext = {
   shown?: MailCard[];
   /** Testy: konta innych osób, gdy nie ma listy dozwolonych adresów. */
   othersAccountIds?: string[];
+  /** Ta komenda zmieniła notatki (zakładka „Notatki” odświeża listę). */
+  notesChanged?: boolean;
 };
 
 /** Karta maila w przeglądzie: tylko dla ekranu użytkownika. */
@@ -50,6 +53,7 @@ const isoOffset = z.iso.datetime({ offset: true });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const ref = z.string().regex(/^[em]\d{1,4}$/);
+const noteRefSchema = z.string().regex(/^n\d{1,4}$/).describe("Odnośnik notatki, np. n3");
 
 const schemas = {
   list_events: z.object({
@@ -129,11 +133,32 @@ const schemas = {
       .describe("Zapytanie jak w wyszukiwarce Gmaila, np. „from:anna umowa”, „faktura newer_than:30d”, „has:attachment oferta”"),
     account: z.string().optional().describe("Skrót konta (a1…), gdy chodzi o jedno konto"),
   }),
+  add_notes: z.object({
+    items: z
+      .array(z.string().trim().min(1).max(MAX_NOTE_CHARS))
+      .min(1)
+      .max(MAX_NOTES_PER_ADD)
+      .describe("Punkty do zapisania: każda myśl albo zadanie osobno, krótko, po polsku"),
+  }),
+  list_notes: z.object({
+    includeDone: z.boolean().optional().describe("Także odhaczone (domyślnie tylko do zrobienia)"),
+  }),
+  update_note: z.object({
+    ref: noteRefSchema,
+    done: z.boolean().optional().describe("true = odhacz jako zrobione, false = przywróć"),
+    text: z.string().trim().min(1).max(MAX_NOTE_CHARS).optional().describe("Nowa treść punktu"),
+  }),
+  delete_note: z.object({ ref: noteRefSchema }),
 } as const;
 
 export type ToolName = keyof typeof schemas;
 
 const descriptions: Record<ToolName, string> = {
+  add_notes:
+    "Zapisuje OD RAZU notatki użytkownika jako osobne punkty w zakładce „Notatki” („zanotuj”, „zapisz myśl”, „dodaj do listy”). Nie wymaga potwierdzenia. Dziel wypowiedź na krótkie punkty, nie dopisuj nic od siebie.",
+  list_notes: "Notatki z zakładki „Notatki”: odnośniki n1, n2…, treść i czy odhaczone. Używaj, gdy użytkownik pyta o listę albo chce coś odhaczyć, zmienić lub usunąć.",
+  update_note: "Odhacza notatkę (done=true), przywraca ją (done=false) albo zmienia jej treść. Działa od razu.",
+  delete_note: "Usuwa notatkę na stałe. Działa od razu, więc używaj tylko na wyraźną prośbę o usunięcie (do „zrobione” służy update_note z done=true).",
   list_events:
     "Lista wydarzeń z wybranych kalendarzy w zakresie dni. Zwraca odnośniki e1, e2…, których używasz w update_event i delete_event. Najwyżej 31 dni.",
   find_free_slots:
@@ -430,7 +455,57 @@ type Handler<N extends ToolName> = (ctx: ToolContext, input: z.output<(typeof sc
 /** Najwyżej tyle wyników wyszukiwania maili (na konto i łącznie). */
 const SEARCH_MAX = 10;
 
+function noteIdOf(ctx: ToolContext, r: string): string | ToolOutput {
+  const id = ctx.refs.notes?.[r];
+  return id ?? err(`Nie znam notatki ${r}. Najpierw użyj list_notes.`);
+}
+
 const handlers: { [N in ToolName]: Handler<N> } = {
+  async add_notes(ctx, i) {
+    const r = await addNotes(ctx.stores, i.items, ctx.now);
+    if ("error" in r) return err(r.error);
+    ctx.notesChanged = true;
+    const lines = r.added.map((n) => `${noteRef(ctx.refs, n.id)}: ${n.text}`);
+    return { content: `Zapisano w Notatkach (${lines.length}):\n${lines.join("\n")}\nTo już jest zapisane: możesz powiedzieć „zapisałem”.` };
+  },
+
+  async list_notes(ctx, i) {
+    const all = sortNotes(await ctx.stores.notes.list());
+    const shown = i.includeDone ? all : all.filter((n) => !n.done);
+    const doneCount = all.filter((n) => n.done).length;
+    if (!shown.length) return { content: i.includeDone || !doneCount ? "Brak notatek." : `Nic do zrobienia. Odhaczonych: ${doneCount}.` };
+    const lines = shown.slice(0, 60).map((n) => `${noteRef(ctx.refs, n.id)}: ${n.done ? "[zrobione] " : ""}${n.text}`);
+    const more = shown.length > 60 ? `\n…i ${shown.length - 60} więcej.` : "";
+    const tail = !i.includeDone && doneCount ? `\n(Odhaczonych: ${doneCount}.)` : "";
+    return { content: `${lines.join("\n")}${more}${tail}` };
+  },
+
+  async update_note(ctx, i) {
+    const id = noteIdOf(ctx, i.ref);
+    if (typeof id !== "string") return id;
+    if (i.done === undefined && i.text === undefined) return err("Podaj done albo text.");
+    let n = null;
+    if (i.text !== undefined) {
+      const e = await editNote(ctx.stores, id, i.text, ctx.now);
+      if (e === "empty") return err("Pusta treść.");
+      n = e;
+    }
+    if (i.done !== undefined) n = await setNoteDone(ctx.stores, id, i.done, ctx.now);
+    if (!n) return err("Tej notatki już nie ma.");
+    ctx.notesChanged = true;
+    return { content: `${i.ref}: ${n.done ? "[zrobione] " : ""}${n.text}. Zapisane.` };
+  },
+
+  async delete_note(ctx, i) {
+    const id = noteIdOf(ctx, i.ref);
+    if (typeof id !== "string") return id;
+    const n = await ctx.stores.notes.get(id);
+    if (!n) return err("Tej notatki już nie ma.");
+    await ctx.stores.notes.delete(id);
+    ctx.notesChanged = true;
+    return { content: `Usunięto notatkę „${n.text}”.` };
+  },
+
   async list_events(ctx, i) {
     const from = day(i.from);
     const to = nextDay(i.to);

@@ -7,6 +7,7 @@ import {
   captureServer,
   COMMAND_EVENT,
   CALENDAR_CHANGED_EVENT,
+  NOTES_CHANGED_EVENT,
   CONVERSATION_EVENT,
   CONVERSATION_KEY,
   FOCUS_EVENT,
@@ -43,12 +44,39 @@ type MailCard = {
   date: string;
   left: number;
 };
+type ServerTiming = { prepMs: number; modelMs: number[]; toolsMs: number; saveMs: number; model: string; cold: boolean };
 type CommandResponse = {
   conversationId: string;
   reply: string;
   actions: ActionView[];
   mail?: MailCard | null;
+  notesChanged?: boolean;
+  steps?: number;
+  timing?: ServerTiming;
 };
+type HeardTiming = Capture["timing"];
+
+/** Pomiar jednej odpowiedzi trafia do Ustawień → Asystent (same liczby, bez treści). Błąd zapisu nic nie psuje. */
+function reportTiming(csrf: string, heard: HeardTiming | null, sentAt: number, gotAt: number, audioAt: number | null, r: CommandResponse) {
+  const t = r.timing;
+  if (!t) return;
+  const from = heard?.stoppedAt ?? sentAt;
+  const end = audioAt ?? gotAt;
+  void send("POST", "/api/timings", csrf, {
+    sttMode: heard?.mode ?? "typed",
+    sttMs: heard?.sttMs ?? null,
+    requestMs: Math.round(gotAt - sentAt),
+    prepMs: t.prepMs,
+    modelMs: t.modelMs.slice(0, 10),
+    toolsMs: t.toolsMs,
+    saveMs: t.saveMs,
+    ttsMs: audioAt === null ? null : Math.round(audioAt - gotAt),
+    totalMs: Math.round(end - from),
+    cold: t.cold,
+    model: t.model,
+    steps: r.steps ?? t.modelMs.length,
+  }).catch(() => undefined);
+}
 type ReviewResponse = {
   conversationId: string;
   card: MailCard | null;
@@ -65,6 +93,8 @@ type ConfirmResponse = {
 const MAX_LISTEN_MS = 55_000;
 /** Zegar poza komponentem (używany tylko w obsłudze kliknięcia). */
 const elapsedClock = () => Date.now();
+/** Zegar do pomiaru opóźnień (ta sama skala co znaczniki z nagrywania). */
+const perfClock = () => performance.now();
 
 const REVIEW_EXAMPLE = "Przejrzyjmy maile";
 const EXAMPLES = [REVIEW_EXAMPLE, "Co mam jutro?", "Dodaj jutro o 15 dentystę"];
@@ -88,6 +118,8 @@ export function CommandBar({
   const [text, setText] = useState("");
   const [mode, setMode] = useState<SpeechMode | null>(null);
   const [listening, setListening] = useState(false);
+  /** Pomiar ostatniego słuchania (koniec nagrania, czas rozpoznania). */
+  const lastHeard = useRef<HeardTiming | null>(null);
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -187,6 +219,7 @@ export function CommandBar({
     const c = await listen(maxMs);
     if (!c) return "";
     capture.current = c;
+    lastHeard.current = c.timing;
     setListening(true);
     try {
       return (await c.result).trim();
@@ -234,7 +267,11 @@ export function CommandBar({
       setText(heard);
       // Przegląd maili: po decyzji „do kosza” sami prosimy o następny mail.
       let command: string | null = heard;
-      while (command && talking.current) command = await submit(command);
+      let heardTiming: HeardTiming | null = lastHeard.current;
+      while (command && talking.current) {
+        command = await submit(command, heardTiming);
+        heardTiming = null;
+      }
     }
     endConversation();
   }
@@ -248,20 +285,23 @@ export function CommandBar({
   }
 
   /** Wysyła polecenie. Zwraca następne polecenie do wysłania od razu (przegląd maili) albo null. */
-  async function submit(command: string): Promise<string | null> {
+  async function submit(command: string, heard: HeardTiming | null = null): Promise<string | null> {
     const t = command.trim();
     if (!t || busy) return null;
     setBusy(true);
     setError(null);
     setReply(null);
     const at = epoch.current;
+    const sentAt = perfClock();
     const r = await send<CommandResponse & { error?: string }>(
       "POST",
       "/api/command",
       await token(),
       { text: t, conversationId: conversation.current, focus: focus.current },
     );
+    const gotAt = perfClock();
     setBusy(false);
+    if (r.ok && r.data.notesChanged) window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
     // W międzyczasie dotknięto przycisku karty: ta odpowiedź jest już nieaktualna.
     if (at !== epoch.current) {
       if (r.ok) setConversation(r.data.conversationId);
@@ -293,7 +333,15 @@ export function CommandBar({
     const only = r.data.actions.length === 1 ? r.data.actions[0] : null;
     const trash = only?.tool === "trash_email" && talking.current;
     // Przy koszu w rozmowie pytanie zada voiceDecision; nie czytamy dwa razy tego samego.
-    if (!trash) await speak(r.data.reply, await token());
+    const csrf = await token();
+    if (!trash) {
+      let reported = false;
+      await speak(r.data.reply, csrf, () => {
+        reported = true;
+        reportTiming(csrf, heard, sentAt, gotAt, perfClock(), r.data);
+      });
+      if (!reported) reportTiming(csrf, heard, sentAt, gotAt, null, r.data);
+    } else reportTiming(csrf, heard, sentAt, gotAt, null, r.data);
     if (at !== epoch.current) return null;
     // Jedna nowa propozycja: czytamy ją i słuchamy „tak” albo „nie”.
     if (only && talking.current) {
