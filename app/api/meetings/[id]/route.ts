@@ -4,7 +4,7 @@ import { jsonError, requireSession } from "@/lib/guard";
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Usunięcie prośby: link przestaje działać. */
+/** Usunięcie z listy (w każdym stanie): link przestaje działać. Wpisu w kalendarzu nie rusza. */
 export async function DELETE(req: NextRequest, ctx: Ctx) {
   const g = await requireSession(req, { stages: ["full"] });
   if (!g.ok) return g.response;

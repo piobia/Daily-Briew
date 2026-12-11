@@ -15,11 +15,13 @@ import { errorFields, log } from "../log";
 import { plural, sendToAll, type PushPayload, type PushSender } from "../push";
 import type { AccountRecord, Settings, Stores } from "../store/types";
 import { TZ } from "../time";
+import { runMeetingReminders } from "../meeting/manage";
 import { dueSlots } from "./slots";
 
 /*
  * Przypomnienia z harmonogramu (co 5 minut, razem z briefami ze slotów):
- * maile bez Twojej odpowiedzi (raz dziennie) i notatka przed spotkaniem.
+ * maile bez Twojej odpowiedzi (raz dziennie), notatka przed spotkaniem
+ * i prośby o termin bez odpowiedzi od 2 dni (przycisk „Przypomnij”).
  * Powiadomienie push nie zawiera tematów, nadawców ani tytułów spotkań.
  */
 
@@ -258,16 +260,17 @@ export async function runMeetingNotes(
 /** Oba przypomnienia; błąd jednego nie zatrzymuje drugiego ani briefów. */
 export async function runExtras(
   deps: ExtrasDeps,
-): Promise<{ followUps: number; meetings: number }> {
+): Promise<{ followUps: number; meetings: number; reminders: number }> {
   const settings = await deps.stores.settings.get();
   const safe = (name: string, p: Promise<number>) =>
     p.catch((err) => {
       log("ERROR", `${name}.error`, errorFields(err));
       return 0;
     });
-  const [followUps, meetings] = await Promise.all([
+  const [followUps, meetings, reminders] = await Promise.all([
     safe("followup", runFollowUps(deps, settings)),
     safe("meeting", runMeetingNotes(deps, settings)),
+    safe("meeting-remind", runMeetingReminders(deps)),
   ]);
-  return { followUps, meetings };
+  return { followUps, meetings, reminders };
 }

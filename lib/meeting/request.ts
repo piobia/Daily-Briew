@@ -38,13 +38,17 @@ function senderAccount(ctx: ToolContext): AccountRecord | null {
   return mine.find((a) => a.grantedScopes.includes(SCOPE.gmailSend)) ?? mine[0] ?? null;
 }
 
-export function inviteText(p: { from: string; title: string; minutes: number; link: string }) {
+export const MAIL_FOOTER = "Wiadomość wysłana z aplikacji DailyBrief.";
+
+export function inviteText(p: { from: string; title: string; minutes: number; link: string; reschedule?: boolean }) {
   return {
-    subject: `Prośba o termin spotkania: ${p.title}`,
+    subject: p.reschedule ? `Prośba o nowy termin spotkania: ${p.title}` : `Prośba o termin spotkania: ${p.title}`,
     body: [
       "Dzień dobry,",
       "",
-      `${p.from} prosi o wybranie dogodnego terminu spotkania „${p.title}” (${p.minutes} min).`,
+      p.reschedule
+        ? `${p.from} musi przełożyć spotkanie „${p.title}” i prosi o wybranie nowego terminu (${p.minutes} min). Przepraszam za zmianę.`
+        : `${p.from} prosi o wybranie dogodnego terminu spotkania „${p.title}” (${p.minutes} min).`,
       "Zaznacz godziny, które Ci pasują:",
       p.link,
       "",
@@ -62,7 +66,7 @@ export function confirmText(p: { from: string; title: string; when: string }) {
   };
 }
 
-export type CreateMeetingInput = { email: string; title: string; minutes: number; from: string; to: string; dayStart: string; dayEnd: string };
+export type CreateMeetingInput = { email: string; title: string; minutes: number; from: string; to: string; dayStart: string; dayEnd: string; rescheduleOf?: string | null };
 
 /**
  * Prośba o termin: liczy moje wolne okna, zapisuje prośbę (szkic) i tworzy oczekującą akcję wysyłki.
@@ -94,12 +98,13 @@ export async function createMeetingRequest(
     inviteeNote: null,
     status: "draft",
     booked: null,
+    rescheduleOf: p.rescheduleOf ?? null,
     createdAt: p.now,
     updatedAt: p.now,
     expireAt: new Date(p.now.getTime() + MEETING_TTL_MS),
   };
   await deps.stores.meetings.put(meeting);
-  const text = inviteText({ from: sender.email, title: meeting.title, minutes: meeting.minutes, link: `${p.appOrigin}/spotkanie/${token}` });
+  const text = inviteText({ from: sender.email, title: meeting.title, minutes: meeting.minutes, link: `${p.appOrigin}/spotkanie/${token}`, reschedule: !!p.rescheduleOf });
   const first = new Date(offered[0].start);
   const last = new Date(offered[offered.length - 1].start);
   const action: PendingActionRecord = {
@@ -107,7 +112,7 @@ export async function createMeetingRequest(
     tool: "send_meeting_request",
     accountId: sender.id,
     args: { meetingId: meeting.id, to: email, subject: text.subject, body: text.body },
-    summary: `Wysłać do ${email} prośbę o termin „${meeting.title}” (${p.minutes} min): ${offered.length} propozycji od ${plRange(first, first).split(",").slice(0, 2).join(",")} do ${plRange(last, last).split(",").slice(0, 2).join(",")}, z konta ${sender.email}`,
+    summary: `Wysłać do ${email} prośbę o ${p.rescheduleOf ? "nowy termin" : "termin"} „${meeting.title}” (${p.minutes} min): ${offered.length} propozycji od ${plRange(first, first).split(",").slice(0, 2).join(",")} do ${plRange(last, last).split(",").slice(0, 2).join(",")}, z konta ${sender.email}`,
     warning: "Mail wyjdzie z Twojej skrzynki. Druga osoba zobaczy tylko Twoje wolne godziny.",
     destructive: false,
     confirmationsNeeded: 1,
@@ -139,12 +144,14 @@ export async function proposeBooking(
   if (!cal) return { error: `Konto „${account.label}” nie ma kalendarza.` };
   const when = plRange(new Date(slot.start), new Date(slot.end));
   const text = confirmText({ from: account.email, title: m.title, when });
+  const old = m.rescheduleOf ? await stores.meetings.get(m.rescheduleOf) : null;
+  const moved = old?.status === "booked" && old.booked ? ` Stary wpis (${plRange(new Date(old.booked.start), new Date(old.booked.end))}) zniknie z kalendarza.` : "";
   const action: PendingActionRecord = {
     id: randomUUID(),
     tool: "book_meeting",
     accountId: account.id,
     args: { meetingId: m.id, calendarId: cal.id, title: `${m.title} (${m.inviteeEmail})`, start: slot.start, end: slot.end, to: m.inviteeEmail, subject: text.subject, body: text.body },
-    summary: `Umówić „${m.title}” z ${m.inviteeEmail}: ${when}. Wpis w kalendarzu ${cal.name} i mail z potwierdzeniem do tej osoby`,
+    summary: `Umówić „${m.title}” z ${m.inviteeEmail}: ${when}. Wpis w kalendarzu ${cal.name} i mail z potwierdzeniem do tej osoby.${moved}`,
     warning: null,
     destructive: false,
     confirmationsNeeded: 1,

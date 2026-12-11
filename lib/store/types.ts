@@ -350,6 +350,12 @@ export type MeetingRecord = {
   inviteeNote: string | null;
   status: "draft" | "sent" | "answered" | "booked" | "cancelled";
   booked: TimeRange | null;
+  /** Wpis w moim kalendarzu po umówieniu (starsze rekordy go nie mają: szukamy po czasie i tytule). */
+  bookedEvent?: { calendarId: string; eventId: string | null; title: string } | null;
+  /** Nowa prośba po „Przełóż”: id umówionego spotkania, którego wpis zniknie po wyborze nowego terminu. */
+  rescheduleOf?: string | null;
+  /** Kiedy poszło przypomnienie do drugiej osoby. */
+  remindedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   expireAt: Date;
@@ -376,7 +382,7 @@ export interface RateLimitStore {
 }
 
 /** Narzędzia zapisu, które tworzą oczekujące akcje (etap 6). */
-export type ActionTool = "create_event" | "update_event" | "delete_event" | "create_reply_draft" | "trash_email" | "send_meeting_request" | "book_meeting";
+export type ActionTool = "create_event" | "update_event" | "delete_event" | "create_reply_draft" | "trash_email" | "send_meeting_request" | "book_meeting" | "cancel_meeting" | "cancel_request" | "remind_meeting";
 export type ActionStatus = "pending" | "executing" | "done" | "failed" | "rejected";
 
 /**

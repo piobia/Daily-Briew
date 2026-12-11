@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { getJson, getSession, send } from "@/lib/client/api";
 import { CONVERSATION_EVENT, CONVERSATION_KEY } from "@/lib/client/speech";
 import { btnPrimary, btnSecondary, card } from "./Ui";
@@ -10,23 +10,40 @@ type Other = { alias: string; label: string; color: string };
 type SlotsResponse = { slots: Slot[]; people: Person[]; others: Other[]; error?: string };
 type ActionView = { id: string; summary: string; warning: string | null; confirmationsGiven: number; result: string | null };
 type ActionResponse = { action: ActionView | null; note: string | null };
-type ConfirmResponse = { state: "needs-second" | "done" | "failed"; action: ActionView };
+type ConfirmResponse = { state: "needs-second" | "done" | "failed"; question?: string; action: ActionView };
+type Group = "czeka" | "wybierz" | "umowione" | "minione";
 type Request = {
   id: string;
   inviteeEmail: string;
   title: string;
   minutes: number;
-  status: "sent" | "answered" | "booked";
+  status: "sent" | "answered" | "booked" | "cancelled";
   picked: Slot[];
   inviteeNote: string | null;
   booked: Slot | null;
+  group: Group;
+  reschedule: boolean;
+  remindedAt: string | null;
   expired: boolean;
 };
+type Editor = { m: Request; kind: "cancel" | "remind"; subject: string; body: string; notify: boolean };
 
 const TZ = "Europe/Warsaw";
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/i;
-const STATUS: Record<Request["status"], string> = { sent: "czeka na odpowiedź", answered: "odpowiedź: wybierz termin", booked: "umówione" };
+const GROUPS: { id: Group; label: string }[] = [
+  { id: "czeka", label: "Czeka na odpowiedź" },
+  { id: "wybierz", label: "Do wybrania" },
+  { id: "umowione", label: "Umówione" },
+  { id: "minione", label: "Minione" },
+];
+function badge(m: Request): { text: string; tone: string } {
+  const gray = "bg-slate-100 dark:bg-slate-800";
+  if (m.group === "wybierz") return { text: "wybierz termin", tone: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" };
+  if (m.group === "umowione") return { text: "umówione", tone: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100" };
+  if (m.group === "czeka") return { text: m.remindedAt ? "przypomniano" : "czeka", tone: gray };
+  return { text: m.status === "cancelled" ? "odwołane" : m.status === "booked" ? "odbyło się" : "wygasło", tone: gray };
+}
 
 const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const hm = (iso: string) => new Intl.DateTimeFormat("pl-PL", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
@@ -34,14 +51,15 @@ const dayName = (iso: string) => new Date(iso).toLocaleDateString("pl-PL", { tim
 const input = "w-full rounded-xl border border-slate-300 bg-white/80 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950/40";
 
 /** Karta potwierdzenia akcji (wysyłka zaproszenia, umówienie terminu, wpis w kalendarzu). */
-function Confirm({ action, busy, onConfirm, onCancel }: { action: ActionView; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+function Confirm({ action, question, busy, onConfirm, onCancel }: { action: ActionView; question?: string; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
   return (
     <div className="space-y-2 rounded-2xl border-2 border-indigo-400 p-4 dark:border-indigo-700" aria-live="polite">
       <p className="font-medium">{action.summary}</p>
       {action.warning && <p className="text-sm text-slate-600 dark:text-slate-400">{action.warning}</p>}
+      {question && <p className="font-semibold text-rose-700 dark:text-rose-300">{question}</p>}
       <div className="grid grid-cols-2 gap-2">
         <button disabled={busy} onClick={onConfirm} className={btnPrimary}>
-          Potwierdź
+          {question ? "Tak, na pewno" : "Potwierdź"}
         </button>
         <button disabled={busy} onClick={onCancel} className={btnSecondary}>
           Anuluj
@@ -56,7 +74,7 @@ function Confirm({ action, busy, onConfirm, onCancel }: { action: ActionView; bu
  * godziny spośród Twoich wolnych okien (nie widzi Twoich spotkań), a Ty wybierasz termin.
  * Każdy mail i wpis wychodzi dopiero po „Potwierdź”.
  */
-export function MeetingPlanner() {
+export function MeetingPlanner({ remindId = null }: { remindId?: string | null }) {
   const [email, setEmail] = useState("");
   const [title, setTitle] = useState("Spotkanie");
   const [minutes, setMinutes] = useState(60);
@@ -65,7 +83,10 @@ export function MeetingPlanner() {
   const [dayEnd, setDayEnd] = useState("17:00");
   const [requests, setRequests] = useState<Request[] | null>(null);
   const [others, setOthers] = useState<Other[]>([]);
-  const [action, setAction] = useState<{ view: ActionView; where: string } | null>(null);
+  const [action, setAction] = useState<{ view: ActionView; where: string; question?: string } | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [showPast, setShowPast] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [withOther, setWithOther] = useState<string[]>([]);
@@ -79,10 +100,28 @@ export function MeetingPlanner() {
     return t;
   }
 
+  /** Mail do edycji przed wysłaniem: odwołanie (przeprosiny / „termin nieaktualny”) albo przypomnienie. */
+  const openEditor = useCallback(async (m: Request, kind: Editor["kind"]) => {
+    setNote(null);
+    setAction(null);
+    const rodzaj = kind === "remind" ? "przypomnienie" : m.status === "booked" ? "odwolanie" : "nieaktualne";
+    const r = await getJson<{ subject: string; body: string }>(`/api/meetings/${m.id}/mail?rodzaj=${rodzaj}`);
+    if (!r.ok) return setNote("Nie udało się przygotować maila.");
+    setEditor({ m, kind, subject: r.data.subject, body: r.data.body, notify: true });
+  }, []);
+
   const loadRequests = useCallback(() => getJson<{ items: Request[] }>("/api/meetings").then((r) => setRequests(r.ok ? r.data.items : [])), []);
 
   useEffect(() => {
-    getJson<{ items: Request[] }>("/api/meetings").then((r) => setRequests(r.ok ? r.data.items : []));
+    getJson<{ items: Request[] }>("/api/meetings").then((r) => {
+      const items = r.ok ? r.data.items : [];
+      setRequests(items);
+      // Z powiadomienia „Przypomnij”: od razu mail do edycji dla tej prośby.
+      if (!remindId) return;
+      const m = items.find((x) => x.id === remindId);
+      if (m && m.group === "czeka" && !m.remindedAt) void openEditor(m, "remind");
+      else setNote("Tej prośby nie trzeba już przypominać: ktoś odpowiedział albo jest nieaktualna.");
+    });
     getSession()
       .then((s) => {
         const t = s?.csrfToken ?? "";
@@ -90,7 +129,7 @@ export function MeetingPlanner() {
         return send<SlotsResponse>("POST", "/api/meeting-slots", t, {});
       })
       .then((r) => r.ok && setOthers(r.data.others));
-  }, []);
+  }, [remindId, openEditor]);
 
   function range() {
     const now = new Date();
@@ -122,10 +161,14 @@ export function MeetingPlanner() {
     setBusy(true);
     const r = await send<ConfirmResponse>("POST", `/api/actions/${a.id}/confirm`, await token(), { step: a.confirmationsGiven });
     setBusy(false);
+    if (r.ok && r.data.state === "needs-second") {
+      setAction((p) => (p ? { view: r.data.action, where: p.where, question: r.data.question ?? "Na pewno?" } : null));
+      return;
+    }
     setAction(null);
     setNote(r.ok ? (r.data.state === "done" ? `✓ ${r.data.action.result}` : (r.data.action.result ?? "Nie udało się.")) : "Nie udało się potwierdzić.");
     if (r.ok && r.data.state === "done") {
-      setEmail("");
+      if (action?.where === "invite") setEmail("");
       void loadRequests();
     }
   }
@@ -136,9 +179,35 @@ export function MeetingPlanner() {
   }
 
   async function remove(m: Request) {
+    setRemoving(null);
     await send("DELETE", `/api/meetings/${m.id}`, await token());
     void loadRequests();
   }
+
+  async function submitEditor(e: Editor) {
+    setBusy(true);
+    const path = e.kind === "remind" ? "remind" : "cancel";
+    const payload = e.kind === "remind" ? { body: e.body } : { notify: e.notify, body: e.notify ? e.body : null };
+    const r = await send<ActionResponse>("POST", `/api/meetings/${e.m.id}/${path}`, await token(), payload);
+    setBusy(false);
+    setEditor(null);
+    if (!r.ok) return setNote("Nie udało się.");
+    if (r.data.note) return setNote(r.data.note);
+    if (r.data.action) setAction({ view: r.data.action, where: e.m.id });
+  }
+
+  async function reschedule(m: Request) {
+    setBusy(true);
+    setNote(null);
+    setEditor(null);
+    const r = await send<ActionResponse>("POST", `/api/meetings/${m.id}/reschedule`, await token(), { days, dayStart, dayEnd });
+    setBusy(false);
+    if (!r.ok) return setNote("Nie udało się przygotować nowych terminów.");
+    if (r.data.note) return setNote(r.data.note);
+    if (r.data.action) setAction({ view: r.data.action, where: m.id });
+  }
+
+
 
   async function findCommon() {
     setBusy(true);
@@ -172,7 +241,116 @@ export function MeetingPlanner() {
 
   const emailOk = EMAIL.test(email.trim());
   const confirmFor = (where: string) =>
-    action?.where === where && <Confirm action={action.view} busy={busy} onConfirm={() => void confirm(action.view)} onCancel={() => void cancel(action.view)} />;
+    action?.where === where && (
+      <Confirm action={action.view} question={action.question} busy={busy} onConfirm={() => void confirm(action.view)} onCancel={() => void cancel(action.view)} />
+    );
+
+  const small = "rounded-xl border border-slate-300 px-3 py-2 text-sm dark:border-slate-700";
+
+  function mailEditor(e: Editor) {
+    return (
+      <div className="space-y-2 rounded-2xl border-2 border-indigo-400 p-3 dark:border-indigo-700">
+        <p className="text-sm font-medium">{e.kind === "remind" ? "Przypomnienie" : e.m.status === "booked" ? "Odwołanie spotkania" : "Odwołanie prośby"}</p>
+        {e.kind === "cancel" && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={e.notify} onChange={(x) => setEditor({ ...e, notify: x.target.checked })} />
+            Wyślij mail do {e.m.inviteeEmail}
+          </label>
+        )}
+        {(e.kind === "remind" || e.notify) && (
+          <>
+            <p className="text-xs text-slate-500">
+              Do: {e.m.inviteeEmail} · Temat: {e.subject}
+            </p>
+            <textarea value={e.body} maxLength={3000} rows={8} onChange={(x) => setEditor({ ...e, body: x.target.value })} aria-label="Treść maila" className={`${input} text-sm`} />
+            {e.kind === "remind" && <p className="text-xs text-slate-500">W miejsce [link] wstawię nowy link (stary przestanie działać).</p>}
+          </>
+        )}
+        {e.kind === "cancel" && !e.notify && <p className="text-xs text-slate-500">Bez maila: link po prostu przestanie działać{e.m.status === "booked" ? ", a wpis zniknie z kalendarza" : ""}.</p>}
+        <div className="grid grid-cols-2 gap-2">
+          <button disabled={busy || ((e.kind === "remind" || e.notify) && !e.body.trim())} onClick={() => void submitEditor(e)} className={btnPrimary}>
+            Dalej
+          </button>
+          <button disabled={busy} onClick={() => setEditor(null)} className={btnSecondary}>
+            Anuluj
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  function renderItem(m: Request) {
+    const b = badge(m);
+    return (
+      <div className="space-y-2 rounded-2xl border border-slate-200 p-3 dark:border-slate-800">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate font-medium">
+              {m.title}
+              {m.reschedule && <span className="ml-1 text-xs font-normal text-slate-500">(nowy termin)</span>}
+            </p>
+            <p className="truncate text-sm text-slate-500">{m.inviteeEmail}</p>
+          </div>
+          <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${b.tone}`}>{b.text}</span>
+        </div>
+        {m.booked && (
+          <p className="text-sm">
+            {m.status === "cancelled" ? "✗" : "✓"} {dayName(m.booked.start)}, {hm(m.booked.start)}–{hm(m.booked.end)}
+          </p>
+        )}
+        {m.inviteeNote && <p className="rounded-xl bg-slate-50 p-2 text-sm dark:bg-slate-800/60">„{m.inviteeNote}”</p>}
+        {m.group === "wybierz" && (
+          <div className="flex flex-wrap gap-2">
+            {m.picked.map((s) => (
+              <button key={s.start} disabled={busy} onClick={() => void book(m, s)} className="rounded-xl border border-indigo-400 px-3 py-2 text-sm tabular-nums dark:border-indigo-700">
+                {dayName(s.start)} {hm(s.start)}
+              </button>
+            ))}
+          </div>
+        )}
+        {editor?.m.id === m.id && mailEditor(editor)}
+        {confirmFor(m.id)}
+        {editor?.m.id !== m.id && action?.where !== m.id && (
+          <div className="flex flex-wrap gap-2">
+            {m.group === "czeka" && !m.remindedAt && (
+              <button disabled={busy} onClick={() => void openEditor(m, "remind")} className={small}>
+                Przypomnij
+              </button>
+            )}
+            {m.group === "umowione" && (
+              <button disabled={busy} onClick={() => void reschedule(m)} className={small}>
+                Przełóż
+              </button>
+            )}
+            {m.group !== "minione" && (
+              <button disabled={busy} onClick={() => void openEditor(m, "cancel")} className={small}>
+                {m.group === "umowione" ? "Odwołaj spotkanie" : "Odwołaj prośbę"}
+              </button>
+            )}
+            {removing === m.id ? (
+              <>
+                <button onClick={() => void remove(m)} className={`${small} border-rose-400 text-rose-700 dark:text-rose-300`}>
+                  Na pewno usuń
+                </button>
+                <button onClick={() => setRemoving(null)} className={small}>
+                  Nie
+                </button>
+              </>
+            ) : (
+              <button onClick={() => setRemoving(m.id)} className="px-1 text-xs text-slate-500 underline">
+                🗑 Usuń z listy
+              </button>
+            )}
+          </div>
+        )}
+        {removing === m.id && m.group !== "minione" && (
+          <p className="text-xs text-slate-500">
+            {m.group === "umowione" ? "Usunę tylko z listy: wpis w kalendarzu zostanie, nikt nie dostanie maila." : "Link przestanie działać, nikt nie dostanie maila."}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -224,43 +402,33 @@ export function MeetingPlanner() {
         {note && <p className="rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800">{note}</p>}
       </section>
 
-      <section className={`${card} space-y-3`} aria-label="Wysłane prośby">
-        <h2 className="text-lg font-medium">Wysłane prośby</h2>
+      <section className={`${card} space-y-4`} aria-label="Prośby i spotkania">
+        <h2 className="text-lg font-medium">Prośby i spotkania</h2>
         {requests === null ? (
           <p className="text-sm text-slate-500">Wczytuję…</p>
         ) : !requests.length ? (
           <p className="text-sm text-slate-500">Jeszcze nic nie wysłano.</p>
         ) : (
-          requests.map((m) => (
-            <div key={m.id} className="space-y-2 rounded-2xl border border-slate-200 p-3 dark:border-slate-800">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-medium">{m.title}</p>
-                  <p className="truncate text-sm text-slate-500">{m.inviteeEmail}</p>
-                </div>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${m.status === "answered" ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" : m.status === "booked" ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100" : "bg-slate-100 dark:bg-slate-800"}`}>
-                  {m.expired && m.status !== "booked" ? "wygasło" : STATUS[m.status]}
-                </span>
-              </div>
-              {m.booked && <p className="text-sm">✓ {dayName(m.booked.start)}, {hm(m.booked.start)}–{hm(m.booked.end)}</p>}
-              {m.inviteeNote && <p className="rounded-xl bg-slate-50 p-2 text-sm dark:bg-slate-800/60">„{m.inviteeNote}”</p>}
-              {m.status === "answered" && !m.expired && (
-                <div className="flex flex-wrap gap-2">
-                  {m.picked.map((s) => (
-                    <button key={s.start} disabled={busy} onClick={() => void book(m, s)} className="rounded-xl border border-indigo-400 px-3 py-2 text-sm tabular-nums dark:border-indigo-700">
-                      {dayName(s.start)} {hm(s.start)}
+          GROUPS.map((g) => {
+            const items = requests.filter((m) => m.group === g.id);
+            if (!items.length) return null;
+            const hidden = g.id === "minione" && !showPast;
+            return (
+              <div key={g.id} className="space-y-2">
+                <h3 className="flex items-center justify-between text-sm font-semibold uppercase tracking-wide text-slate-500">
+                  <span>
+                    {g.label} ({items.length})
+                  </span>
+                  {g.id === "minione" && (
+                    <button onClick={() => setShowPast((v) => !v)} className="text-xs font-normal normal-case underline">
+                      {showPast ? "Zwiń" : "Pokaż"}
                     </button>
-                  ))}
-                </div>
-              )}
-              {confirmFor(m.id)}
-              {m.status !== "answered" && (
-                <button onClick={() => void remove(m)} className="text-xs text-slate-500 underline">
-                  {m.status === "sent" ? "Odwołaj prośbę (link przestanie działać)" : "Usuń z listy"}
-                </button>
-              )}
-            </div>
-          ))
+                  )}
+                </h3>
+                {!hidden && items.map((m) => <Fragment key={m.id}>{renderItem(m)}</Fragment>)}
+              </div>
+            );
+          })
         )}
       </section>
 

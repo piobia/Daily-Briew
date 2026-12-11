@@ -4,6 +4,7 @@ import { deleteEvent, getEvent, insertEvent, patchEvent } from "../google/calend
 import { buildReplyMime, createReplyDraft, trashThread } from "../google/gmail";
 import { GoogleApiError } from "../google/http";
 import { cutRecurrence } from "./recurrence";
+import { removeBookedEvent, rotateToken, withLink } from "../meeting/manage";
 import { sendMeetingMail } from "../meeting/send-mail";
 import type { PendingActionRecord, Stores } from "../store/types";
 
@@ -107,20 +108,83 @@ export function googleExecutor(stores: Stores, data: DataDeps): Executor {
       case "book_meeting": {
         const m = await stores.meetings.get(a.meetingId!);
         if (!m || m.status === "booked") throw new ExecError("Ten termin jest już umówiony albo prośby już nie ma.");
-        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!) });
-        await stores.meetings.update(m.id, { status: "booked", booked: { start: a.start!, end: a.end! }, updatedAt: new Date() });
+        const ev = await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!) });
+        await stores.meetings.update(m.id, {
+          status: "booked",
+          booked: { start: a.start!, end: a.end! },
+          bookedEvent: { calendarId: a.calendarId!, eventId: ev?.id ?? null, title: a.title! },
+          updatedAt: new Date(),
+        });
+        // Przełożenie: stary wpis znika dopiero teraz, gdy nowy termin jest w kalendarzu.
+        let moved = "";
+        const old = m.rescheduleOf ? await stores.meetings.get(m.rescheduleOf) : null;
+        if (old && old.status === "booked") {
+          try {
+            await removeBookedEvent(data.fetcher, token, old, a.calendarId!);
+            await stores.meetings.update(old.id, { status: "cancelled", updatedAt: new Date() });
+            moved = " Stary termin usunięto z kalendarza.";
+          } catch {
+            moved = " Starego wpisu nie udało się usunąć: usuń go w kalendarzu.";
+          }
+        }
         try {
           await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
         } catch {
-          return `Wpis jest w kalendarzu, ale potwierdzenia do ${m.inviteeEmail} nie udało się wysłać. Daj znać tej osobie sam.`;
+          return `Wpis jest w kalendarzu, ale potwierdzenia do ${m.inviteeEmail} nie udało się wysłać. Daj znać tej osobie sam.${moved}`;
         }
-        return `Umówione. Wpis jest w kalendarzu, a ${m.inviteeEmail} dostał potwierdzenie.`;
+        return `Umówione. Wpis jest w kalendarzu, a ${m.inviteeEmail} dostał potwierdzenie.${moved}`;
+      }
+      case "cancel_request": {
+        const m = await stores.meetings.get(a.meetingId!);
+        if (!m || m.status === "cancelled") throw new ExecError("Tej prośby już nie ma.");
+        if (m.status === "booked") throw new ExecError("Ten termin jest już umówiony: odwołaj spotkanie.");
+        await stores.meetings.update(m.id, { status: "cancelled", updatedAt: new Date() });
+        if (a.notify !== "1") return "Odwołano prośbę. Link już nie działa. Nikt nie dostał maila.";
+        try {
+          await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
+        } catch (e) {
+          if (e instanceof GoogleApiError && e.status === 403) throw e;
+          return `Prośba odwołana (link nie działa), ale maila do ${m.inviteeEmail} nie udało się wysłać.`;
+        }
+        return `Odwołano prośbę. Link już nie działa, a ${m.inviteeEmail} dostał informację, że termin jest nieaktualny.`;
+      }
+      case "cancel_meeting": {
+        const m = await stores.meetings.get(a.meetingId!);
+        if (!m || m.status !== "booked") throw new ExecError("Tego spotkania już nie ma albo nie jest umówione.");
+        const cal = account.calendars.find((c) => c.primary) ?? account.calendars[0];
+        const removed = await removeBookedEvent(data.fetcher, token, m, m.bookedEvent?.calendarId ?? cal?.id ?? "primary");
+        await stores.meetings.update(m.id, { status: "cancelled", updatedAt: new Date() });
+        const what = removed ? "Wpis usunięto z kalendarza." : "Wpisu w kalendarzu już nie było.";
+        if (a.notify !== "1") return `Odwołano spotkanie. ${what} Nikt nie dostał maila.`;
+        try {
+          await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
+        } catch {
+          return `Odwołano spotkanie. ${what} Maila do ${m.inviteeEmail} nie udało się wysłać: daj znać tej osobie sam.`;
+        }
+        return `Odwołano spotkanie. ${what} ${m.inviteeEmail} dostał przeprosiny.`;
+      }
+      case "remind_meeting": {
+        const m = await stores.meetings.get(a.meetingId!);
+        const now = new Date();
+        if (!m || m.status !== "sent" || m.expireAt <= now) throw new ExecError(m?.status === "answered" ? "Ta osoba już odpowiedziała." : "Tej prośby już nie ma.");
+        // Nowy link (w bazie jest tylko skrót starego). Stary rekord znika dopiero po udanej wysyłce.
+        const { token: link, rec } = await rotateToken(stores, m, now);
+        try {
+          await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: withLink(a.body!, `${a.origin}/spotkanie/${link}`) });
+        } catch (e) {
+          await stores.meetings.delete(rec.id);
+          throw e;
+        }
+        await stores.meetings.delete(m.id);
+        return `Wysłano przypomnienie do ${m.inviteeEmail}.`;
       }
     }
   };
 }
 
 export class ExecError extends Error {}
+
+const MAIL_TOOLS = new Set<PendingActionRecord["tool"]>(["send_meeting_request", "book_meeting", "cancel_request", "cancel_meeting", "remind_meeting"]);
 
 export type ConfirmResult =
   | { ok: true; state: "needs-second"; question: string; action: ActionView }
@@ -152,7 +216,7 @@ export async function confirmAction(
   }
   const rec = t.record;
   if (rec.status !== "executing") {
-    return { ok: true, state: "needs-second", question: "Na pewno usunąć?", action: actionView(rec, p.now) };
+    return { ok: true, state: "needs-second", question: rec.tool === "cancel_meeting" ? "Na pewno odwołać?" : "Na pewno usunąć?", action: actionView(rec, p.now) };
   }
   let result: string;
   let status: "done" | "failed";
@@ -162,7 +226,7 @@ export async function confirmAction(
   } catch (e) {
     status = "failed";
     if (e instanceof ExecError) result = e.message;
-    else if (e instanceof GoogleApiError && e.status === 403 && (rec.tool === "send_meeting_request" || rec.tool === "book_meeting"))
+    else if (e instanceof GoogleApiError && e.status === 403 && MAIL_TOOLS.has(rec.tool))
       result = "Brak uprawnienia do wysyłki maili: w Ustawienia → Konta dotknij „Podłącz ponownie” przy swoim koncie.";
     else if (e instanceof GoogleApiError) result = e.status === 404 || e.status === 410 ? (rec.tool === "trash_email" ? "Tego maila już nie ma." : "Tego już nie ma w kalendarzu.") : `Google odpowiedziało błędem ${e.status}.`;
     else result = "Nie udało się wykonać akcji.";
