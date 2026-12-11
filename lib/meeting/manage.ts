@@ -253,7 +253,7 @@ export async function proposeReschedule(
   if (!m || meetingGroup(m, p.now) !== "umowione") return { error: "Przełożyć można tylko umówione, przyszłe spotkanie." };
   const pending = (await deps.stores.meetings.list()).find((x) => x.rescheduleOf === m.id && (x.status === "sent" || x.status === "answered") && x.expireAt > p.now);
   if (pending) return { error: "Prośba o nowy termin już poszła. Poczekaj na odpowiedź albo ją odwołaj." };
-  const days = Math.min(14, Math.max(1, p.days ?? 7));
+  const days = Math.min(30, Math.max(1, p.days ?? 7));
   return createMeetingRequest(deps, {
     email: m.inviteeEmail,
     title: m.title,

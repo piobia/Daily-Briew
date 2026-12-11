@@ -4,7 +4,7 @@ import { buildAliases, emptyRefs } from "@/lib/commands/context";
 import { runTool, type ToolContext } from "@/lib/commands/tools";
 import { encryptToken } from "@/lib/crypto/envelope";
 import { findMeetings, mailDraft, meetingGroup, proposeCancel, proposeRemind, proposeReschedule, runMeetingReminders, withLink } from "@/lib/meeting/manage";
-import { answerMeeting, createMeetingRequest, proposeBooking, publicMeeting, tokenHash } from "@/lib/meeting/request";
+import { answerMeeting, createMeetingRequest, proposeBooking, publicMeeting, spreadSlots, tokenHash } from "@/lib/meeting/request";
 import { memoryStores } from "@/lib/store/memory";
 import type { AccountRecord, MeetingRecord, Stores } from "@/lib/store/types";
 import { zonedDate, zonedTime } from "@/lib/time";
@@ -298,5 +298,42 @@ describe("głos", () => {
     const out = await runTool(c, "cancel_meeting", { who: "Zenon" });
     expect(out.isError).toBe(true);
     expect(c.proposed).toEqual([]);
+  });
+});
+
+describe("okres i wybrane dni", () => {
+  const create = (p: { from: string; to: string; onlyDays?: string[] }) =>
+    createMeetingRequest(deps(), { email: "anna@firma.pl", title: "Oferta", minutes: 60, dayStart: "09:00", dayEnd: "17:00", ...p, sessionHash: S, conversationId: "", now: new Date(), appOrigin: ORIGIN });
+  const dayOf = (iso: string) => ymd(new Date(iso));
+
+  it("tylko wybrane dni z okresu", async () => {
+    const d2 = ymd(inDays(2, 12));
+    const d4 = ymd(inDays(4, 12));
+    const r = await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(6, 12)), onlyDays: [d2, d4] });
+    if ("error" in r) throw new Error(r.error);
+    const m = (await stores.meetings.get(r.meetingId))!;
+    expect([...new Set(m.offered.map((s) => dayOf(s.start)))]).toEqual([d2, d4]);
+  });
+  it("dni spoza okresu: komunikat", async () => {
+    expect(await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(3, 12)), onlyDays: [ymd(inDays(9, 12))] })).toEqual({ error: expect.stringContaining("poza okresem") });
+  });
+  it("30 dni: propozycje na wszystkie dni, link ważny do końca okresu", async () => {
+    const r = await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(30, 12)) });
+    if ("error" in r) throw new Error(r.error);
+    const m = (await stores.meetings.get(r.meetingId))!;
+    expect(m.offered.length).toBeLessThanOrEqual(60);
+    expect(new Set(m.offered.map((s) => dayOf(s.start))).size).toBe(30);
+    expect(m.expireAt.getTime()).toBeGreaterThan(inDays(30, 12).getTime());
+    const body = String((await stores.actions.get(r.actionId))!.args.body);
+    expect(body).not.toContain("14 dni");
+  });
+  it("więcej niż 30 dni: komunikat", async () => {
+    expect(await create({ from: ymd(inDays(1, 12)), to: ymd(inDays(32, 12)) })).toEqual({ error: expect.stringContaining("30 dni") });
+  });
+  it("spreadSlots: po równo na dzień, potem po kolei", () => {
+    const at = (d: number, h: number) => ({ start: `2026-12-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:00:00.000Z`, end: "x" });
+    const all = [at(14, 8), at(14, 9), at(14, 10), at(15, 8), at(15, 9), at(16, 8)];
+    expect(spreadSlots(all, 4).map((s) => s.start)).toEqual([at(14, 8), at(14, 9), at(15, 8), at(16, 8)].map((s) => s.start));
+    expect(spreadSlots(all, 10)).toBe(all);
   });
 });

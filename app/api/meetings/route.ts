@@ -20,6 +20,7 @@ const body = z.object({
   to: date,
   dayStart: hhmm,
   dayEnd: hhmm,
+  onlyDays: z.array(date).max(31).optional(),
 });
 
 /** Moje prośby o termin (bez tokenów: w bazie jest tylko ich skrót). */

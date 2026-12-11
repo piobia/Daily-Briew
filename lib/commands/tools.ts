@@ -68,7 +68,8 @@ const schemas = {
       .optional()
       .describe("Z kim szukać wspólnego terminu: skróty podłączonych kont innych osób (np. a3). Bez tego: tylko Twoje kalendarze."),
     from: isoDate.describe("Pierwszy dzień, RRRR-MM-DD"),
-    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej 14 dni"),
+    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej 30 dni od from"),
+    onlyDays: z.array(isoDate).max(31).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
     durationMinutes: z.number().int().min(5).max(600).describe("Długość szukanego okna w minutach"),
     dayStart: hhmm.default("08:00").describe("Początek dnia pracy, GG:MM"),
     dayEnd: hhmm.default("18:00").describe("Koniec dnia pracy, GG:MM"),
@@ -79,7 +80,8 @@ const schemas = {
     title: z.string().trim().min(1).max(200).default("Spotkanie").describe("Temat spotkania"),
     minutes: z.number().int().min(15).max(480).default(60).describe("Długość w minutach (domyślnie 60)"),
     from: isoDate.describe("Pierwszy dzień proponowanych terminów, RRRR-MM-DD"),
-    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej 14 dni"),
+    to: isoDate.describe("Ostatni dzień (włącznie), RRRR-MM-DD, najwyżej 30 dni od from"),
+    onlyDays: z.array(isoDate).max(31).optional().describe("Tylko te dni z okresu, RRRR-MM-DD (np. „tylko we wtorki” albo „12 i 15 grudnia”). Bez pola: wszystkie dni."),
     dayStart: hhmm.default("09:00").describe("Od której godziny, GG:MM"),
     dayEnd: hhmm.default("17:00").describe("Do której godziny, GG:MM"),
   }),
@@ -90,7 +92,7 @@ const schemas = {
   }),
   reschedule_meeting: z.object({
     who: z.string().trim().min(2).max(200).describe("Imię, adres e-mail albo temat umówionego spotkania"),
-    days: z.number().int().min(1).max(14).default(7).describe("Z ilu najbliższych dni zaproponować nowe terminy"),
+    days: z.number().int().min(1).max(30).default(7).describe("Z ilu najbliższych dni zaproponować nowe terminy"),
     dayStart: hhmm.default("09:00"),
     dayEnd: hhmm.default("17:00"),
   }),
@@ -311,7 +313,19 @@ export function ownAccountIds(ctx: ToolContext): Set<string> {
   return new Set((own.length ? own : all.filter((a) => !ctx.othersAccountIds?.includes(a.id))).map((a) => a.id));
 }
 
-export type FreeSlotsInput = { with?: string[]; from: string; to: string; durationMinutes: number; dayStart: string; dayEnd: string };
+export type FreeSlotsInput = {
+  with?: string[];
+  from: string;
+  to: string;
+  durationMinutes: number;
+  dayStart: string;
+  dayEnd: string;
+  /** Tylko te dni (RRRR-MM-DD) z zakresu; brak = wszystkie. */
+  onlyDays?: string[];
+  /** Prośba o spotkanie: dłuższy zakres i więcej okien niż w zwykłym wyszukiwaniu. */
+  maxDays?: number;
+  maxWindows?: number;
+};
 export type FreeSlotsResult = { slots: { start: Date; end: Date }[]; people: { name: string; ok: boolean; problem?: string }[] };
 
 /**
@@ -322,7 +336,10 @@ export async function freeSlots(ctx: ToolContext, i: FreeSlotsInput): Promise<Fr
   const from = day(i.from);
   const to = nextDay(i.to);
   if (to <= from) return { error: "Zakres dni jest odwrócony." };
-  if (to.getTime() - from.getTime() > MAX_FREE_DAYS * 86400_000) return { error: "Najwyżej 14 dni naraz." };
+  const maxDays = i.maxDays ?? MAX_FREE_DAYS;
+  const maxWindows = i.maxWindows ?? 12;
+  if (to.getTime() - from.getTime() > maxDays * 86400_000) return { error: `Najwyżej ${maxDays} dni naraz.` };
+  const only = i.onlyDays?.length ? new Set(i.onlyDays) : null;
   if (i.dayEnd <= i.dayStart) return { error: "Koniec dnia musi być po początku." };
   const own = ownAccountIds(ctx);
   const all = ctx.aliases.accounts.map((x) => x.account);
@@ -347,12 +364,13 @@ export async function freeSlots(ctx: ToolContext, i: FreeSlotsInput): Promise<Fr
   const [sh, sm] = i.dayStart.split(":").map(Number);
   const [eh, em] = i.dayEnd.split(":").map(Number);
   for (const iso of daysBetween(i.from, i.to)) {
-    if (slots.length >= 12) break;
+    if (slots.length >= maxWindows) break;
+    if (only && !only.has(iso)) continue;
     let cursor = new Date(Math.max(day(iso, sh, sm).getTime(), ctx.now.getTime()));
     const end = day(iso, eh, em);
     const dayBusy = busy.filter((b) => b.end > cursor && b.start < end).sort((a, b) => a.start.getTime() - b.start.getTime());
     for (const b of [...dayBusy, { start: end, end }]) {
-      if (b.start.getTime() - cursor.getTime() >= i.durationMinutes * 60_000 && slots.length < 12) slots.push({ start: cursor, end: b.start });
+      if (b.start.getTime() - cursor.getTime() >= i.durationMinutes * 60_000 && slots.length < maxWindows) slots.push({ start: cursor, end: b.start });
       if (b.end > cursor) cursor = b.end;
     }
   }

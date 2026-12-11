@@ -48,6 +48,14 @@ function badge(m: Request): { text: string; tone: string } {
 const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const hm = (iso: string) => new Intl.DateTimeFormat("pl-PL", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 const dayName = (iso: string) => new Date(iso).toLocaleDateString("pl-PL", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
+const WEEKDAYS = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"];
+/** Kolejne dni okresu jako RRRR-MM-DD (bez stref: tylko daty). */
+function periodDays(from: string, count: number): string[] {
+  const [y, m, d] = from.split("-").map(Number);
+  return Array.from({ length: count }, (_, i) => new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10));
+}
+/** 0 = poniedziałek … 6 = niedziela. */
+const weekday = (iso: string) => (new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7;
 const input = "w-full rounded-xl border border-slate-300 bg-white/80 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950/40";
 
 /** Karta potwierdzenia akcji (wysyłka zaproszenia, umówienie terminu, wpis w kalendarzu). */
@@ -79,6 +87,8 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
   const [title, setTitle] = useState("Spotkanie");
   const [minutes, setMinutes] = useState(60);
   const [days, setDays] = useState(7);
+  const [startDay, setStartDay] = useState(() => ymd(new Date()));
+  const [skipped, setSkipped] = useState<string[]>([]);
   const [dayStart, setDayStart] = useState("09:00");
   const [dayEnd, setDayEnd] = useState("17:00");
   const [requests, setRequests] = useState<Request[] | null>(null);
@@ -131,9 +141,13 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
       .then((r) => r.ok && setOthers(r.data.others));
   }, [remindId, openEditor]);
 
+  const period = periodDays(startDay, days);
+  const chosenDays = period.filter((d) => !skipped.includes(d));
+
+  /** Zakres dla prośby: okres i (gdy coś odznaczono) tylko wybrane dni. */
   function range() {
-    const now = new Date();
-    return { from: ymd(now), to: ymd(new Date(now.getTime() + (days - 1) * 86400_000)), dayStart, dayEnd };
+    const onlyDays = chosenDays.length < period.length ? chosenDays : undefined;
+    return { from: period[0], to: period[period.length - 1], dayStart, dayEnd, ...(onlyDays ? { onlyDays } : {}) };
   }
 
   async function invite() {
@@ -212,7 +226,7 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
   async function findCommon() {
     setBusy(true);
     setNote(null);
-    const r = await send<SlotsResponse>("POST", "/api/meeting-slots", await token(), { find: { with: withOther, durationMinutes: minutes, ...range() } });
+    const r = await send<SlotsResponse>("POST", "/api/meeting-slots", await token(), { find: { with: withOther, durationMinutes: minutes, from: period[0], to: period[Math.min(period.length, 14) - 1], dayStart, dayEnd } });
     setBusy(false);
     if (!r.ok) return setNote("Nie udało się sprawdzić kalendarzy.");
     if (r.data.error) return setNote(r.data.error);
@@ -377,12 +391,16 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
           <label>
             W ciągu
             <select value={days} onChange={(e) => setDays(Number(e.target.value))} className={`${input} mt-1`}>
-              {[3, 7, 14].map((d) => (
+              {[3, 7, 14, 21, 30].map((d) => (
                 <option key={d} value={d}>
                   {d} dni
                 </option>
               ))}
             </select>
+          </label>
+          <label className="col-span-2">
+            Od dnia
+            <input type="date" value={startDay} min={ymd(new Date())} onChange={(e) => e.target.value && setStartDay(e.target.value)} className={`${input} mt-1`} />
           </label>
           <label>
             Od godziny
@@ -393,8 +411,48 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
             <input type="time" value={dayEnd} onChange={(e) => setDayEnd(e.target.value)} className={`${input} mt-1`} />
           </label>
         </div>
+        <div className="space-y-2" aria-label="Dni do zaproponowania">
+          <div className="flex items-center justify-between text-sm">
+            <span>
+              Dni: {chosenDays.length} z {period.length}
+            </span>
+            <span className="flex gap-3 text-xs">
+              <button type="button" onClick={() => setSkipped(period.filter((d) => weekday(d) >= 5))} className="underline">
+                Tylko robocze
+              </button>
+              <button type="button" onClick={() => setSkipped([])} className="underline">
+                Wszystkie
+              </button>
+            </span>
+          </div>
+          <div className="grid grid-cols-7 gap-1 text-center text-xs">
+            {WEEKDAYS.map((w) => (
+              <span key={w} className="text-slate-500">
+                {w}
+              </span>
+            ))}
+            {Array.from({ length: weekday(period[0]) }, (_, i) => (
+              <span key={`pad${i}`} />
+            ))}
+            {period.map((d) => {
+              const on = !skipped.includes(d);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={new Date(`${d}T12:00:00Z`).toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}
+                  onClick={() => setSkipped((p) => (on ? [...p, d] : p.filter((x) => x !== d)))}
+                  className={`rounded-lg py-1.5 tabular-nums ${on ? "bg-indigo-600 text-white" : "border border-slate-300 text-slate-400 line-through dark:border-slate-700"}`}
+                >
+                  {Number(d.slice(8))}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         {confirmFor("invite") || (
-          <button onClick={() => void invite()} disabled={busy || !emailOk} className={`${btnPrimary} w-full py-3`}>
+          <button onClick={() => void invite()} disabled={busy || !emailOk || !chosenDays.length} className={`${btnPrimary} w-full py-3`}>
             {busy ? "Przygotowuję…" : "Przygotuj zaproszenie"}
           </button>
         )}
