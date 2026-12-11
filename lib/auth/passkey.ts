@@ -21,18 +21,28 @@ function rpId(cfg: AppConfig) {
 }
 
 /**
+ * Passkeye działające na obecnej domenie. Passkey jest przypisany do domeny, więc po jej
+ * zmianie stare klucze nie zadziałają: traktujemy je jak brak passkeya, żeby po Google
+ * dało się utworzyć nowy. Wpisy bez `rpId` powstały przed zapisywaniem domeny, czyli na starym adresie.
+ */
+export async function currentPasskeys(stores: Stores, cfg: AppConfig) {
+  const id = rpId(cfg);
+  return (await stores.passkeys.list()).filter((p) => p.rpId === id);
+}
+
+/**
  * Rejestracja passkeya jest dozwolona:
  * - po samym Google (etap `google`) tylko wtedy, gdy nie ma jeszcze żadnego passkeya (pierwsze logowanie),
  * - w pełnej sesji zawsze (dodanie kolejnego urządzenia).
  */
-export async function canRegister(stores: Stores, session: SessionRecord) {
+export async function canRegister(stores: Stores, cfg: AppConfig, session: SessionRecord) {
   if (session.stage === "full") return true;
   if (session.stage !== "google") return false;
-  return (await stores.passkeys.list()).length === 0;
+  return (await currentPasskeys(stores, cfg)).length === 0;
 }
 
 export async function registrationOptions(stores: Stores, cfg: AppConfig, hash: string, session: SessionRecord, now = new Date()) {
-  const existing = await stores.passkeys.list();
+  const existing = await currentPasskeys(stores, cfg);
   const options = await generateRegistrationOptions({
     rpName: RP_NAME,
     rpID: rpId(cfg),
@@ -82,6 +92,7 @@ export async function verifyRegistration(
     transports: c.transports ?? [],
     deviceLabel: deviceLabel.slice(0, 40),
     createdAt: now,
+    rpId: rpId(cfg),
   });
   // Pierwsza rejestracja po Google kończy logowanie: sesja przechodzi na etap `full` pod nowym ID.
   if (session.stage === "google") {
@@ -97,7 +108,7 @@ export async function verifyRegistration(
  * klucz NFC). Weryfikacja i tak przyjmuje tylko passkeye zapisane w bazie.
  */
 export async function authenticationOptions(stores: Stores, cfg: AppConfig, hash: string, now = new Date(), opts: { discoverable?: boolean } = {}) {
-  const existing = await stores.passkeys.list();
+  const existing = await currentPasskeys(stores, cfg);
   const options = await generateAuthenticationOptions({
     rpID: rpId(cfg),
     allowCredentials: opts.discoverable ? [] : existing.map((p) => ({ id: p.id, transports: p.transports as AuthenticatorTransport[] })),
@@ -121,7 +132,7 @@ export async function verifyAuthentication(
   const unlock = session.stage === "pre" && !session.oauth;
   if (!challenge || (session.stage !== "google" && !unlock)) return { ok: false };
   const passkey = await stores.passkeys.get(response.id);
-  if (!passkey) return { ok: false };
+  if (!passkey || passkey.rpId !== rpId(cfg)) return { ok: false };
   const result = await verifyAuthenticationResponse({
     response,
     expectedChallenge: challenge,

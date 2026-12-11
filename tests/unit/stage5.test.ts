@@ -223,7 +223,7 @@ describe("odtwarzanie nagrań", () => {
 });
 
 describe("logowanie samym passkeyem na znanym urządzeniu", () => {
-  const passkey = { id: "cred1", publicKey: "AA", counter: 0, transports: [], deviceLabel: "Android", createdAt: new Date() };
+  const passkey = { id: "cred1", publicKey: "AA", counter: 0, transports: [], deviceLabel: "Android", createdAt: new Date(), rpId: new URL(ORIGIN).hostname };
   const sameOrigin = { origin: ORIGIN, "sec-fetch-site": "same-origin", "content-type": "application/json" };
   const cookieOf = (res: Response) => /__session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1] ?? "";
 

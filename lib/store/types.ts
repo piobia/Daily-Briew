@@ -36,6 +36,8 @@ export type PasskeyRecord = {
   transports: string[];
   deviceLabel: string;
   createdAt: Date;
+  /** Domena (RP ID), dla której powstał passkey. Brak = sprzed zmiany domeny (dailybriew). */
+  rpId?: string;
 };
 
 export interface SessionStore {
