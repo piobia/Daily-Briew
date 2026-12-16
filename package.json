@@ -41,7 +41,7 @@
     "@types/web-push": "3.6.4",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.1",
-    "firebase-tools": "15.38.1",
+    "firebase-tools": "15.39.0",
     "postcss": "8.5.34",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
