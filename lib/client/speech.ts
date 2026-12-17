@@ -579,6 +579,8 @@ export const COMMAND_EVENT = "brief:command";
 /** Ekran jazdy: „Maile” (następny mail na karcie asystenta) i „Stop” (ucina rozmowę i mowę). */
 export const REVIEW_EVENT = "brief:review";
 export const STOP_EVENT = "brief:stop";
+/** Okno „Nowe spotkanie”: „Powiedz, a ja wypełnię” zaczyna rozmowę z asystentem. */
+export const TALK_EVENT = "brief:talk";
 /** Zakładka „Kalendarz”: otwarte wydarzenie (detail: odnośnik e… albo null) dla asystenta. */
 export const FOCUS_EVENT = "brief:focus";
 /** Ta sama rozmowa dla kalendarza i asystenta (detail: id rozmowy). */
