@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageTitle, SettingsLink } from "@/components/Ui";
+import { LogoutButton } from "@/components/SecuritySettings";
 import { WipeAll } from "@/components/WipeAll";
 import { requireFullSession } from "@/lib/page-session";
 
@@ -28,6 +29,9 @@ export default async function SettingsPage() {
           <SettingsLink href="/bezpieczenstwo" title="Bezpieczeństwo" text="Klucze dostępu i logowanie odciskiem palca lub PIN-em" icon={i("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z")} />
           <SettingsLink href="/podglad" title="Podgląd danych" text="Co aplikacja czyta z poczty i kalendarza" icon={i("M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z")} />
         </nav>
+      </div>
+      <div className="flex justify-center">
+        <LogoutButton />
       </div>
       <WipeAll />
       <p className="text-center text-sm">

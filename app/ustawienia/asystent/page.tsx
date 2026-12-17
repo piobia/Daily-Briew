@@ -17,7 +17,7 @@ export default async function AssistantSettingsPage() {
       <PageTitle lead="Model, głos lektora, szybkość mowy i stopka maili.">Asystent</PageTitle>
       <section className={card}>
         <h2 className="font-medium">Model asystenta</h2>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Dotyczy rozmowy z asystentem. Zmiana zapisuje się od razu. Ten sam przełącznik jest na ekranie głównym.</p>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Dotyczy rozmowy z asystentem. Zmiana zapisuje się od razu.</p>
         <AssistantModelSwitch large />
       </section>
       <section className={`${card} flex items-center justify-between gap-4`}>

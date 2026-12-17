@@ -172,7 +172,7 @@ export function NotesTab() {
         <h2 className="text-lg font-medium">Notatki</h2>
         {items && <span className="text-sm text-slate-500">{open.length ? `do zrobienia: ${open.length}` : "wszystko zrobione"}</span>}
       </div>
-      <p className="text-sm text-slate-500">🎙 Powiedz asystentowi np. „zanotuj: zadzwonić do księgowej, kupić tonery”. Każda myśl to osobny punkt.</p>
+      {items && !items.length && <p className="text-sm text-slate-500">🎙 Powiedz asystentowi np. „zanotuj: zadzwonić do księgowej, kupić tonery”. Każda myśl to osobny punkt.</p>}
 
       <form
         onSubmit={(e) => {

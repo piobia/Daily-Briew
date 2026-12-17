@@ -11,7 +11,7 @@ const PUBLIC = ["/login", "/passkey", "/prywatnosc", "/spotkanie/"];
 const iconBtn =
   "grid h-10 w-10 place-items-center rounded-full text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100";
 
-/** Nagłówek: strzałka wstecz i szybkość mowy po lewej, logo DailyBrief na środku, zębatka ustawień po prawej. */
+/** Nagłówek: strzałka wstecz, tryb jazdy (auto) i szybkość mowy po lewej, logo DailyBrief na środku, zębatka ustawień po prawej. */
 export function AppHeader() {
   const path = usePathname();
   const isPublic = PUBLIC.some((p) => path.startsWith(p));
@@ -28,10 +28,17 @@ export function AppHeader() {
             </svg>
           </Link>
         )}
+        {!isPublic && path !== "/jazda" && (
+          <Link href="/jazda" className={iconBtn} aria-label="Tryb jazdy" title="Tryb jazdy">
+            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M5 17h14M6 17v2M18 17v2M4 13l2-5a2 2 0 0 1 2-1.4h8A2 2 0 0 1 18 8l2 5v4H4zM8 14h.01M16 14h.01" />
+            </svg>
+          </Link>
+        )}
         {!isPublic && <SpeedControl />}
       </div>
       <Link href={isPublic ? "/login" : "/"} className="absolute left-1/2 -translate-x-1/2" aria-label="DailyBrief, strona główna">
-        <Brand />
+        <Brand compact={!isPublic} />
       </Link>
       <div className="flex items-center">
         {!isPublic && <ThemeControl />}

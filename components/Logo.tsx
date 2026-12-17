@@ -16,14 +16,15 @@ export function LogoMark({ className = "h-8 w-8", title }: { className?: string;
 }
 
 /** Logo z napisem, na środku u góry ekranu. */
-export function Brand({ size = "md" }: { size?: "md" | "lg" }) {
+/** compact: na wąskich telefonach sam znak (w nagłówku jest obok kilka przycisków). */
+export function Brand({ size = "md", compact = false }: { size?: "md" | "lg"; compact?: boolean }) {
   const big = size === "lg";
   return (
     <span className="inline-flex items-center gap-2.5">
       <span className={`grid place-items-center rounded-2xl bg-gradient-to-br from-indigo-600 to-indigo-900 text-white shadow-sm ${big ? "h-12 w-12" : "h-10 w-10"}`}>
         <LogoMark className={big ? "h-8 w-8" : "h-6 w-6"} />
       </span>
-      <span className={`font-semibold tracking-tight ${big ? "text-3xl" : "text-2xl"}`}>
+      <span className={`font-semibold tracking-tight ${big ? "text-3xl" : "text-2xl"} ${compact ? "hidden min-[420px]:inline" : ""}`}>
         Daily<span className="text-indigo-700 dark:text-indigo-400">Brief</span>
       </span>
     </span>

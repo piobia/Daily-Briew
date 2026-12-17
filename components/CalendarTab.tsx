@@ -1,8 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ContactInput } from "./ContactInput";
 import { getSession, send } from "@/lib/client/api";
-import { CALENDAR_CHANGED_EVENT, CONVERSATION_EVENT, CONVERSATION_KEY, FOCUS_EVENT } from "@/lib/client/speech";
+import { CALENDAR_CHANGED_EVENT, CONVERSATION_EVENT, CONVERSATION_KEY, FOCUS_EVENT, TALK_EVENT } from "@/lib/client/speech";
 import { btnPrimary, btnSecondary, card } from "./Ui";
 
 type Item = { ref: string; title: string; start: string; end: string; allDay: boolean; location: string | null; account: string; color: string; recurring?: boolean };
@@ -46,16 +47,19 @@ function saveConversation(id: string) {
   window.dispatchEvent(new CustomEvent(CONVERSATION_EVENT, { detail: id }));
 }
 
-type Draft = { title: string; date: string; time: string; minutes: number; calendar: string; location: string; guests: string };
+type Draft = { title: string; date: string; time: string; minutes: number; calendar: string; location: string; guests: string; description?: string };
 /** „anna@firma.pl, jan@firma.pl” → lista adresów. */
 const guestsOf = (s: string) => s.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
 
 /**
- * Zakładka „Kalendarz”: dziś i 13 dni, dodawanie, zmiana i usuwanie. Każda zmiana to propozycja,
+ * Kalendarz na ekranie „Mój dzień”: dziś (albo, po „Więcej dni”, 14 dni), zmiana i usuwanie,
+ * a pod spodem duży przycisk „Nowe spotkanie”, który otwiera okno dodawania. Każda zmiana to propozycja,
  * którą potwierdzasz dotknięciem (usunięcie: dwa razy). Asystent widzi otwarte wydarzenie,
  * więc można też powiedzieć „przesuń to na jutro na dziesiątą”.
  */
 export function CalendarTab() {
+  /** Pokazujemy wszystkie 14 dni (domyślnie tylko dziś). */
+  const [all, setAll] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
   const [targets, setTargets] = useState<Target[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -116,7 +120,15 @@ export function CalendarTab() {
     setDraft(null);
     setNote(null);
     window.dispatchEvent(new CustomEvent(FOCUS_EVENT, { detail: null }));
-    setAdding({ title: "", date: s.date, time: s.time, minutes: 60, calendar: targets[0]?.alias ?? "", location: "", guests: "" });
+    setAction(null);
+    setQuestion(null);
+    setAdding({ title: "", date: s.date, time: s.time, minutes: 60, calendar: targets[0]?.alias ?? "", location: "", guests: "", description: "" });
+  }
+
+  function closeAdding() {
+    if (action) void cancel(action);
+    setAdding(null);
+    setNote(null);
   }
 
   async function propose(edit: Record<string, unknown>) {
@@ -184,6 +196,12 @@ export function CalendarTab() {
     if (g && g[0] === d) g[1].push(it);
     else groups.push([d, [it]]);
   }
+  /** Bez „Więcej dni” tylko dziś, a pod spodem jedno zdanie o jutrze. */
+  const shown = all ? groups : groups.filter(([d]) => d === today);
+  const tomorrowList = groups.find(([d]) => d === tomorrow)?.[1] ?? [];
+  const tomorrowLine = !tomorrowList.length
+    ? "Jutro nic w kalendarzu."
+    : `Jutro: ${tomorrowList.length} ${tomorrowList.length === 1 ? "wydarzenie" : tomorrowList.length < 5 ? "wydarzenia" : "wydarzeń"}${tomorrowList[0].allDay ? "" : `, pierwsze o ${local(tomorrowList[0].start).time}`}.`;
   const input = "w-full rounded-xl border border-slate-300 bg-white/80 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-950/40";
 
   const actionCard = action && (
@@ -203,76 +221,34 @@ export function CalendarTab() {
   );
 
   return (
+    <>
     <section className={`${card} space-y-4`} aria-label="Kalendarz">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-medium">Kalendarz</h2>
-        <div className="flex gap-2">
-          <button onClick={() => void load()} className="rounded-full border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700" aria-label="Odśwież">
+        <h2 className="text-lg font-medium">{all ? "Kalendarz" : "Dziś"}</h2>
+        <div className="flex items-center gap-1">
+          <button onClick={() => void load()} className="grid h-10 w-10 place-items-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Odśwież">
             ↻
           </button>
-          <button onClick={startAdding} className="rounded-full bg-indigo-700 px-4 py-1.5 text-sm font-medium text-white">
-            + Dodaj
+          <button onClick={() => setAll(!all)} aria-expanded={all} className="rounded-full px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950">
+            {all ? "Tylko dziś" : "Więcej dni ›"}
           </button>
         </div>
       </div>
-      <p className="text-sm text-slate-500">Możesz też mówić do asystenta: „dodaj jutro o 10 spotkanie z Anną”, a przy otwartym wydarzeniu „przesuń to o godzinę”.</p>
 
-      {note && <p className="rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800">{note}</p>}
-      {!open && actionCard}
-
-      {adding && (
-        <form
-          className="space-y-3 rounded-2xl border border-indigo-200 p-4 dark:border-indigo-900"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void propose({ op: "create", title: adding.title, date: adding.date, time: adding.time, minutes: adding.minutes, calendar: adding.calendar || undefined, location: adding.location || undefined, ...(guestsOf(adding.guests).length ? { guests: guestsOf(adding.guests) } : {}) });
-          }}
-        >
-          <p className="font-medium">Nowe wydarzenie</p>
-          <input required maxLength={200} value={adding.title} onChange={(e) => setAdding({ ...adding, title: e.target.value })} placeholder="Tytuł" aria-label="Tytuł" className={input} />
-          <div className="grid grid-cols-3 gap-2">
-            <input type="date" required value={adding.date} min={today} onChange={(e) => setAdding({ ...adding, date: e.target.value })} aria-label="Dzień" className={`${input} col-span-2`} />
-            <input type="time" required value={adding.time} onChange={(e) => setAdding({ ...adding, time: e.target.value })} aria-label="Godzina" className={input} />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <select value={adding.minutes} onChange={(e) => setAdding({ ...adding, minutes: Number(e.target.value) })} aria-label="Długość" className={input}>
-              {DURATIONS.map((m) => (
-                <option key={m} value={m}>
-                  {m < 60 ? `${m} min` : `${m / 60} h`.replace(".5", ",5")}
-                </option>
-              ))}
-            </select>
-            <select value={adding.calendar} onChange={(e) => setAdding({ ...adding, calendar: e.target.value })} aria-label="Kalendarz" className={input}>
-              {targets.map((t) => (
-                <option key={t.alias} value={t.alias}>
-                  {t.name} ({t.account})
-                </option>
-              ))}
-            </select>
-          </div>
-          <input maxLength={300} value={adding.location} onChange={(e) => setAdding({ ...adding, location: e.target.value })} placeholder="Miejsce (opcjonalnie)" aria-label="Miejsce" className={input} />
-          <ContactInput multi value={adding.guests} onChange={(v) => setAdding({ ...adding, guests: v })} placeholder="Zaproś (e-mail albo imię, opcjonalnie)" label="Zaproś gości" className={input} />
-          {guestsOf(adding.guests).length > 0 && <p className="text-xs text-slate-500">Google wyśle zaproszenie po Twoim potwierdzeniu.</p>}
-          <div className="grid grid-cols-2 gap-2">
-            <button type="submit" disabled={busy || !adding.title.trim()} className={btnPrimary}>
-              Dodaj
-            </button>
-            <button type="button" onClick={() => setAdding(null)} className={btnSecondary}>
-              Anuluj
-            </button>
-          </div>
-        </form>
-      )}
+      {note && !adding && <p className="rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800">{note}</p>}
+      {!open && !adding && actionCard}
 
       {items === null ? (
         <p className="text-sm text-slate-500">Wczytuję…</p>
       ) : !items.length ? (
         <p className="text-sm text-slate-500">Brak wydarzeń w najbliższych dwóch tygodniach.</p>
+      ) : !all && !shown.length ? (
+        <p className="text-sm text-slate-500">Dziś nic w kalendarzu. {tomorrowLine}</p>
       ) : (
         <div className="space-y-4">
-          {groups.map(([date, list]) => (
+          {shown.map(([date, list]) => (
             <div key={date}>
-              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{dayLabel(date, today, tomorrow)}</p>
+              {all && <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{dayLabel(date, today, tomorrow)}</p>}
               <ul className="space-y-1.5">
                 {list.map((it) => (
                   <li key={it.ref} className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
@@ -349,8 +325,96 @@ export function CalendarTab() {
               </ul>
             </div>
           ))}
+          {!all && <p className="text-sm text-slate-500">{tomorrowLine}</p>}
         </div>
       )}
     </section>
+    <button onClick={startAdding} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-indigo-700 text-lg font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-800 active:scale-[0.99]">
+      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+      Nowe spotkanie
+    </button>
+      {adding && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 backdrop-blur-sm sm:items-center" onClick={(e) => e.target === e.currentTarget && closeAdding()}>
+          <div role="dialog" aria-modal="true" aria-label="Nowe spotkanie" className="max-h-[92dvh] w-full max-w-xl space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl dark:bg-slate-900">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-semibold">Nowe spotkanie</h2>
+              <button type="button" onClick={closeAdding} aria-label="Zamknij" className="grid h-11 w-11 place-items-center rounded-full text-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                ✕
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                closeAdding();
+                window.dispatchEvent(new Event(TALK_EVENT));
+              }}
+              className="flex w-full items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-3 text-left dark:border-indigo-900 dark:bg-indigo-950/50"
+            >
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-indigo-600 text-white" aria-hidden>
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="9" y="2.5" width="6" height="12" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" />
+                </svg>
+              </span>
+              <span>
+                <span className="block font-medium">Powiedz, a ja wypełnię</span>
+                <span className="block text-sm text-slate-500">„Jutro o 15 z Kowalskim w biurze, godzinę”</span>
+              </span>
+            </button>
+            <div role="group" aria-label="Rodzaj spotkania" className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1 text-sm font-medium dark:bg-slate-800">
+              <span aria-current="true" className="rounded-xl bg-indigo-700 py-2.5 text-center text-white">
+                Znam termin
+              </span>
+              <Link href="/?widok=spotkanie" onClick={closeAdding} className="rounded-xl py-2.5 text-center text-slate-600 dark:text-slate-300">
+                Zapytaj o termin
+              </Link>
+            </div>
+            {note && <p className="rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800">{note}</p>}
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void propose({ op: "create", title: adding.title, date: adding.date, time: adding.time, minutes: adding.minutes, calendar: adding.calendar || undefined, location: adding.location || undefined, description: adding.description?.trim() || undefined, ...(guestsOf(adding.guests).length ? { guests: guestsOf(adding.guests) } : {}) });
+              }}
+            >
+              <input required maxLength={200} value={adding.title} onChange={(e) => setAdding({ ...adding, title: e.target.value })} placeholder="Tytuł" aria-label="Tytuł" className={input} />
+              <div className="grid grid-cols-3 gap-2">
+                <input type="date" required value={adding.date} min={today} onChange={(e) => setAdding({ ...adding, date: e.target.value })} aria-label="Dzień" className={`${input} col-span-2`} />
+                <input type="time" required value={adding.time} onChange={(e) => setAdding({ ...adding, time: e.target.value })} aria-label="Godzina" className={input} />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select value={adding.minutes} onChange={(e) => setAdding({ ...adding, minutes: Number(e.target.value) })} aria-label="Długość" className={input}>
+                  {DURATIONS.map((m) => (
+                    <option key={m} value={m}>
+                      {m < 60 ? `${m} min` : `${m / 60} h`.replace(".5", ",5")}
+                    </option>
+                  ))}
+                </select>
+                <select value={adding.calendar} onChange={(e) => setAdding({ ...adding, calendar: e.target.value })} aria-label="Kalendarz" className={input}>
+                  {targets.map((t) => (
+                    <option key={t.alias} value={t.alias}>
+                      {t.name} ({t.account})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <input maxLength={300} value={adding.location} onChange={(e) => setAdding({ ...adding, location: e.target.value })} placeholder="Miejsce (opcjonalnie)" aria-label="Miejsce" className={input} />
+              <ContactInput multi value={adding.guests} onChange={(v) => setAdding({ ...adding, guests: v })} placeholder="Zaproś (e-mail albo imię, opcjonalnie)" label="Zaproś gości" className={input} />
+              {guestsOf(adding.guests).length > 0 && <p className="text-xs text-slate-500">Google wyśle zaproszenie po Twoim potwierdzeniu.</p>}
+              <textarea maxLength={2000} rows={3} value={adding.description ?? ""} onChange={(e) => setAdding({ ...adding, description: e.target.value })} placeholder="Szczegóły i agenda (opcjonalnie)" aria-label="Szczegóły i agenda" className={`${input} resize-none`} />
+              {!action && (
+                <button type="submit" disabled={busy || !adding.title.trim()} className={`${btnPrimary} w-full py-3.5 text-lg`}>
+                  Dodaj do kalendarza
+                </button>
+              )}
+            </form>
+
+            {actionCard}
+          </div>
+        </div>
+      )}
+    </>
   );
 }

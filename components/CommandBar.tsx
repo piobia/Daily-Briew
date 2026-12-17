@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { getSession, send, sendStream } from "@/lib/client/api";
 import { ActionEditor, type EventDraft } from "./ActionEditor";
 import { TopicView, type TopicCard } from "./TopicView";
-import { AssistantModelSwitch } from "./AssistantModelSwitch";
 import {
   captureLocal,
   captureServer,
@@ -14,6 +13,7 @@ import {
   CONVERSATION_KEY,
   FOCUS_EVENT,
   REVIEW_EVENT,
+  TALK_EVENT,
   STOP_EVENT,
   SPEAKING_EVENT,
   bargeInEnabled,
@@ -128,8 +128,6 @@ const elapsedClock = () => Date.now();
 /** Zegar do pomiaru opóźnień (ta sama skala co znaczniki z nagrywania). */
 const perfClock = () => performance.now();
 
-const REVIEW_EXAMPLE = "Przejrzyjmy maile";
-const EXAMPLES = [REVIEW_EXAMPLE, "Co mam jutro?", "Dodaj jutro o 15 dentystę"];
 const YES_NO_MS = 5_000;
 /** Tyle najwyżej czekamy na streszczenie maila, zanim przeczytamy samego nadawcę i temat. */
 const SUMMARY_WAIT_MS = 9_000;
@@ -194,6 +192,7 @@ export function CommandBar({
   const latest = useRef({
     quickNext: async () => {},
     stopAll: () => {},
+    talk: () => {},
     cardAction: (async () => {}) as (i: CardIntent, voice: boolean) => Promise<void>,
   });
 
@@ -211,11 +210,13 @@ export function CommandBar({
     };
     const onReview = () => void latest.current.quickNext();
     const onStop = () => latest.current.stopAll();
+    const onTalk = () => latest.current.talk();
     const onFocus = (e: Event) => (focus.current = ((e as CustomEvent).detail as string | null) ?? null);
     const onConversation = (e: Event) => (conversation.current = ((e as CustomEvent).detail as string | null) ?? null);
     window.addEventListener(COMMAND_EVENT, onSuggest);
     window.addEventListener(REVIEW_EVENT, onReview);
     window.addEventListener(STOP_EVENT, onStop);
+    window.addEventListener(TALK_EVENT, onTalk);
     window.addEventListener(FOCUS_EVENT, onFocus);
     window.addEventListener(CONVERSATION_EVENT, onConversation);
     const onSpeaking = (e: Event) => setSpeakingState(Boolean((e as CustomEvent).detail));
@@ -225,6 +226,7 @@ export function CommandBar({
       window.removeEventListener(COMMAND_EVENT, onSuggest);
       window.removeEventListener(REVIEW_EVENT, onReview);
       window.removeEventListener(STOP_EVENT, onStop);
+      window.removeEventListener(TALK_EVENT, onTalk);
       window.removeEventListener(FOCUS_EVENT, onFocus);
       window.removeEventListener(CONVERSATION_EVENT, onConversation);
       window.removeEventListener(SPEAKING_EVENT, onSpeaking);
@@ -681,6 +683,10 @@ export function CommandBar({
     latest.current = {
       quickNext,
       cardAction,
+      // „Powiedz, a ja wypełnię” w oknie „Nowe spotkanie”: zaczynamy rozmowę, jeśli jeszcze nie trwa.
+      talk: () => {
+        if (!talking.current && !busy) void toggleConversation();
+      },
       stopAll: () => {
         interrupt();
         endConversation();
@@ -828,10 +834,7 @@ export function CommandBar({
             )}
           </button>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-medium">Asystent</h2>
-              <AssistantModelSwitch />
-            </div>
+            <h2 className="text-lg font-medium">Asystent</h2>
             <p
               className="text-sm text-slate-600 dark:text-slate-400"
               aria-live="polite"
@@ -885,25 +888,6 @@ export function CommandBar({
         </form>
       )}
 
-      {!drive && !inConversation && !reply && !card && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {EXAMPLES.map((ex) => (
-            <button
-              key={ex}
-              type="button"
-              onClick={() => {
-                // Przegląd maili od razu na karcie, bez czekania na Claude.
-                if (ex === REVIEW_EXAMPLE) return void quickNext();
-                setText(ex);
-                input.current?.focus();
-              }}
-              className="rounded-full border border-slate-300 px-3 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-400"
-            >
-              {ex}
-            </button>
-          ))}
-        </div>
-      )}
 
       {!drive && !inConversation && mode === "downloadable" && (
         <p className="mt-3 text-xs text-slate-500">
