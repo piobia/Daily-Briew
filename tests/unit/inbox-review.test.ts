@@ -179,7 +179,7 @@ describe("przegląd maili głosem", () => {
     const ref = shown.content.match(/Mail (m\d+)/)![1];
     const r = await runTool(c, "trash_email", { ref });
     expect(r.isError).toBe(true);
-    expect(r.content).toContain("Podłącz ponownie");
+    expect(r.content).toContain("Włącz");
     expect(c.proposed).toEqual([]);
   });
 

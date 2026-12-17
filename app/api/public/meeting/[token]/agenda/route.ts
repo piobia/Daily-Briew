@@ -1,7 +1,7 @@
 import { type NextRequest } from "next/server";
 import { audioStorage } from "@/lib/deps";
 import { getConfig } from "@/lib/config";
-import { ipLimited, jsonError } from "@/lib/guard";
+import { jsonError, publicLimited } from "@/lib/guard";
 import { readAgendaFile } from "@/lib/meeting/agenda";
 import { publicMeeting, tokenHash } from "@/lib/meeting/request";
 import { getHub } from "@/lib/store";
@@ -12,9 +12,9 @@ type Ctx = { params: Promise<{ token: string }> };
 
 /** Plik agendy dla osoby zaproszonej: tylko z ważnym linkiem, zawsze jako pobranie. */
 export async function GET(req: NextRequest, ctx: Ctx) {
-  const limited = await ipLimited(req);
-  if (limited) return limited;
   const { token } = await ctx.params;
+  const limited = await publicLimited(req, token);
+  if (limited) return limited;
   const stores = await storesForMeetingToken(getHub(), getConfig(), token);
   if (!stores || !(await publicMeeting(stores, token, new Date()))) return jsonError(404, "not-found");
   const m = await stores.meetings.get(tokenHash(token));

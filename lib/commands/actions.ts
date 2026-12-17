@@ -315,7 +315,7 @@ export async function confirmAction(
     status = "failed";
     if (e instanceof ExecError) result = e.message;
     else if (e instanceof GoogleApiError && e.status === 403 && MAIL_TOOLS.has(rec.tool))
-      result = "Brak uprawnienia do wysyłki maili: w Ustawienia → Konta dotknij „Podłącz ponownie” przy swoim koncie.";
+      result = "Brak uprawnienia Google do tej akcji: w Ustawienia → Konta włącz je przy swoim koncie („Włącz”) albo dotknij „Podłącz ponownie”.";
     else if (e instanceof GoogleApiError) result = e.status === 404 || e.status === 410 ? (rec.tool === "trash_email" ? "Tego maila już nie ma." : "Tego już nie ma w kalendarzu.") : `Google odpowiedziało błędem ${e.status}.`;
     else result = "Nie udało się wykonać akcji.";
   }

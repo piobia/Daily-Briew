@@ -87,7 +87,7 @@ async function seedAccount(stores: Stores, id: string, label: string, createdAt 
     label,
     color: "#4f46e5",
     token: await encryptToken(kms, "1//refresh", id),
-    grantedScopes: [],
+    grantedScopes: ["https://www.googleapis.com/auth/gmail.compose"],
     calendars: [{ id: "primary", name: label, primary: true, selected: true }],
     gmailLabels: [],
     metadataOnly: false,

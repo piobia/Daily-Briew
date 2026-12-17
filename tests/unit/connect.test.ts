@@ -40,7 +40,7 @@ describe("podłączanie konta danych", () => {
     google = fakeGoogle();
   });
 
-  it("adres zgody prosi o dostęp offline, zgodę i wszystkie scope'y, z PKCE", async () => {
+  it("adres zgody prosi o dostęp offline, zgodę i tylko odczyt + kalendarz, z PKCE", async () => {
     const { url } = await begin();
     expect(url.searchParams.get("access_type")).toBe("offline");
     expect(url.searchParams.get("prompt")).toBe("consent select_account");
@@ -48,7 +48,9 @@ describe("podłączanie konta danych", () => {
     expect(url.searchParams.get("scope")!.split(" ")).toEqual(DATA_SCOPES);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("login_hint")).toBe("biuro@certisec.net");
-    expect(url.searchParams.get("scope")).toContain("gmail.send");
+    expect(url.searchParams.get("scope")).not.toContain("gmail.send");
+    expect(url.searchParams.get("scope")).not.toContain("gmail.modify");
+    expect(url.searchParams.get("scope")).not.toContain("gmail.compose");
   });
 
   it("zapisuje konto z zaszyfrowanym refresh tokenem i domyślnymi kalendarzami", async () => {
@@ -106,7 +108,8 @@ describe("podłączanie konta danych", () => {
     google = fakeGoogle({ scope: "openid https://www.googleapis.com/auth/gmail.readonly" });
     const { session, state } = await begin();
     const r = await finish(session, state);
-    expect(r.kind === "ok" && r.missing.length).toBe(5);
+    // Wymagane są tylko kalendarz (2 zakresy) i odczyt poczty; reszta jest dokładana przy użyciu (etap 1).
+    expect(r.kind === "ok" && r.missing.length).toBe(2);
   });
 
   it("ponowne podłączenie zachowuje ustawienia i przywraca status", async () => {

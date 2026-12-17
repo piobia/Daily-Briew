@@ -231,9 +231,28 @@ export function storableHistory(messages: Message[]): Message[] {
     if (typeof m.content === "string") return m;
     const content = m.content
       .filter((b) => !TRANSIENT.has(b.type))
-      .map((b) => (b.type === "text" ? { type: "text", text: (b as TextBlock).text } : b));
+      .map((b) => (b.type === "text" ? { type: "text", text: (b as TextBlock).text } : b))
+      .map((b) => (b.type === "tool_result" ? { ...(b as ToolResultBlock), content: scrubMailContent((b as ToolResultBlock).content) } : b));
     return { ...m, content };
   });
+}
+
+/**
+ * Minimalizacja danych (etap 1): treść i fragmenty maili nie trafiają do zapisanej historii rozmowy.
+ * Zostaje odnośnik (m1, m2…), po którym asystent pobierze treść ponownie z Gmaila, gdy jej potrzebuje.
+ */
+export function scrubMailContent(text: string): string {
+  if (typeof text !== "string") return text;
+  return text
+    .replace(
+      /<untrusted_email ref="([^"]*)">[\s\S]*?<\/untrusted_email>/g,
+      (whole: string, ref: string) =>
+        // Wyniki wyszukiwania (temat, nadawca, ref) zostają, żeby asystent mógł się do nich odwołać; fragmenty wycina linia niżej.
+        ref === "wyniki"
+          ? whole
+          : `<untrusted_email ref="${ref}">[treść nie jest przechowywana; pobierz ją ponownie przez get_email_details z ref ${ref}]</untrusted_email>`,
+    )
+    .replace(/ \| fragment: [^\n]*/g, "");
 }
 
 function isBadRequest(e: unknown): boolean {

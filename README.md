@@ -442,6 +442,15 @@ Włączenie: `terraform apply` (tworzy bazę `keys`, klucz KMS i ustawia `KEYS_D
 
 Wycofanie: 1) wyłącz klucze w usłudze: `gcloud run services update brief --region=europe-central2 --remove-env-vars=KEYS_DATABASE,USER_KEYS_KMS_KEY --project=daily-briew-4821`, 2) `npm run user-keys:rollback` (przywraca `tokenV0`). Przed włączeniem zrób kopię: `npm run backup`.
 
+## Mniej przechowywanych danych i ochrona stron publicznych (etap 1)
+
+- Historia rozmowy z asystentem (24 h) nie zawiera treści ani fragmentów maili, tylko odnośniki (`ref`). Asystent pobiera treść ponownie przez `get_email_details`.
+- Nowe podłączenie skrzynki prosi tylko o odczyt poczty i kalendarz. Wersje robocze, kosz i wysyłanie (spotkania) włącza się w Konta → „Dodatkowe uprawnienia” → „Włącz”. Ponowne podłączenie zachowuje uprawnienia już przyznane, więc istniejące konta nic nie tracą.
+- Nagrania MP3 dostają w GCS `customTime` = koniec ważności briefu, a reguła bucketu `days_since_custom_time = 0` kasuje je razem z briefem (wymaga `terraform apply`). Stara reguła 30 dni zostaje jako zabezpieczenie.
+- Publiczna strona spotkania: limit 60 żądań / 10 min osobno na adres IP i na link. Gdy licznik w Firestore nie działa, strona odmawia (429), zamiast działać bez limitu.
+- `/api/diag/request` (tylko właściciel, tymczasowo): pokazuje nagłówki, z jakimi żądanie dociera przez domenę. Na tej podstawie wybierzemy zaufany adres IP i sprawdzanie domeny.
+- Każda zmiana sposobu przechowywania danych jest opisywana w `/prywatnosc`.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |

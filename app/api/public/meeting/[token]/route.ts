@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getConfig } from "@/lib/config";
 import { pushSender } from "@/lib/deps";
-import { ipLimited, jsonError } from "@/lib/guard";
+import { jsonError, publicLimited } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
 import { answerMeeting } from "@/lib/meeting/request";
 import { sendToAll } from "@/lib/push";
@@ -19,11 +19,11 @@ const body = z.object({ picked: z.array(z.string().datetime()).min(1).max(1000),
  * Przyjmujemy tylko terminy z listy propozycji. Powiadomienie nie zawiera adresu ani tytułu.
  */
 export async function POST(req: NextRequest, ctx: Ctx) {
-  const limited = await ipLimited(req);
-  if (limited) return limited;
   const cfg = getConfig();
   if (!isSameOriginRequest(req.headers, cfg.appOrigin)) return jsonError(403, "bad-origin");
   const { token } = await ctx.params;
+  const limited = await publicLimited(req, token);
+  if (limited) return limited;
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError(400, "bad-request");
   const stores = await storesForMeetingToken(getHub(), cfg, token);

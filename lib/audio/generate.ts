@@ -31,7 +31,7 @@ export async function generateAudio(stores: Stores, deps: AudioDeps, briefId: st
         while (next < chunks.length) {
           const i = next++;
           const { audio, chars } = await deps.synth(chunks[i].text, voiceId, lang);
-          await deps.storage.put(partName(briefId, i, lang), audio);
+          await deps.storage.put(partName(briefId, i, lang), audio, { deleteAfter: brief.expireAt });
           results[i] = { bytes: audio.length, chars };
         }
       }),

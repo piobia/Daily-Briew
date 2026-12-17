@@ -35,6 +35,11 @@ resource "google_storage_bucket" "audio" {
     condition { age = 30 }
     action { type = "Delete" }
   }
+  # Nagranie znika razem z briefem: aplikacja ustawia customTime = koniec przechowywania briefu.
+  lifecycle_rule {
+    condition { days_since_custom_time = 0 }
+    action { type = "Delete" }
+  }
   depends_on = [google_project_service.apis]
 }
 

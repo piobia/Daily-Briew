@@ -14,6 +14,8 @@ export const LIMITS = {
   api: { max: 600, windowSec: 600 },
   /** Wywołania kosztowne (Claude, Speechify, Speech-to-Text). Przegląd maili zużywa kilka na mail. */
   ai: { max: 600, windowSec: 3600 },
+  /** Strony publiczne (link do spotkania): po adresie IP i osobno po tokenie linku. */
+  public: { max: 60, windowSec: 600 },
   /** Generowanie briefu i nagrania. */
   generate: { max: 20, windowSec: 3600 },
 } as const;
@@ -27,14 +29,28 @@ export function ipKey(req: NextRequest): string {
 
 export type LimitResult = { ok: true } | { ok: false; retryAfterSec: number };
 
-export async function hitLimit(stores: Pick<Stores, "limits">, bucket: Bucket, subject: string, now = new Date()): Promise<LimitResult> {
+/**
+ * failClosed: przy awarii licznika odmawiamy (strony publiczne bez logowania, etap 1).
+ * Domyślnie awaria licznika nie blokuje aplikacji zalogowanemu użytkownikowi.
+ */
+export async function hitLimit(
+  stores: Pick<Stores, "limits">,
+  bucket: Bucket,
+  subject: string,
+  now = new Date(),
+  opts: { failClosed?: boolean } = {},
+): Promise<LimitResult> {
   const { max, windowSec } = LIMITS[bucket];
   const windowMs = windowSec * 1000;
   let count: number;
   try {
     count = await stores.limits.hit(`${bucket}:${subject}`, windowMs, now);
   } catch {
-    // Awaria licznika nie może zablokować aplikacji.
+    if (opts.failClosed) {
+      log("WARNING", "rate.counter-down", { reason: bucket });
+      return { ok: false, retryAfterSec: 60 };
+    }
+    // Awaria licznika nie może zablokować aplikacji zalogowanemu użytkownikowi.
     return { ok: true };
   }
   if (count <= max) return { ok: true };
