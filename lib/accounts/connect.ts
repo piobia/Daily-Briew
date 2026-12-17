@@ -106,7 +106,7 @@ export async function finishConnect(
 
   const email = claims.email.toLowerCase();
   if (existing) {
-    await stores.accounts.update(id, { email, token, grantedScopes: granted, status: "ok", calendars, updatedAt: now });
+    await stores.accounts.update(id, { email, token, tokenV0: null, grantedScopes: granted, status: "ok", calendars, updatedAt: now });
   } else {
     const count = (await stores.accounts.list()).length;
     const rec: AccountRecord = {

@@ -29,7 +29,7 @@ export async function encryptToken(kms: Kms, plaintext: string, accountId: strin
 }
 
 export async function decryptToken(kms: Kms, token: EncryptedToken, accountId: string): Promise<string> {
-  const dek = await kms.unwrap(token.wrappedDek, accountId);
+  const dek = await kms.unwrap(token.wrappedDek, accountId, token.keyVersion);
   try {
     const d = createDecipheriv("aes-256-gcm", dek, Buffer.from(token.iv, "base64"));
     d.setAAD(Buffer.from(accountId));

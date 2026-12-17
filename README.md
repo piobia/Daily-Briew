@@ -25,7 +25,8 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 13. [Kopie zapasowe i odtworzenie](#kopie-zapasowe-i-odtworzenie)
 14. [Środowisko testowe](#środowisko-testowe)
 15. [Wielu użytkowników: dane każdego osobno](#wielu-użytkowników-dane-każdego-osobno-etap-2a)
-16. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+16. [Klucze użytkowników](#klucze-użytkowników-etap-2b)
+17. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
@@ -432,6 +433,14 @@ npm run migrate:users
 ```
 
 Wycofanie (aplikacja wraca do starych kolekcji, zmiany zrobione po migracji są kopiowane z powrotem): `npm run migrate:users -- --rollback`. Stan: `npm run migrate:users -- --status`. Stare kolekcje zostają nietknięte; usuniemy je osobnym krokiem, gdy nowy układ będzie sprawdzony.
+
+## Klucze użytkowników (etap 2b)
+
+Każdy użytkownik ma własny klucz szyfrowania (256 bitów) w osobnej bazie Firestore `keys` (test: `keys-test`), opakowany kluczem Cloud KMS `user-keys`. Klucz użytkownika opakowuje klucze danych jego refresh tokenów, a dane dodatkowe (AAD) to użytkownik i konto, więc tokenu jednej osoby nie da się odczytać kluczem innej. Usunięcie klucza (etap 8, kasowanie konta) czyni tokeny tej osoby nieczytelnymi.
+
+Włączenie: `terraform apply` (tworzy bazę `keys`, klucz KMS i ustawia `KEYS_DATABASE` oraz `USER_KEYS_KMS_KEY` w usłudze). Bez tych zmiennych wszystko działa jak dotąd. Tokeny podłączone wcześniej są szyfrowane ponownie przy pierwszym użyciu, bez ponownego podłączania skrzynek. Poprzednia postać zostaje w polu `tokenV0`.
+
+Wycofanie: 1) wyłącz klucze w usłudze: `gcloud run services update brief --region=europe-central2 --remove-env-vars=KEYS_DATABASE,USER_KEYS_KMS_KEY --project=daily-briew-4821`, 2) `npm run user-keys:rollback` (przywraca `tokenV0`). Przed włączeniem zrób kopię: `npm run backup`.
 
 ## Rozwiązywanie problemów
 

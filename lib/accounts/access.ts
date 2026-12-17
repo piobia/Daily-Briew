@@ -1,5 +1,7 @@
 import { InvalidGrantError, type GoogleOAuth } from "../auth/google";
-import { decryptToken } from "../crypto/envelope";
+import { decryptToken, encryptToken } from "../crypto/envelope";
+import { USER_KEY_VERSION } from "../crypto/user-keys";
+import { errorFields, log } from "../log";
 import type { Kms } from "../crypto/kms";
 import type { AccountRecord, AccountStore } from "../store/types";
 
@@ -44,6 +46,7 @@ export async function accessTokenFor(
   const hit = cache.get(key);
   if (hit && hit.until > Date.now()) return hit.token;
   const refresh = await decryptToken(deps.kms, account.token, account.id);
+  await upgradeToUserKey(deps, account, refresh);
   try {
     const token = await deps.google.refreshAccessToken(refresh);
     cache.set(key, { token, until: Date.now() + TOKEN_TTL_MS });
@@ -55,6 +58,22 @@ export async function accessTokenFor(
       throw new NeedsReconnectError();
     }
     throw err;
+  }
+}
+
+/**
+ * Etap 2b: token zaszyfrowany jeszcze bezpośrednio kluczem KMS jest przy pierwszym użyciu
+ * szyfrowany ponownie kluczem użytkownika. Poprzednia postać zostaje w `tokenV0` (wycofanie:
+ * npm run user-keys:rollback). Bez ponownego podłączania skrzynki. Błąd nie przerywa żądania.
+ */
+async function upgradeToUserKey(deps: { kms: Kms; accounts: AccountStore }, account: AccountRecord, refresh: string) {
+  if (!deps.kms.userBound || account.token.keyVersion === USER_KEY_VERSION) return;
+  try {
+    const token = await encryptToken(deps.kms, refresh, account.id);
+    await deps.accounts.update(account.id, { token, tokenV0: account.token });
+    log("INFO", "token.user-key", { count: 1 });
+  } catch (err) {
+    log("WARNING", "token.user-key-failed", errorFields(err));
   }
 }
 

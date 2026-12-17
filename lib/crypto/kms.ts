@@ -7,7 +7,10 @@ import { GoogleAuth } from "google-auth-library";
  */
 export interface Kms {
   wrap(dek: Buffer, aad: string): Promise<{ wrappedDek: string; keyVersion: string }>;
-  unwrap(wrappedDek: string, aad: string): Promise<Buffer>;
+  /** keyVersion: z zapisanego tokenu; pozwala odróżnić klucze użytkownika od kluczy KMS. */
+  unwrap(wrappedDek: string, aad: string, keyVersion?: string): Promise<Buffer>;
+  /** true: nowe tokeny są opakowane kluczem użytkownika (etap 2b). */
+  readonly userBound?: boolean;
 }
 
 const KMS_API = "https://cloudkms.googleapis.com/v1";

@@ -50,6 +50,14 @@ resource "google_cloud_run_v2_service" "brief" {
         value = var.project_id
       }
       env {
+        name  = "KEYS_DATABASE"
+        value = google_firestore_database.keys.name
+      }
+      env {
+        name  = "USER_KEYS_KMS_KEY"
+        value = google_kms_crypto_key.user_keys.id
+      }
+      env {
         name = "GOOGLE_CLIENT_SECRET"
         value_source {
           secret_key_ref {

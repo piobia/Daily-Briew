@@ -28,7 +28,10 @@ describe("środowisko testowe", () => {
   it("test nie może wdrażać przez pulę tożsamości produkcji", () => {
     const tf = readFileSync("infra/test-env.tf", "utf8");
     expect(tf).toContain('workload_identity_pool_id = "github-test"');
-    expect(tf).toMatch(/expression = "resource\.name == \\"projects\/\$\{var\.project_id\}\/databases\/test\\""/);
+    // Konto testu: tylko baza „test” i baza kluczy testu, nigdy produkcyjna (default) ani „keys”.
+    expect(tf).toContain(
+      'expression = "resource.name == \\"projects/${var.project_id}/databases/test\\" || resource.name == \\"projects/${var.project_id}/databases/keys-test\\""',
+    );
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
     expect(ci).toContain("vars.GCP_TEST_WIF_PROVIDER");
     expect(ci).toMatch(/gcloud run deploy brief-test/);

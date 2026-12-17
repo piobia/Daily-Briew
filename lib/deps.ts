@@ -7,7 +7,8 @@ import { anthropicModelCall } from "./brief/model";
 import { anthropicTranslateCall, type TranslateCall } from "./brief/translate";
 import type { GenerateDeps } from "./brief/generate";
 import type { AppConfig } from "./config";
-import { getKms } from "./crypto";
+import { kmsForUser } from "./crypto";
+import { ownerOf } from "./store/hub";
 import type { Stores } from "./store/types";
 import { webPushSender, type PushSender } from "./push";
 import { cloudTasksEnqueue, type Enqueue } from "./tasks";
@@ -20,7 +21,7 @@ import { anthropicTextCall, type TextCall } from "./meeting/note";
 
 /** Zależności kodu, który rozmawia z Google w imieniu kont danych. */
 export function dataDeps(cfg: AppConfig, stores: Stores) {
-  return { kms: getKms(), google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), accounts: stores.accounts, fetcher: fetch };
+  return { kms: kmsForUser(ownerOf(stores)), google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), accounts: stores.accounts, fetcher: fetch };
 }
 
 let overrides: {
