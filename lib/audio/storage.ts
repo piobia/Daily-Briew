@@ -6,8 +6,8 @@ export type AudioRead = { status: 200 | 206 | 404 | 416; body: ReadableStream<Ui
 export interface AudioStorage {
   put(name: string, data: Buffer): Promise<void>;
   read(name: string, range: string | null): Promise<AudioRead>;
-  /** „Wyczyść wszystko”: usuwa wszystkie nagrania, zwraca ich liczbę. */
-  deleteAll(): Promise<number>;
+  /** Usuwa wszystkie pliki z nazwą zaczynającą się od prefix (np. „{briefId}/”), zwraca ich liczbę. */
+  deletePrefix(prefix: string): Promise<number>;
 }
 
 /** Nazwa obiektu: {briefId}/{numer}.mp3 */
@@ -39,9 +39,14 @@ export class MemoryAudioStorage implements AudioStorage {
   async put(name: string, data: Buffer) {
     this.files.set(name, Buffer.from(data));
   }
-  async deleteAll() {
-    const n = this.files.size;
-    this.files.clear();
+  async deletePrefix(prefix: string) {
+    let n = 0;
+    for (const k of [...this.files.keys()]) {
+      if (k.startsWith(prefix)) {
+        this.files.delete(k);
+        n++;
+      }
+    }
     return n;
   }
   async read(name: string, range: string | null): Promise<AudioRead> {
@@ -97,13 +102,14 @@ export class GcsAudioStorage implements AudioStorage {
     return { status: res.status as 200 | 206, body: res.body, headers: out };
   }
 
-  async deleteAll() {
+  async deletePrefix(prefix: string) {
     const base = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(this.bucket)}/o`;
     const auth = { Authorization: `Bearer ${await this.token()}` };
     let deleted = 0;
     let pageToken = "";
     for (let page = 0; page < 50; page++) {
       const q = new URLSearchParams({ fields: "items(name),nextPageToken", maxResults: "1000" });
+      if (prefix) q.set("prefix", prefix);
       if (pageToken) q.set("pageToken", pageToken);
       const res = await fetch(`${base}?${q}`, { headers: auth, signal: AbortSignal.timeout(30_000) });
       if (!res.ok) throw new Error(`gcs-list-${res.status}`);

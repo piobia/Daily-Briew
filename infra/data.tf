@@ -12,7 +12,7 @@ resource "google_firestore_database" "default" {
 
 # Polityki TTL: Firestore sam kasuje dokumenty po dacie w polu expireAt.
 locals {
-  ttl_collections = ["sessions", "runs", "briefs", "pendingActions", "conversations", "rateLimits", "notices", "meetings"]
+  ttl_collections = ["sessions", "runs", "briefs", "pendingActions", "conversations", "rateLimits", "notices", "meetings", "meetingIndex"]
 }
 
 resource "google_firestore_field" "ttl" {

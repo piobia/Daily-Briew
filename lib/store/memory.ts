@@ -5,7 +5,14 @@ import {
   type AccountStore,
   type PasskeyRecord,
   type BriefStore,
-  type PasskeyStore,
+  type GlobalPasskeyStore,
+  type GlobalStores,
+  type DataHub,
+  type DataLayout,
+  type LayoutStore,
+  type MeetingIndexStore,
+  type UserRecord,
+  type UserStore,
   type PushStore,
   type RateLimitStore,
   type MeetingRecord,
@@ -30,6 +37,7 @@ import {
   type PendingActionRecord,
   type PendingActionStore,
 } from "./types";
+import { layeredHub, scopedPasskeys } from "./hub";
 
 /** Magazyn w pamięci: testy i szybki podgląd UI bez emulatora. */
 export class MemorySessionStore implements SessionStore {
@@ -52,7 +60,7 @@ export class MemorySessionStore implements SessionStore {
   }
 }
 
-export class MemoryPasskeyStore implements PasskeyStore {
+export class MemoryPasskeyStore implements GlobalPasskeyStore {
   readonly data = new Map<string, PasskeyRecord>();
   async list() {
     return [...this.data.values()].map((r) => structuredClone(r));
@@ -67,6 +75,9 @@ export class MemoryPasskeyStore implements PasskeyStore {
   async updateCounter(id: string, counter: number) {
     const r = this.data.get(id);
     if (r) r.counter = counter;
+  }
+  async listFor(uid: string, includeLegacy: boolean) {
+    return (await this.list()).filter((p) => p.uid === uid || (includeLegacy && !p.uid));
   }
 }
 
@@ -274,5 +285,95 @@ export function memoryStores(): Stores {
     meetings: new MemoryMeetingStore(),
     notes: new MemoryNoteStore(),
     timings: new MemoryTimingStore(),
+  };
+}
+
+export class MemoryUserStore implements UserStore {
+  readonly data = new Map<string, UserRecord>();
+  async get(id: string) {
+    const r = this.data.get(id);
+    return r ? structuredClone(r) : null;
+  }
+  async findByEmail(email: string) {
+    const e = email.trim().toLowerCase();
+    const r = [...this.data.values()].find((u) => u.emails.includes(e));
+    return r ? structuredClone(r) : null;
+  }
+  async list() {
+    return [...this.data.values()].map((r) => structuredClone(r));
+  }
+  async put(rec: UserRecord) {
+    this.data.set(rec.id, structuredClone(rec));
+  }
+}
+
+export class MemoryMeetingIndexStore implements MeetingIndexStore {
+  readonly data = new Map<string, string>();
+  async get(tokenHash: string) {
+    return this.data.get(tokenHash) ?? null;
+  }
+  async put(tokenHash: string, uid: string) {
+    this.data.set(tokenHash, uid);
+  }
+}
+
+export class MemoryLayoutStore implements LayoutStore {
+  value: DataLayout | null = null;
+  async get() {
+    return this.value;
+  }
+  async set(layout: DataLayout) {
+    this.value = layout;
+  }
+}
+
+export function memoryGlobalStores(): GlobalStores {
+  return {
+    sessions: new MemorySessionStore(),
+    limits: new MemoryRateLimitStore(),
+    passkeys: new MemoryPasskeyStore(),
+    users: new MemoryUserStore(),
+    meetingIndex: new MemoryMeetingIndexStore(),
+    layout: new MemoryLayoutStore(),
+  };
+}
+
+/** Prawdziwy podział na użytkowników w pamięci (testy izolacji). */
+export function memoryHub(defaultLayout: DataLayout = "users"): DataHub & { spaces: Map<string, Stores> } {
+  const global = memoryGlobalStores();
+  const spaces = new Map<string, Stores>();
+  const legacy: Stores = { ...memoryStores(), sessions: global.sessions, limits: global.limits, passkeys: global.passkeys };
+  const hub = layeredHub(global, { defaultLayout, layoutCacheMs: 0 }, (uid, layout, user) => {
+    if (layout === "legacy") return legacy;
+    let s = spaces.get(uid);
+    if (!s) {
+      s = { ...memoryStores(), sessions: global.sessions, limits: global.limits, passkeys: scopedPasskeys(global.passkeys, uid, user.role === "owner") };
+      spaces.set(uid, s);
+    }
+    return s;
+  });
+  return Object.assign(hub, { spaces });
+}
+
+/**
+ * Jeden zestaw magazynów dla każdego użytkownika (stare testy jednego użytkownika).
+ * Użytkownika, którego nie ma, tworzy jako właściciela, żeby stare testy nie musiały go zakładać.
+ */
+export function singleSpaceHub(stores: Stores): DataHub {
+  const users = new MemoryUserStore();
+  const global: GlobalStores = {
+    sessions: stores.sessions,
+    limits: stores.limits,
+    passkeys: stores.passkeys as GlobalPasskeyStore,
+    users,
+    meetingIndex: new MemoryMeetingIndexStore(),
+    layout: new MemoryLayoutStore(),
+  };
+  return {
+    global,
+    async forUser(uid) {
+      if (!(await users.get(uid))) await users.put({ id: uid, emails: [], role: "owner", features: { pers: true }, createdAt: new Date() });
+      return stores;
+    },
   };
 }

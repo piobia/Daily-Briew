@@ -19,7 +19,8 @@
     "secrets:set": "node scripts/secrets-set.mjs",
     "vapid:init": "node scripts/vapid-init.mjs",
     "passkeys:reset": "node scripts/passkeys-reset.mjs",
-    "backup": "node scripts/backup.mjs"
+    "backup": "node scripts/backup.mjs",
+    "migrate:users": "node scripts/migrate-users.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",

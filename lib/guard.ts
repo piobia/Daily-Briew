@@ -3,10 +3,16 @@ import { getConfig, type AppConfig } from "./config";
 import { isSafeMethod, isSameOriginRequest, safeEqual } from "./security/origin";
 import { hitLimit, ipKey, tooMany, type Bucket } from "./security/ratelimit";
 import { loadSession, SESSION_COOKIE, touchSession } from "./session";
-import { getStores } from "./store";
-import type { SessionRecord, Stage, Stores } from "./store/types";
+import { getHub } from "./store";
+import { NoUserSpaceError } from "./store/hub";
+import type { DataHub, SessionRecord, Stage, Stores } from "./store/types";
+import { resolveUid } from "./users";
 
-export type GuardOk = { ok: true; hash: string; session: SessionRecord; cfg: AppConfig; stores: Stores };
+/**
+ * uid: użytkownik z sesji (pusty tylko na etapie „pre”, czyli przed potwierdzeniem tożsamości).
+ * stores: magazyny wyłącznie tego użytkownika.
+ */
+export type GuardOk = { ok: true; hash: string; session: SessionRecord; cfg: AppConfig; stores: Stores; uid: string | null };
 export type GuardFail = { ok: false; response: NextResponse };
 
 export function jsonError(status: number, error: string) {
@@ -23,11 +29,12 @@ export async function requireSession(
   opts: { stages: Stage[]; csrf?: boolean; limit?: Bucket },
 ): Promise<GuardOk | GuardFail> {
   const cfg = getConfig();
-  const stores = getStores();
-  const loaded = await loadSession(stores.sessions, cfg, req.cookies.get(SESSION_COOKIE)?.value);
+  const hub = getHub();
+  const global = hub.global;
+  const loaded = await loadSession(global.sessions, cfg, req.cookies.get(SESSION_COOKIE)?.value);
   if (!loaded) {
     // Zgadywanie ciasteczek: limit po adresie IP.
-    const l = await hitLimit(stores, "auth", ipKey(req));
+    const l = await hitLimit(global, "auth", ipKey(req));
     return { ok: false, response: l.ok ? jsonError(401, "unauthorized") : tooMany(l.retryAfterSec, jsonError) };
   }
   if (!opts.stages.includes(loaded.record.stage)) return { ok: false, response: jsonError(403, "forbidden") };
@@ -39,15 +46,53 @@ export async function requireSession(
     }
   }
   for (const bucket of new Set<Bucket>(["api", opts.limit ?? "api"])) {
-    const l = await hitLimit(stores, bucket, loaded.hash.slice(0, 32));
+    const l = await hitLimit(global, bucket, loaded.hash.slice(0, 32));
     if (!l.ok) return { ok: false, response: tooMany(l.retryAfterSec, jsonError) };
   }
-  await touchSession(stores.sessions, loaded.hash, loaded.record);
-  return { ok: true, hash: loaded.hash, session: loaded.record, cfg, stores };
+  const scoped = await storesForSession(hub, cfg, loaded.hash, loaded.record);
+  if (!scoped) return { ok: false, response: jsonError(403, "forbidden") };
+  await touchSession(global.sessions, loaded.hash, loaded.record);
+  return { ok: true, hash: loaded.hash, session: loaded.record, cfg, stores: scoped.stores, uid: scoped.uid };
+}
+
+/**
+ * Magazyny dla sesji. Na etapie „pre” (przed passkeyem, użytkownik nieznany) tylko sesje, limity
+ * i wspólna lista passkeyów: każda inna próba sięgnięcia po dane kończy się wyjątkiem.
+ * Na pozostałych etapach uid z sesji; sesja sprzed zmiany dostaje go raz i zapisuje (bez ponownego logowania).
+ */
+export async function storesForSession(
+  hub: DataHub,
+  cfg: AppConfig,
+  hash: string,
+  session: SessionRecord,
+): Promise<{ uid: string | null; stores: Stores } | null> {
+  if (session.stage === "pre") return { uid: null, stores: preStores(hub) };
+  const uid = await resolveUid(hub.global, cfg, session);
+  if (!uid) return null;
+  if (session.uid !== uid) {
+    await hub.global.sessions.update(hash, { uid });
+    session.uid = uid;
+  }
+  try {
+    return { uid, stores: await hub.forUser(uid) };
+  } catch (e) {
+    if (e instanceof NoUserSpaceError) return null;
+    throw e;
+  }
+}
+
+function preStores(hub: DataHub): Stores {
+  const allowed: Partial<Stores> = { sessions: hub.global.sessions, limits: hub.global.limits, passkeys: hub.global.passkeys };
+  return new Proxy(allowed as Stores, {
+    get(target, prop) {
+      if (typeof prop === "string" && prop !== "then" && !(prop in target)) throw new Error(`pre-session: brak dostępu do ${prop}`);
+      return Reflect.get(target, prop);
+    },
+  });
 }
 
 /** Limit po adresie IP dla tras bez sesji (logowanie). Zwraca odpowiedź 429 albo null. */
 export async function ipLimited(req: NextRequest): Promise<NextResponse | null> {
-  const l = await hitLimit(getStores(), "auth", ipKey(req));
+  const l = await hitLimit(getHub().global, "auth", ipKey(req));
   return l.ok ? null : tooMany(l.retryAfterSec, jsonError);
 }

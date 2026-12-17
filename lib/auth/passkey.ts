@@ -25,7 +25,7 @@ function rpId(cfg: AppConfig) {
  * zmianie stare klucze nie zadziałają: traktujemy je jak brak passkeya, żeby po Google
  * dało się utworzyć nowy. Wpisy bez `rpId` powstały przed zapisywaniem domeny, czyli na starym adresie.
  */
-export async function currentPasskeys(stores: Stores, cfg: AppConfig) {
+export async function currentPasskeys(stores: Pick<Stores, "passkeys">, cfg: AppConfig) {
   const id = rpId(cfg);
   return (await stores.passkeys.list()).filter((p) => p.rpId === id);
 }
@@ -96,7 +96,7 @@ export async function verifyRegistration(
   });
   // Pierwsza rejestracja po Google kończy logowanie: sesja przechodzi na etap `full` pod nowym ID.
   if (session.stage === "google") {
-    const next = await rotateSession(stores.sessions, cfg, hash, { stage: "full", email: session.email }, now);
+    const next = await rotateSession(stores.sessions, cfg, hash, { stage: "full", email: session.email, uid: session.uid ?? null }, now);
     return { ok: true, cookieId: next.id };
   }
   return { ok: true, cookieId: null };
@@ -107,7 +107,7 @@ export async function verifyRegistration(
  * sam pokazuje swoje passkeye dla tej domeny (z listą Android potrafi od razu zaproponować
  * klucz NFC). Weryfikacja i tak przyjmuje tylko passkeye zapisane w bazie.
  */
-export async function authenticationOptions(stores: Stores, cfg: AppConfig, hash: string, now = new Date(), opts: { discoverable?: boolean } = {}) {
+export async function authenticationOptions(stores: Pick<Stores, "passkeys" | "sessions">, cfg: AppConfig, hash: string, now = new Date(), opts: { discoverable?: boolean } = {}) {
   const existing = await currentPasskeys(stores, cfg);
   const options = await generateAuthenticationOptions({
     rpID: rpId(cfg),
@@ -149,6 +149,9 @@ export async function verifyAuthentication(
   await stores.sessions.update(hash, { webauthn: null });
   if (!result.verified) return { ok: false };
   await stores.passkeys.updateCounter(passkey.id, result.authenticationInfo.newCounter);
-  const next = await rotateSession(stores.sessions, cfg, hash, { stage: "full", email: session.email }, now);
+  // Właściciel sesji: z sesji (etap `google`) albo z passkeya (logowanie samym passkeyem).
+  // Passkey sprzed etapu wielu użytkowników nie ma właściciela: bramka przypisze wtedy właściciela aplikacji.
+  const uid = session.uid ?? passkey.uid ?? null;
+  const next = await rotateSession(stores.sessions, cfg, hash, { stage: "full", email: session.email, uid }, now);
   return { ok: true, cookieId: next.id };
 }

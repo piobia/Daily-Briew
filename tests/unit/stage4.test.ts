@@ -108,10 +108,10 @@ describe("tick harmonogramu", () => {
     await stores.slots.put(slot({ id: "wyl", enabled: false }));
     const enqueued: string[] = [];
     const enqueue = async ({ runId }: { runId: string }) => void enqueued.push(runId);
-    expect(await runTick({ stores, enqueue, generate, now: monday655 })).toEqual({ due: 1, queued: 1, inline: 0 });
+    expect(await runTick({ stores, uid: "owner", enqueue, generate, now: monday655 })).toEqual({ due: 1, queued: 1, inline: 0 });
     expect(enqueued).toEqual(["rano_2027-03-01"]);
     const later = new Date(monday655.getTime() + 5 * 60_000);
-    expect(await runTick({ stores, enqueue, generate, now: later })).toEqual({ due: 1, queued: 0, inline: 0 });
+    expect(await runTick({ stores, uid: "owner", enqueue, generate, now: later })).toEqual({ due: 1, queued: 0, inline: 0 });
     expect(enqueued).toHaveLength(1);
     const run = await stores.runs.get("rano_2027-03-01");
     const brief = await stores.briefs.get(run!.briefId);
@@ -122,8 +122,8 @@ describe("tick harmonogramu", () => {
   it("poza oknem i w weekend nic nie startuje", async () => {
     await stores.slots.put(slot());
     const enqueue = vi.fn();
-    expect((await runTick({ stores, enqueue, generate, now: zonedTime(2027, 3, 1, 8, 0) })).due).toBe(0);
-    expect((await runTick({ stores, enqueue, generate, now: zonedTime(2027, 3, 6, 6, 55) })).due).toBe(0);
+    expect((await runTick({ stores, uid: "owner", enqueue, generate, now: zonedTime(2027, 3, 1, 8, 0) })).due).toBe(0);
+    expect((await runTick({ stores, uid: "owner", enqueue, generate, now: zonedTime(2027, 3, 6, 6, 55) })).due).toBe(0);
     expect(enqueue).not.toHaveBeenCalled();
   });
 
@@ -135,7 +135,7 @@ describe("tick harmonogramu", () => {
       throw new QueueUnavailableError(403);
     };
     const genDeps = () => ({ ...generate(), push: async (_s: PushSubscriptionRecord, payload: string) => void sent.push(payload) });
-    const r = await runTick({ stores, enqueue, generate: genDeps, now: monday655 });
+    const r = await runTick({ stores, uid: "owner", enqueue, generate: genDeps, now: monday655 });
     expect(r).toEqual({ due: 1, queued: 0, inline: 1 });
     const run = await stores.runs.get("rano_2027-03-01");
     expect(run?.status).toBe("done");
@@ -148,7 +148,7 @@ describe("tick harmonogramu", () => {
     const enqueue = async () => {
       throw new Error("timeout");
     };
-    expect(await runTick({ stores, enqueue, generate, now: monday655 })).toEqual({ due: 1, queued: 0, inline: 0 });
+    expect(await runTick({ stores, uid: "owner", enqueue, generate, now: monday655 })).toEqual({ due: 1, queued: 0, inline: 0 });
   });
 });
 

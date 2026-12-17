@@ -4,7 +4,8 @@ import { getConfig } from "@/lib/config";
 import { ipLimited, jsonError } from "@/lib/guard";
 import { readAgendaFile } from "@/lib/meeting/agenda";
 import { publicMeeting, tokenHash } from "@/lib/meeting/request";
-import { getStores } from "@/lib/store";
+import { getHub } from "@/lib/store";
+import { storesForMeetingToken } from "@/lib/meeting/public-stores";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ token: string }> };
@@ -14,8 +15,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   const limited = await ipLimited(req);
   if (limited) return limited;
   const { token } = await ctx.params;
-  const stores = getStores();
-  if (!(await publicMeeting(stores, token, new Date()))) return jsonError(404, "not-found");
+  const stores = await storesForMeetingToken(getHub(), getConfig(), token);
+  if (!stores || !(await publicMeeting(stores, token, new Date()))) return jsonError(404, "not-found");
   const m = await stores.meetings.get(tokenHash(token));
   const storage = audioStorage(getConfig());
   if (!m?.attachment || !storage) return jsonError(404, "not-found");

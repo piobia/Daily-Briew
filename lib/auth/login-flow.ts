@@ -36,7 +36,13 @@ export type FinishResult =
  * Adres spoza allowlisty kończy się 403 i usunięciem wstępnej sesji.
  */
 export async function finishLogin(
-  deps: { store: SessionStore; cfg: AppConfig; google: GoogleOAuth; requirePasskey?: boolean },
+  deps: {
+    store: SessionStore;
+    cfg: AppConfig;
+    google: GoogleOAuth;
+    /** Do kogo należy potwierdzony adres i czy ten użytkownik wymaga passkeya. null = brak dostępu. */
+    userFor?: (email: string) => Promise<{ uid: string; requirePasskey: boolean } | null>;
+  },
   input: { hash: string; session: SessionRecord; code: string | null; state: string | null },
   now = new Date(),
 ): Promise<FinishResult> {
@@ -63,8 +69,14 @@ export async function finishLogin(
     await store.delete(hash);
     return { kind: "forbidden" };
   }
+  const email = claims.email!.toLowerCase();
+  const user = deps.userFor ? await deps.userFor(email) : { uid: null, requirePasskey: true };
+  if (!user) {
+    await store.delete(hash);
+    return { kind: "forbidden" };
+  }
   // Bez wymogu passkeya samo Google (allowlista + zweryfikowany adres) daje pełną sesję.
-  const full = deps.requirePasskey === false;
-  const next = await rotateSession(store, cfg, hash, { stage: full ? "full" : "google", email: claims.email!.toLowerCase() }, now);
+  const full = user.requirePasskey === false;
+  const next = await rotateSession(store, cfg, hash, { stage: full ? "full" : "google", email, uid: user.uid }, now);
   return { kind: "ok", cookieId: next.id, full };
 }
