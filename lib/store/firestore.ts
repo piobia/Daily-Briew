@@ -38,6 +38,8 @@ import {
   type ConversationStore,
   type PendingActionRecord,
   type PendingActionStore,
+  type InviteRecord,
+  type InviteStore,
 } from "./types";
 import { layeredHub, scopedPasskeys } from "./hub";
 
@@ -430,6 +432,7 @@ function userStores(db: Firestore, root: Root, global: GlobalStores, passkeys: P
     meetings: new FirestoreDocs<MeetingRecord>(root, "meetings") as MeetingStore,
     notes: new FirestoreDocs<NoteRecord>(root, "notes") as NoteStore,
     timings: new FirestoreDocs<TimingRecord>(root, "timings") as TimingStore,
+    invites: new FirestoreDocs<InviteRecord>(root, "invites") as InviteStore,
   };
 }
 
@@ -458,6 +461,7 @@ export const USER_COLLECTIONS = [
   "meetings",
   "notes",
   "timings",
+  "invites",
 ] as const;
 
 export function firestoreHub(db: Firestore = firestore(), opts: { defaultLayout: DataLayout; layoutCacheMs?: number }): DataHub {

@@ -15,6 +15,7 @@ export const USER_COLLECTIONS = [
   "meetings",
   "notes",
   "timings",
+  "invites",
 ];
 
 export const OWNER_ID = "owner";

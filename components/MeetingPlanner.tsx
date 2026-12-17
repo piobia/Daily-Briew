@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { getJson, getSession, send } from "@/lib/client/api";
-import { CONVERSATION_EVENT, CONVERSATION_KEY } from "@/lib/client/speech";
+import { CONVERSATION_EVENT, CONVERSATION_KEY, MEETINGS_CHANGED_EVENT } from "@/lib/client/speech";
 import { AGENDA_ACCEPT, fileSize } from "@/lib/meeting/agenda-client";
 import { ContactInput } from "./ContactInput";
 import { btnPrimary, btnSecondary, card } from "./Ui";
@@ -239,6 +239,7 @@ export function MeetingPlanner({
         setFile(null);
       }
       void loadRequests();
+      window.dispatchEvent(new CustomEvent(MEETINGS_CHANGED_EVENT));
     }
   }
 

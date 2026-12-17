@@ -5,6 +5,7 @@ import { CalendarTab } from "@/components/CalendarTab";
 import { CommandBar } from "@/components/CommandBar";
 import { DataPreview } from "@/components/DataPreview";
 import { MeetingPlanner } from "@/components/MeetingPlanner";
+import { MeetingsCard } from "@/components/MeetingsCard";
 import { NotesTab } from "@/components/NotesTab";
 import { ReviewButton } from "@/components/ReviewButton";
 import { card } from "@/components/Ui";
@@ -21,14 +22,15 @@ function greeting(now: Date): string {
 
 /**
  * Ekran główny: dwa widoki przełączane paskiem na dole.
- * „Mój dzień” (domyślny): asystent, dzisiejszy kalendarz z przyciskiem „Nowe spotkanie”, notatki.
+ * „Mój dzień” (domyślny): asystent, dzisiejszy kalendarz, karta „Spotkania” (Umów spotkanie, Organizuję, Zaproszenia), notatki.
+ * ?spotkania=organizuje|zaproszenia (z powiadomień) otwiera kartę na tej zakładce.
  * „Brief i maile” (?widok=maile): asystent, brief, maile czekające na odpowiedź i lista maili.
  * ?widok=spotkanie to prośby o termin („Zapytaj o termin” w oknie nowego spotkania, link z powiadomień).
  * Stare adresy ?widok=kalendarz i ?widok=notatki prowadzą do „Mój dzień”.
  */
-export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string; widok?: string; przypomnij?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string; widok?: string; przypomnij?: string; spotkania?: string }> }) {
   await requireFullSession();
-  const { akcja, widok, przypomnij } = await searchParams;
+  const { akcja, widok, przypomnij, spotkania } = await searchParams;
   const mails = widok === "maile" || akcja === "brief-teraz";
   const meeting = widok === "spotkanie";
   const note = akcja ? SHORTCUT_NOTES[akcja] : null;
@@ -78,6 +80,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       ) : (
         <>
           <CalendarTab />
+          <MeetingsCard initialTab={spotkania === "zaproszenia" ? "inv" : "org"} />
           <NotesTab />
         </>
       )}

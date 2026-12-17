@@ -65,7 +65,10 @@ export async function finishLogin(
     await store.delete(hash);
     return { kind: "invalid", reason: "nonce" };
   }
-  if (claims.email_verified !== true || !isAllowed(claims.email, cfg.allowedEmails)) {
+  // Wersja testowa: osoby testowe dodane przez właściciela nie są na liście dozwolonych, więc o dostępie
+  // decyduje wtedy userFor (adres musi należeć do istniejącego użytkownika). Produkcja: tylko lista.
+  const listed = isAllowed(claims.email, cfg.allowedEmails) || (cfg.appEnv === "test" && !!deps.userFor);
+  if (claims.email_verified !== true || !listed) {
     await store.delete(hash);
     return { kind: "forbidden" };
   }

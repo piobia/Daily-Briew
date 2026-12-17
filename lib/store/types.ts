@@ -335,7 +335,53 @@ export type Stores = {
   meetings: MeetingStore;
   notes: NoteStore;
   timings: TimingStore;
+  invites: InviteStore;
 };
+
+/** Stan zaproszenia między użytkownikami aplikacji (ten sam u organizatora i u zaproszonego). */
+export type InviteStatus = "pending" | "confirmed" | "change_requested" | "declined" | "cancelled";
+
+/** Prośba o inny termin: zaproszony prosi, organizator zatwierdza albo zostawia obecny. */
+export type ChangeRequest = { start: string; end: string; note: string | null; at: Date };
+
+/**
+ * Zaproszenie na spotkanie między dwoma użytkownikami aplikacji. Każda strona ma własną kopię
+ * w swoich danych (users/{uid}/invites/{id}, ten sam id), więc nikt nie czyta cudzych kolekcji.
+ * Termin zmienia wyłącznie organizator; zaproszony może tylko poprosić o zmianę.
+ */
+export type InviteRecord = {
+  id: string;
+  role: "organizer" | "invitee";
+  /** Druga strona: jej użytkownik i adres. */
+  peerUid: string;
+  peerEmail: string;
+  /** Mój adres w tym zaproszeniu (konto organizatora albo adres zaproszonego). */
+  myEmail: string;
+  title: string;
+  start: string;
+  end: string;
+  agenda: string | null;
+  status: InviteStatus;
+  /** Stan sprzed prośby o zmianę: wraca po „Zostaw obecny termin” albo wycofaniu prośby. */
+  baseStatus: "pending" | "confirmed";
+  change: ChangeRequest | null;
+  /** Wiadomość przy odmowie. */
+  note: string | null;
+  /** Wpis w kalendarzu organizatora (u zaproszonego tylko eventId: ta sama pozycja z zaproszenia Google). */
+  event: { accountId: string; calendarId: string; eventId: string } | null;
+  eventId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  expireAt: Date;
+};
+
+export interface InviteStore {
+  list(): Promise<InviteRecord[]>;
+  get(id: string): Promise<InviteRecord | null>;
+  put(rec: InviteRecord): Promise<void>;
+  update(id: string, patch: Partial<InviteRecord>): Promise<void>;
+  delete(id: string): Promise<void>;
+}
 
 /** Notatka (myśl, zadanie) w zakładce „Notatki”. Bez terminu ważności: zostaje, aż ją usuniesz. */
 export type NoteRecord = {
@@ -428,6 +474,8 @@ export type MeetingRecord = {
   agenda?: string | null;
   /** Plik agendy w magazynie plików (agenda/{id}); dołączany do maila z prośbą. */
   attachment?: AgendaFile | null;
+  /** Umówione spotkanie: druga osoba (z linku) prosi o inny termin z listy propozycji. */
+  change?: ChangeRequest | null;
   createdAt: Date;
   updatedAt: Date;
   expireAt: Date;

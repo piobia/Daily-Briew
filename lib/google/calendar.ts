@@ -190,6 +190,8 @@ export async function patchEvent(
   calendarId: string,
   eventId: string,
   patch: { title?: string; start?: Date; end?: Date; recurrence?: string[] },
+  /** Zmiana terminu spotkania z innym użytkownikiem: goście dostają od Google aktualizację. */
+  notifyGuests = false,
 ): Promise<EditableEvent | null> {
   const body = {
     ...(patch.recurrence ? { recurrence: patch.recurrence } : {}),
@@ -197,7 +199,7 @@ export async function patchEvent(
     ...(patch.start ? { start: timeBody(patch.start) } : {}),
     ...(patch.end ? { end: timeBody(patch.end) } : {}),
   };
-  const r = await googleWrite<RawEvent>(fetcher, token, "PATCH", `${eventUrl(calendarId, eventId)}?${NO_UPDATES}`, "calendar-patch", body);
+  const r = await googleWrite<RawEvent>(fetcher, token, "PATCH", `${eventUrl(calendarId, eventId)}?${notifyGuests ? "sendUpdates=all" : NO_UPDATES}`, "calendar-patch", body);
   return r ? toEditable(r, calendarId) : null;
 }
 
@@ -243,4 +245,41 @@ export async function listAttendees(fetcher: Fetcher, token: string, calendarId:
     "calendar-attendees",
   );
   return (r.items ?? []).flatMap((e) => (e.attendees ?? []).filter((a) => a.email && !a.self && !a.resource).map((a) => ({ email: a.email!.toLowerCase(), name: a.displayName ?? "" })));
+}
+
+/** Zaproszenie z Kalendarza Google, na które jeszcze nie odpowiedziałem (organizator to ktoś inny). */
+export type Invitation = { id: string; calendarId: string; title: string; start: Date; end: Date; allDay: boolean; organizer: string };
+
+type RawInvite = RawEvent & { organizer?: { email?: string; displayName?: string; self?: boolean } };
+
+export async function listInvitations(fetcher: Fetcher, token: string, calendarId: string, from: Date, to: Date): Promise<Invitation[]> {
+  const params = new URLSearchParams({
+    singleEvents: "true",
+    orderBy: "startTime",
+    timeMin: from.toISOString(),
+    timeMax: to.toISOString(),
+    maxResults: "250",
+    fields: "items(id,status,summary,start,end,attendees(self,responseStatus),organizer(email,displayName,self))",
+  });
+  const r = await googleGet<{ items?: RawInvite[] }>(fetcher, token, `${CAL}/calendars/${encodeURIComponent(calendarId)}/events?${params}`, "calendar-invitations");
+  return (r.items ?? []).flatMap((e) => {
+    if (e.organizer?.self) return [];
+    if (!e.attendees?.some((a) => a.self && a.responseStatus === "needsAction")) return [];
+    const ev = toCalEvent(e, calendarId);
+    if (!ev) return [];
+    return [{ id: ev.id, calendarId, title: ev.title, start: ev.start, end: ev.end, allDay: ev.allDay, organizer: e.organizer?.displayName || e.organizer?.email || "" }];
+  });
+}
+
+/**
+ * Moja odpowiedź na zaproszenie (Akceptuję / Odrzucam): zmieniamy tylko własną pozycję na liście gości,
+ * a organizator dostaje od Google informację o odpowiedzi.
+ */
+export async function respondToEvent(fetcher: Fetcher, token: string, calendarId: string, eventId: string, response: "accepted" | "declined"): Promise<boolean> {
+  const raw = await googleGet<RawEvent>(fetcher, token, eventUrl(calendarId, eventId), "calendar-get");
+  const list = raw.attendees ?? [];
+  if (!list.some((a) => a.self)) return false;
+  const attendees = list.map((a) => (a.self ? { ...a, responseStatus: response } : a));
+  await googleWrite(fetcher, token, "PATCH", `${eventUrl(calendarId, eventId)}?sendUpdates=all`, "calendar-respond", { attendees });
+  return true;
 }

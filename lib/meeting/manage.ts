@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { plRange } from "../commands/format";
 import { ACTION_TTL_MS, type ToolContext } from "../commands/tools";
+import { deleteEvent, listEvents, patchEvent } from "../google/calendar";
+import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
-import { deleteEvent, listEvents } from "../google/calendar";
 import { GoogleApiError, type Fetcher } from "../google/http";
 import { log } from "../log";
 import { sendToAll, type PushSender } from "../push";
@@ -272,4 +273,37 @@ export async function proposeReschedule(
     appOrigin: p.appOrigin,
     ctx: p.ctx,
   });
+}
+
+/**
+ * Decyzja organizatora o prośbie osoby z linku: „approve” przesuwa wpis w kalendarzu
+ * (Google wysyła gościowi aktualizację), „keep” zostawia obecny termin.
+ */
+export async function decideMeetingChange(stores: Stores, data: DataDeps, p: { id: string; op: "approve" | "keep"; now: Date }): Promise<{ note: string } | { error: string }> {
+  const m = await stores.meetings.get(p.id);
+  if (!m || m.status !== "booked" || !m.change) return { error: "Nie ma prośby o zmianę." };
+  if (p.op === "keep") {
+    await stores.meetings.update(m.id, { change: null, updatedAt: p.now });
+    return { note: `Termin bez zmian. ${m.inviteeEmail} nie dostał automatycznej wiadomości: jeśli chcesz, napisz do tej osoby.` };
+  }
+  if (new Date(m.change.start) <= p.now) return { error: "Proponowany termin już minął." };
+  const ev = m.bookedEvent;
+  if (!ev?.eventId) return { error: "Nie znam wpisu tego spotkania w kalendarzu. Zmień termin w kalendarzu sam." };
+  const account = await stores.accounts.get(m.accountId);
+  if (!account) return { error: "Konto tego spotkania nie jest już podłączone." };
+  let token: string;
+  try {
+    token = await accessTokenFor(data, account);
+  } catch (e) {
+    if (e instanceof NeedsReconnectError) return { error: `Konto „${account.label}” trzeba podłączyć ponownie.` };
+    throw e;
+  }
+  try {
+    await patchEvent(data.fetcher, token, ev.calendarId, ev.eventId, { start: new Date(m.change.start), end: new Date(m.change.end) }, true);
+  } catch (e) {
+    if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) return { error: "Tego wpisu nie ma już w Twoim kalendarzu." };
+    throw e;
+  }
+  await stores.meetings.update(m.id, { booked: { start: m.change.start, end: m.change.end }, change: null, updatedAt: p.now });
+  return { note: `Przeniesiono. ${m.inviteeEmail} dostał od Google aktualizację zaproszenia.` };
 }

@@ -587,6 +587,10 @@ export const FOCUS_EVENT = "brief:focus";
 export const CONVERSATION_EVENT = "brief:conversation";
 /** Potwierdzona zmiana w kalendarzu: zakładka odświeża listę. */
 export const CALENDAR_CHANGED_EVENT = "brief:calendar-changed";
+/** Karta „Spotkania”: „Umów spotkanie” otwiera okno nowego spotkania w kalendarzu. */
+export const NEW_MEETING_EVENT = "brief:new-meeting";
+/** Zmieniły się spotkania (np. wysłana prośba o termin): karta „Spotkania” wczytuje listę od nowa. */
+export const MEETINGS_CHANGED_EVENT = "brief:meetings-changed";
 /** Asystent dopisał, odhaczył albo usunął notatkę: zakładka odświeża listę. */
 export const NOTES_CHANGED_EVENT = "brief:notes-changed";
 export const CONVERSATION_KEY = "brief.conversation";

@@ -17,7 +17,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError(400, "bad-request");
-  const r = await confirmAction(g.stores, actionExecutor(g.cfg, g.stores), { id, sessionHash: g.hash, step: parsed.data.step, now: new Date() });
+  const r = await confirmAction(g.stores, actionExecutor(g.cfg, g.stores, g.uid), { id, sessionHash: g.hash, step: parsed.data.step, now: new Date() });
   if (!r.ok) return jsonError(r.status, r.error);
   log("INFO", "action.confirm", { reason: r.state, stage: r.action.tool });
   return NextResponse.json(r, { headers: { "Cache-Control": "private, no-store" } });
