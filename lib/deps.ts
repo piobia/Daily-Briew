@@ -11,7 +11,9 @@ import { getKms } from "./crypto";
 import type { Stores } from "./store/types";
 import { webPushSender, type PushSender } from "./push";
 import { cloudTasksEnqueue, type Enqueue } from "./tasks";
-import { googleExecutor, type Executor } from "./commands/actions";
+import { googleExecutor, type Executor, type GuestEvent } from "./commands/actions";
+import { createInvites } from "./meeting/invites";
+import { getHub } from "./store";
 import { anthropicCommandCall, type CommandModelCall } from "./commands/run";
 import { googleTranscribe, type Transcribe } from "./speech/stt";
 import { anthropicTextCall, type TextCall } from "./meeting/note";
@@ -93,8 +95,11 @@ export function commandDeps(cfg: AppConfig, stores: Stores) {
 }
 
 /** Wykonawca potwierdzonych akcji (Kalendarz, wersje robocze Gmaila). */
-export function actionExecutor(cfg: AppConfig, stores: Stores): Executor {
-  return overrides.executor ?? googleExecutor(stores, overrides.data ?? dataDeps(cfg, stores), audioStorage(cfg));
+export function actionExecutor(cfg: AppConfig, stores: Stores, uid: string | null = null): Executor {
+  if (overrides.executor) return overrides.executor;
+  // Goście, którzy mają aplikację, dostają zaproszenie w „Zaproszeniach” (ze strony organizatora: uid z sesji).
+  const hooks = uid ? { guestEvent: (e: GuestEvent) => createInvites({ hub: getHub(), push: pushSender(cfg), now: new Date() }, { uid, stores }, e) } : {};
+  return googleExecutor(stores, overrides.data ?? dataDeps(cfg, stores), audioStorage(cfg), hooks);
 }
 
 let transcribeInstance: Transcribe | null = null;

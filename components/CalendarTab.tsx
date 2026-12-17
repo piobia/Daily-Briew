@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ContactInput } from "./ContactInput";
 import { MeetingPlanner } from "./MeetingPlanner";
 import { getSession, send } from "@/lib/client/api";
-import { CALENDAR_CHANGED_EVENT, CONVERSATION_EVENT, CONVERSATION_KEY, FOCUS_EVENT, TALK_EVENT } from "@/lib/client/speech";
+import { CALENDAR_CHANGED_EVENT, CONVERSATION_EVENT, CONVERSATION_KEY, FOCUS_EVENT, NEW_MEETING_EVENT, TALK_EVENT } from "@/lib/client/speech";
 import { btnPrimary, btnSecondary, card } from "./Ui";
 
 type Item = { ref: string; title: string; start: string; end: string; allDay: boolean; location: string | null; account: string; color: string; recurring?: boolean };
@@ -128,6 +128,17 @@ export function CalendarTab() {
     setKind("self");
     setAdding({ title: "", date: s.date, time: s.time, minutes: 60, calendar: targets[0]?.alias ?? "", location: "", guests: "", description: "" });
   }
+
+  // „Umów spotkanie” na karcie „Spotkania” otwiera to samo okno.
+  const startRef = useRef(startAdding);
+  useEffect(() => {
+    startRef.current = startAdding;
+  });
+  useEffect(() => {
+    const onNew = () => startRef.current();
+    window.addEventListener(NEW_MEETING_EVENT, onNew);
+    return () => window.removeEventListener(NEW_MEETING_EVENT, onNew);
+  }, []);
 
   function closeAdding() {
     if (action) void cancel(action);
@@ -333,12 +344,6 @@ export function CalendarTab() {
         </div>
       )}
     </section>
-    <button onClick={startAdding} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-indigo-700 text-lg font-semibold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-800 active:scale-[0.99]">
-      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-        <path d="M12 5v14M5 12h14" />
-      </svg>
-      Nowe spotkanie
-    </button>
       {adding && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-950/60 backdrop-blur-sm sm:items-center" onClick={(e) => e.target === e.currentTarget && closeAdding()}>
           <div role="dialog" aria-modal="true" aria-label="Nowe spotkanie" className="max-h-[92dvh] w-full max-w-xl space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl dark:bg-slate-900">

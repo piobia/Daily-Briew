@@ -9,6 +9,7 @@ import { sendMeetingMail, type MailAttachment } from "../meeting/send-mail";
 import { readAgendaFile } from "../meeting/agenda";
 import type { AudioStorage } from "../audio/storage";
 import type { PendingActionRecord, Stores } from "../store/types";
+import { errorFields, log } from "../log";
 
 /** To, co widzi przeglądarka (bez argumentów i skrótu sesji). */
 export type ActionView = {
@@ -81,8 +82,31 @@ export async function getActionFor(stores: Stores, id: string, sessionHash: stri
 
 export type Executor = (rec: PendingActionRecord) => Promise<string>;
 
+/** Wpis z gośćmi w moim kalendarzu (dodanie albo umówione spotkanie): goście z aplikacji dostają zaproszenie. */
+export type GuestEvent = {
+  guests: string[];
+  title: string;
+  start: string;
+  end: string;
+  agenda: string | null;
+  organizerEmail: string;
+  event: { accountId: string; calendarId: string; eventId: string };
+  status: "pending" | "confirmed";
+};
+export type ExecutorHooks = { guestEvent?: (e: GuestEvent) => Promise<unknown> };
+
+async function runHook(hooks: ExecutorHooks, e: GuestEvent | null) {
+  if (!e || !hooks.guestEvent) return;
+  try {
+    await hooks.guestEvent(e);
+  } catch (err) {
+    // Wpis już jest w kalendarzu: brak zaproszenia w aplikacji nie może cofnąć akcji.
+    log("WARNING", "invite.hook.error", errorFields(err));
+  }
+}
+
 /** Wykonanie w Google. Wywoływane wyłącznie z confirmAction, po przejściu statusu na „executing”. */
-export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStorage | null = null): Executor {
+export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStorage | null = null, hooks: ExecutorHooks = {}): Executor {
   return async (rec) => {
     const account = await stores.accounts.get(rec.accountId);
     if (!account) throw new ExecError("Konto nie jest już podłączone.");
@@ -95,9 +119,13 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
     }
     const a = rec.args as Record<string, string | null | undefined>;
     switch (rec.tool) {
-      case "create_event":
-        await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, description: a.description ?? null, recurrence: a.recurrence ?? null, guests: a.guests ? a.guests.split(",") : undefined });
+      case "create_event": {
+        const created = await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, description: a.description ?? null, recurrence: a.recurrence ?? null, guests: a.guests ? a.guests.split(",") : undefined });
+        // Spotkania cykliczne zostają tylko w Google (zaproszenie w aplikacji dotyczy jednego terminu).
+        if (a.guests && created?.id && !a.recurrence)
+          await runHook(hooks, { guests: a.guests.split(","), title: a.title!, start: new Date(a.start!).toISOString(), end: new Date(a.end!).toISOString(), agenda: a.description ?? null, organizerEmail: account.email, event: { accountId: account.id, calendarId: a.calendarId!, eventId: created.id }, status: "pending" });
         return `${a.recurrence ? "Dodano wydarzenie cykliczne do kalendarza." : "Dodano do kalendarza."}${a.guests ? " Goście dostali zaproszenie." : ""}`;
+      }
       case "update_event": {
         if (a.title || a.start || a.end)
           await patchEvent(data.fetcher, token, a.calendarId!, a.eventId!, {
@@ -169,8 +197,12 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
           status: "booked",
           booked: { start: a.start!, end: a.end! },
           bookedEvent: { calendarId: a.calendarId!, eventId: ev?.id ?? null, title: a.title!, guest: true },
+          change: null,
           updatedAt: new Date(),
         });
+        // Druga osoba wybrała ten termin sama, więc u niej (jeśli ma aplikację) od razu „Potwierdzone”.
+        if (ev?.id)
+          await runHook(hooks, { guests: [m.inviteeEmail], title: m.title, start: a.start!, end: a.end!, agenda: m.agenda ?? null, organizerEmail: account.email, event: { accountId: account.id, calendarId: a.calendarId!, eventId: ev.id }, status: "confirmed" });
         // Przełożenie: stary wpis znika dopiero teraz, gdy nowy termin jest w kalendarzu.
         let moved = "";
         const old = m.rescheduleOf ? await stores.meetings.get(m.rescheduleOf) : null;

@@ -32,6 +32,8 @@ export function MeetingAnswer({ token, meeting }: { token: string; meeting: Publ
     setState(res.ok ? "done" : "error");
   }
 
+  if (meeting.status === "booked" && meeting.booked) return <BookedView token={token} meeting={meeting} booked={meeting.booked} />;
+
   if (state === "done")
     return (
       <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 text-center dark:border-emerald-900 dark:bg-emerald-950/40">
@@ -88,6 +90,67 @@ export function MeetingAnswer({ token, meeting }: { token: string; meeting: Publ
         {state === "busy" ? "Wysyłam…" : `Wyślij (${picked.length})`}
       </button>
       <p className="text-center text-xs text-slate-500">Widzisz tylko wolne godziny organizatora. Twoja odpowiedź trafia wyłącznie do niego.</p>
+    </div>
+  );
+}
+
+const range = (r: { start: string; end: string }) => `${dayName(r.start)}, ${hm(r.start)}–${hm(r.end)}`;
+
+/** Umówione spotkanie: termin i „Poproś o inny termin” (z wolnych godzin organizatora). Zmienia go tylko organizator. */
+function BookedView({ token, meeting, booked }: { token: string; meeting: PublicMeeting; booked: { start: string; end: string } }) {
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [state, setState] = useState<"idle" | "busy" | "sent" | "error">(meeting.change ? "sent" : "idle");
+  const options = meeting.offered.filter((s) => s.start !== booked.start).slice(0, 60);
+
+  async function send() {
+    if (!pick) return;
+    setState("busy");
+    const res = await fetch(`/api/public/meeting/${encodeURIComponent(token)}/change`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ start: pick, note: note.trim() || null }),
+    });
+    setState(res.ok ? "sent" : "error");
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 dark:border-emerald-900 dark:bg-emerald-950/40">
+        <p className="text-sm text-slate-600 dark:text-slate-400">Spotkanie umówione z {meeting.from}</p>
+        <h1 className="mt-1 text-2xl font-semibold">{meeting.title}</h1>
+        <p className="mt-2 text-lg">{range(booked)}</p>
+      </div>
+      {state === "sent" ? (
+        <p className="rounded-2xl bg-amber-50 p-4 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100" role="status">
+          Prośba o zmianę terminu{meeting.change ? ` (${range(meeting.change)})` : ""} czeka na decyzję organizatora. Do tego czasu obowiązuje obecny termin.
+        </p>
+      ) : !open ? (
+        <button type="button" onClick={() => setOpen(true)} disabled={!options.length} className="w-full rounded-2xl border border-slate-300 py-3 font-medium disabled:opacity-40 dark:border-slate-700">
+          {options.length ? "Poproś o inny termin" : "Brak innych wolnych terminów"}
+        </button>
+      ) : (
+        <div className="space-y-4 rounded-3xl border border-slate-200 bg-white/80 p-5 dark:border-slate-800 dark:bg-slate-900/70">
+          <h2 className="text-lg font-semibold">Poproś o inny termin</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400">Wolne godziny organizatora. Termin zmieni się dopiero, gdy organizator zatwierdzi prośbę.</p>
+          <div className="flex flex-wrap gap-2">
+            {options.map((s) => (
+              <button key={s.start} type="button" aria-pressed={pick === s.start} onClick={() => setPick(s.start)} className={`rounded-xl border-2 px-3 py-2 text-sm transition ${pick === s.start ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300 dark:border-slate-700"}`}>
+                {dayName(s.start).split(",")[0]} {new Date(s.start).toLocaleDateString("pl-PL", { timeZone: TZ, day: "numeric", month: "short" })}, {hm(s.start)}
+              </button>
+            ))}
+          </div>
+          <label className="block text-sm">
+            Wiadomość do organizatora (opcjonalnie)
+            <textarea value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} rows={2} className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-2 dark:border-slate-700" />
+          </label>
+          {state === "error" && <p className="text-rose-700 dark:text-rose-400">Nie udało się wysłać. Spróbuj jeszcze raz.</p>}
+          <button type="button" onClick={() => void send()} disabled={!pick || state === "busy"} className="w-full rounded-2xl bg-indigo-700 py-3 font-semibold text-white disabled:opacity-40">
+            {state === "busy" ? "Wysyłam…" : "Wyślij prośbę"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

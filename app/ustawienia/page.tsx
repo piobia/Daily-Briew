@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { PageTitle, SettingsLink } from "@/components/Ui";
 import { LogoutButton } from "@/components/SecuritySettings";
+import { TestUsers } from "@/components/TestUsers";
 import { WipeAll } from "@/components/WipeAll";
+import { getConfig } from "@/lib/config";
+import { OWNER_ID } from "@/lib/users";
 import { requireFullSession } from "@/lib/page-session";
 
 export const metadata: Metadata = { title: "Ustawienia · DailyBrief" };
@@ -13,7 +16,8 @@ const i = (d: string) => (
 );
 
 export default async function SettingsPage() {
-  await requireFullSession();
+  const { uid } = await requireFullSession();
+  const testOwner = getConfig().appEnv === "test" && uid === OWNER_ID;
   return (
     <div className="space-y-6">
       <PageTitle>Ustawienia</PageTitle>
@@ -30,6 +34,7 @@ export default async function SettingsPage() {
           <SettingsLink href="/podglad" title="Podgląd danych" text="Co aplikacja czyta z poczty i kalendarza" icon={i("M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z")} />
         </nav>
       </div>
+      {testOwner && <TestUsers />}
       <div className="flex justify-center">
         <LogoutButton />
       </div>

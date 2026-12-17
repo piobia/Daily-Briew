@@ -47,7 +47,7 @@ export function spreadSlots(all: TimeRange[], max = MAX_OFFERED): TimeRange[] {
   return all.filter((s) => chosen.has(s));
 }
 
-function ctxFor(deps: { stores: Stores; data: DataDeps }, accounts: AccountRecord[], settings: ToolContext["settings"], sessionHash: string, now: Date): ToolContext {
+export function ctxFor(deps: { stores: Stores; data: DataDeps }, accounts: AccountRecord[], settings: ToolContext["settings"], sessionHash: string, now: Date): ToolContext {
   return { stores: deps.stores, data: deps.data, settings, aliases: buildAliases(accounts), refs: emptyRefs(), now, sessionHash, conversationId: "", proposed: [] };
 }
 
@@ -269,6 +269,9 @@ export type PublicMeeting = {
   status: MeetingRecord["status"];
   agenda: string | null;
   file: { name: string; size: number } | null;
+  /** Umówiony termin (przyszły) i czy czeka prośba o jego zmianę. */
+  booked: TimeRange | null;
+  change: TimeRange | null;
 };
 
 export async function publicMeeting(stores: Stores, token: string, now: Date): Promise<PublicMeeting | null> {
@@ -276,7 +279,7 @@ export async function publicMeeting(stores: Stores, token: string, now: Date): P
   const m = await stores.meetings.get(tokenHash(token));
   if (!m || m.expireAt <= now || m.status === "draft" || m.status === "cancelled") return null;
   const account = await stores.accounts.get(m.accountId);
-  return { from: account?.email ?? "Organizator", title: m.title, minutes: m.minutes, offered: m.offered.filter((s) => new Date(s.start) > now), picked: m.picked, status: m.status, agenda: m.agenda ?? null, file: m.attachment ? { name: m.attachment.name, size: m.attachment.size } : null };
+  return { from: account?.email ?? "Organizator", title: m.title, minutes: m.minutes, offered: m.offered.filter((s) => new Date(s.start) > now), picked: m.picked, status: m.status, agenda: m.agenda ?? null, file: m.attachment ? { name: m.attachment.name, size: m.attachment.size } : null, booked: m.status === "booked" && m.booked && new Date(m.booked.start) > now ? m.booked : null, change: m.change ? { start: m.change.start, end: m.change.end } : null };
 }
 
 /** Odpowiedź drugiej osoby: tylko terminy z listy propozycji. Zwraca rekord, gdy zapisano. */
@@ -290,4 +293,19 @@ export async function answerMeeting(stores: Stores, p: { token: string; picked: 
   const patch = { picked: chosen, inviteeNote: p.note?.trim().slice(0, 300) || null, status: "answered" as const, updatedAt: p.now };
   await stores.meetings.update(id, patch);
   return { ...m, ...patch };
+}
+
+/**
+ * Osoba z linku prosi o inny termin już umówionego spotkania: tylko z listy propozycji organizatora.
+ * Termin zmienia wyłącznie organizator (Zatwierdź zmianę / Zostaw obecny termin).
+ */
+export async function requestMeetingChange(stores: Stores, p: { token: string; start: string; note: string | null; now: Date }): Promise<MeetingRecord | null> {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(p.token)) return null;
+  const m = await stores.meetings.get(tokenHash(p.token));
+  if (!m || m.expireAt <= p.now || m.status !== "booked" || !m.booked || new Date(m.booked.start) <= p.now) return null;
+  const slot = m.offered.find((s) => s.start === p.start && new Date(s.start) > p.now && s.start !== m.booked!.start);
+  if (!slot) return null;
+  const change = { start: slot.start, end: slot.end, note: p.note?.trim().slice(0, 300) || null, at: p.now };
+  await stores.meetings.update(m.id, { change, updatedAt: p.now });
+  return { ...m, change };
 }
