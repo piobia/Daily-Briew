@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ContactInput } from "./ContactInput";
+import { MeetingPlanner } from "./MeetingPlanner";
 import { getSession, send } from "@/lib/client/api";
 import { CALENDAR_CHANGED_EVENT, CONVERSATION_EVENT, CONVERSATION_KEY, FOCUS_EVENT, TALK_EVENT } from "@/lib/client/speech";
 import { btnPrimary, btnSecondary, card } from "./Ui";
@@ -60,6 +61,8 @@ const guestsOf = (s: string) => s.split(/[\s,;]+/).map((x) => x.trim()).filter(B
 export function CalendarTab() {
   /** Pokazujemy wszystkie 14 dni (domyślnie tylko dziś). */
   const [all, setAll] = useState(false);
+  /** Okno „Nowe spotkanie”: „Znam termin” (wpis do kalendarza) albo „Zapytaj o termin” (prośba mailem). */
+  const [kind, setKind] = useState<"self" | "ask">("self");
   const [items, setItems] = useState<Item[] | null>(null);
   const [targets, setTargets] = useState<Target[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -122,6 +125,7 @@ export function CalendarTab() {
     window.dispatchEvent(new CustomEvent(FOCUS_EVENT, { detail: null }));
     setAction(null);
     setQuestion(null);
+    setKind("self");
     setAdding({ title: "", date: s.date, time: s.time, minutes: 60, calendar: targets[0]?.alias ?? "", location: "", guests: "", description: "" });
   }
 
@@ -364,13 +368,27 @@ export function CalendarTab() {
               </span>
             </button>
             <div role="group" aria-label="Rodzaj spotkania" className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1 text-sm font-medium dark:bg-slate-800">
-              <span aria-current="true" className="rounded-xl bg-indigo-700 py-2.5 text-center text-white">
-                Znam termin
-              </span>
-              <Link href="/?widok=spotkanie" onClick={closeAdding} className="rounded-xl py-2.5 text-center text-slate-600 dark:text-slate-300">
-                Zapytaj o termin
-              </Link>
+              {(["self", "ask"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={kind === k}
+                  onClick={() => setKind(k)}
+                  className={`rounded-xl py-2.5 text-center transition ${kind === k ? "bg-indigo-700 text-white" : "text-slate-600 dark:text-slate-300"}`}
+                >
+                  {k === "self" ? "Znam termin" : "Zapytaj o termin"}
+                </button>
+              ))}
             </div>
+            {kind === "ask" ? (
+              <>
+                <MeetingPlanner compact sharedTitle={adding.title} onTitleChange={(t) => setAdding({ ...adding, title: t })} />
+                <Link href="/?widok=spotkanie" onClick={closeAdding} className="block text-center text-sm font-medium text-indigo-700 dark:text-indigo-300">
+                  Wysłane prośby i odpowiedzi ›
+                </Link>
+              </>
+            ) : (
+              <>
             {note && <p className="rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800">{note}</p>}
             <form
               className="space-y-3"
@@ -412,6 +430,8 @@ export function CalendarTab() {
             </form>
 
             {actionCard}
+              </>
+            )}
           </div>
         </div>
       )}
