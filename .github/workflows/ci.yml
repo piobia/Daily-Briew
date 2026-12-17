@@ -96,4 +96,4 @@ jobs:
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:$TAG")
           echo "DIGEST=$DIGEST" >> "$GITHUB_ENV"
       - name: Wdrożenie na test
-        run: gcloud run deploy brief-test --image "$DIGEST" --region ${{ vars.GCP_REGION }} --quiet
+        run: gcloud run deploy brief-test --image "$DIGEST" --region ${{ vars.GCP_REGION }} --update-env-vars DATA_LAYOUT_DEFAULT=users --quiet

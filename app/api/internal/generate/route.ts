@@ -5,12 +5,15 @@ import { getConfig } from "@/lib/config";
 import { generateDeps } from "@/lib/deps";
 import { errorFields, log } from "@/lib/log";
 import { checkServiceToken } from "@/lib/security/oidc";
-import { getStores } from "@/lib/store";
+import { getHub } from "@/lib/store";
+import { NoUserSpaceError } from "@/lib/store/hub";
+import { ensureOwner } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-const body = z.object({ runId: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/) }).strict();
+// uid: właściciel przebiegu. Zadania sprzed zmiany go nie mają: należą wtedy do właściciela aplikacji.
+const body = z.object({ runId: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/), uid: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional() }).strict();
 
 /**
  * Wołane przez Cloud Tasks bezpośrednio na run.app z tokenem OIDC konta brief-invoker.
@@ -25,7 +28,19 @@ export async function POST(req: NextRequest) {
   }
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "bad-request" }, { status: 400 });
-  const stores = getStores();
+  const hub = getHub();
+  let stores;
+  try {
+    const uid = parsed.data.uid ?? (await ensureOwner(hub.global, cfg)).id;
+    stores = await hub.forUser(uid);
+  } catch (err) {
+    if (err instanceof NoUserSpaceError) {
+      log("WARNING", "generate.no-user", { runId: parsed.data.runId });
+      return NextResponse.json({ result: "skipped" }, { status: 200 });
+    }
+    log("ERROR", "generate.retry", { runId: parsed.data.runId, ...errorFields(err) });
+    return NextResponse.json({ error: "retry" }, { status: 500 });
+  }
   try {
     const result = await runGeneration(generateDeps(cfg, stores), parsed.data.runId);
     // „busy”: inna próba trzyma dzierżawę; 503 każe kolejce ponowić później.

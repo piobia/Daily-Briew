@@ -34,6 +34,11 @@ const schema = z.object({
   AUDIO_BUCKET: z.string().default(""),
   /** Środowisko: produkcja albo test (osobna usługa, baza i klucze; w aplikacji widać pasek „TEST”). */
   APP_ENV: z.enum(["production", "test"]).default("production"),
+  /**
+   * Układ danych, gdy w bazie nie ma jeszcze przełącznika meta/layout. Produkcja: legacy (stare kolekcje)
+   * do czasu migracji (npm run migrate:users). Nowa, pusta baza (test): users.
+   */
+  DATA_LAYOUT_DEFAULT: z.enum(["legacy", "users"]).default("legacy"),
 });
 
 export type AppConfig = {
@@ -59,6 +64,7 @@ export type AppConfig = {
   speechifyBaseUrl: string;
   audioBucket: string;
   appEnv: "production" | "test";
+  dataLayoutDefault: "legacy" | "users";
   isDev: boolean;
 };
 
@@ -93,6 +99,7 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     speechifyBaseUrl: e.SPEECHIFY_BASE_URL.replace(/\/$/, ""),
     audioBucket: e.AUDIO_BUCKET || (e.GCP_PROJECT_ID ? `${e.GCP_PROJECT_ID}-brief-audio` : ""),
     appEnv: e.APP_ENV,
+    dataLayoutDefault: e.DATA_LAYOUT_DEFAULT,
     isDev: env.NODE_ENV === "development",
   };
 }

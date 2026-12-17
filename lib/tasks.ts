@@ -8,7 +8,8 @@ export class QueueUnavailableError extends Error {
   }
 }
 
-export type Enqueue = (p: { runId: string }) => Promise<void>;
+/** uid: właściciel przebiegu (przebiegi leżą w danych użytkownika). */
+export type Enqueue = (p: { runId: string; uid: string }) => Promise<void>;
 
 export type TasksConfig = {
   project: string;
@@ -19,9 +20,9 @@ export type TasksConfig = {
   invokerEmail: string;
 };
 
-/** Nazwa zadania z klucza przebiegu: kolejka sama odrzuci duplikat. */
-export function taskName(runId: string): string {
-  return runId.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 400);
+/** Nazwa zadania z użytkownika i klucza przebiegu: kolejka sama odrzuci duplikat. */
+export function taskName(runId: string, uid?: string): string {
+  return (uid ? `${uid}_${runId}` : runId).replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 400);
 }
 
 /**
@@ -30,17 +31,17 @@ export function taskName(runId: string): string {
  */
 export function cloudTasksEnqueue(cfg: TasksConfig, auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/cloud-platform"] })): Enqueue {
   const parent = `projects/${cfg.project}/locations/${cfg.region}/queues/${cfg.queue}`;
-  return async ({ runId }) => {
+  return async ({ runId, uid }) => {
     const client = await auth.getClient();
     const body = {
       task: {
-        name: `${parent}/tasks/${taskName(runId)}`,
+        name: `${parent}/tasks/${taskName(runId, uid)}`,
         dispatchDeadline: "300s",
         httpRequest: {
           httpMethod: "POST",
           url: `${cfg.targetOrigin}/api/internal/generate`,
           headers: { "Content-Type": "application/json" },
-          body: Buffer.from(JSON.stringify({ runId })).toString("base64"),
+          body: Buffer.from(JSON.stringify({ runId, uid })).toString("base64"),
           oidcToken: { serviceAccountEmail: cfg.invokerEmail, audience: cfg.targetOrigin },
         },
       },

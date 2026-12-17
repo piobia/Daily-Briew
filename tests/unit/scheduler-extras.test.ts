@@ -475,6 +475,7 @@ describe("brief tygodniowy", () => {
     const enqueued: string[] = [];
     const r = await runTick({
       stores,
+      uid: "owner",
       enqueue: async ({ runId }) => void enqueued.push(runId),
       generate,
       now: friday,
@@ -497,6 +498,7 @@ describe("brief tygodniowy", () => {
       (
         await runTick({
           stores,
+          uid: "owner",
           enqueue,
           generate,
           now: zonedTime(2026, 12, 10, 14, 55),
@@ -512,6 +514,7 @@ describe("brief tygodniowy", () => {
       (
         await runTick({
           stores,
+          uid: "owner",
           enqueue,
           generate,
           now: zonedTime(2026, 12, 11, 14, 55),
