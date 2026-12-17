@@ -157,6 +157,8 @@ export async function createMeetingRequest(
   const ctx = p.ctx ?? ctxFor(deps, await deps.stores.accounts.list(), await deps.stores.settings.get(), p.sessionHash, p.now);
   const sender = senderAccount(ctx);
   if (!sender) return { error: "Nie ma podłączonego konta, z którego można wysłać zaproszenie." };
+  if (!sender.grantedScopes.includes(SCOPE.gmailSend))
+    return { error: "Żeby aplikacja mogła wysłać zaproszenie, w Ustawienia → Konta przy „wysyłka zaproszeń na spotkanie” dotknij „Włącz”." };
   const onlyDays = p.onlyDays?.filter((d) => d >= p.from && d <= p.to);
   if (p.onlyDays?.length && !onlyDays?.length) return { error: "Wybrane dni są poza okresem." };
   const free = await freeSlots(ctx, { from: p.from, to: p.to, durationMinutes: p.minutes, dayStart: p.dayStart, dayEnd: p.dayEnd, onlyDays, maxDays: MAX_PERIOD_DAYS, maxWindows: 5000 });

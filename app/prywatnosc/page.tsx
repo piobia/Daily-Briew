@@ -1,31 +1,83 @@
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: "Polityka prywatności · Brief" };
+export const metadata: Metadata = { title: "Polityka prywatności · Daily Brief" };
 
-/** Publiczna strona wymagana przez ekran zgody Google OAuth. */
+/** Publiczna strona wymagana przez ekran zgody Google OAuth. Każda zmiana sposobu przechowywania danych trafia tutaj. */
 export default function PrivacyPage() {
   return (
     <article className="mt-10 space-y-4 leading-relaxed">
       <h1 className="text-2xl font-semibold">Polityka prywatności i warunki korzystania</h1>
       <p>
-        Brief to prywatna aplikacja jednego użytkownika, właściciela domeny certisec.net. Nie jest udostępniana publicznie:
-        logowanie jest możliwe tylko z kont Google z zamkniętej listy dozwolonych.
+        Daily Brief to aplikacja prowadzona przez właściciela domeny certisec.net. Obecnie logowanie jest możliwe tylko z
+        kont Google z zamkniętej listy dozwolonych.
       </p>
+
       <h2 className="text-xl font-semibold">Jakie dane są przetwarzane</h2>
       <ul className="list-disc space-y-1 pl-6">
-        <li>Adres e-mail konta Google, wyłącznie do sprawdzenia, czy konto jest na liście dozwolonych.</li>
+        <li>Adres e-mail konta Google, do zalogowania i sprawdzenia, czy konto jest na liście dozwolonych.</li>
         <li>
-          Po podłączeniu kont: nagłówki i treść wiadomości Gmail (odczyt) oraz wydarzenia Kalendarza Google, w celu
-          przygotowania osobistego podsumowania dnia. Aplikacja może tworzyć wersje robocze odpowiedzi i zmieniać wydarzenia
-          w kalendarzu tylko po wyraźnym potwierdzeniu przez użytkownika. Aplikacja nigdy nie wysyła e-maili.
+          Po podłączeniu skrzynki aplikacja prosi tylko o odczyt poczty Gmail i dostęp do Kalendarza Google. Służą one do
+          przygotowania podsumowania dnia i do odpowiedzi asystenta.
+        </li>
+        <li>
+          Dodatkowe uprawnienia są potrzebne tylko do wybranych funkcji i aplikacja prosi o nie dopiero wtedy, gdy
+          użytkownik je włączy: tworzenie wersji roboczych odpowiedzi, przenoszenie wiadomości do kosza oraz wysyłanie
+          wiadomości. Wysyłane są wyłącznie wiadomości związane z umawianiem spotkań (prośba o termin, przypomnienie,
+          odwołanie), zawsze po działaniu użytkownika. Każda inna zmiana w poczcie lub kalendarzu wymaga potwierdzenia.
+        </li>
+        <li>
+          Przy umawianiu spotkań osoba zaproszona widzi tylko wolne terminy, nigdy treści wydarzeń. Aplikacja zapisuje jej
+          adres e-mail, wybrany termin i ewentualną agendę.
+        </li>
+        <li>Notatki i ustawienia wpisane przez użytkownika.</li>
+      </ul>
+
+      <h2 className="text-xl font-semibold">Jak długo dane są przechowywane</h2>
+      <ul className="list-disc space-y-1 pl-6">
+        <li>
+          Treść wiadomości e-mail nie jest zapisywana na stałe. Aplikacja pobiera ją z Gmaila w chwili, gdy jest potrzebna.
+        </li>
+        <li>
+          Historia rozmowy z asystentem jest przechowywana 24 godziny. Zawiera polecenia użytkownika i odpowiedzi asystenta,
+          ale nie zawiera treści ani fragmentów maili, tylko odnośniki, które pozwalają pobrać wiadomość ponownie.
+        </li>
+        <li>
+          Podsumowania dnia razem z nagraniami audio są usuwane po okresie retencji ustawionym przez użytkownika (domyślnie
+          14 dni). Nagranie jest usuwane razem z podsumowaniem. W historii podsumowań zostają temat i nadawca omówionych
+          wiadomości.
+        </li>
+        <li>Notatki są przechowywane do czasu, aż użytkownik je usunie.</li>
+        <li>
+          Prośby o spotkanie i linki do nich są usuwane automatycznie po końcu okresu, którego dotyczą (zaproszenia na
+          spotkania 30 dni po terminie spotkania), albo wcześniej, gdy użytkownik je usunie.
+        </li>
+        <li>
+          Do ochrony przed nadużyciami aplikacja przechowuje liczniki wywołań najdłużej przez godzinę. Zawierają one tylko skrót
+          (hash) adresu IP lub linku, a nie sam adres.
+        </li>
+        <li>
+          Baza danych ma kopie zapasowe przechowywane 14 dni, potrzebne do odtworzenia danych po awarii. Usunięte dane
+          znikają z kopii najpóźniej po tym czasie.
         </li>
       </ul>
-      <h2 className="text-xl font-semibold">Gdzie trafiają dane</h2>
+
+      <h2 className="text-xl font-semibold">Gdzie trafiają dane i jak są chronione</h2>
       <p>
-        Dane są przechowywane w Google Cloud (region europe-central2). Tokeny dostępu są szyfrowane kluczem w Cloud KMS.
-        Do przygotowania podsumowania fragmenty danych są przekazywane do Anthropic (Claude API), a tekst podsumowania do
-        Speechify (synteza mowy). Wiadomości wykluczone przez użytkownika nie są przekazywane żadnej usłudze zewnętrznej.
-        Podsumowania i nagrania są automatycznie usuwane po okresie retencji (domyślnie 14 dni).
+        Dane są przechowywane w Google Cloud w regionie europe-central2 (Warszawa). Dane każdego użytkownika są trzymane w
+        jego osobnej przestrzeni i aplikacja zawsze ustala użytkownika na podstawie sesji, nie na podstawie danych
+        przysłanych z przeglądarki.
+      </p>
+      <p>
+        Tokeny dostępu do skrzynek są szyfrowane. Każdy użytkownik ma własny klucz szyfrujący, trzymany w osobnej bazie
+        danych i zabezpieczony kluczem w Cloud KMS. Na czas przejścia na klucze użytkowników aplikacja przechowuje też
+        poprzednią, zaszyfrowaną wersję tokenu, aby w razie problemu można było wrócić do poprzedniego sposobu
+        szyfrowania bez ponownego podłączania skrzynek. Zostanie ona usunięta po zakończeniu przejścia.
+      </p>
+      <p>
+        Do przygotowania podsumowania i odpowiedzi asystenta potrzebne fragmenty danych są przekazywane do Anthropic
+        (Claude API). Tekst do odczytania trafia do Speechify (synteza mowy), a nagrania poleceń głosowych do Google Cloud
+        Speech-to-Text. Powiadomienia są dostarczane przez usługę powiadomień przeglądarki. Wiadomości wykluczone przez
+        użytkownika nie są przekazywane żadnej usłudze zewnętrznej.
       </p>
       <p>
         Wykorzystanie danych otrzymanych z interfejsów API Google jest zgodne z{" "}
@@ -35,11 +87,14 @@ export default function PrivacyPage() {
         , w tym z wymogami ograniczonego użytkowania (Limited Use). Dane nie są sprzedawane, nie służą do reklam i nie są
         używane do trenowania modeli.
       </p>
+
       <h2 className="text-xl font-semibold">Usunięcie danych</h2>
       <p>
-        Dostęp można w każdej chwili cofnąć na stronie myaccount.google.com/permissions. Kontakt w sprawie danych: właściciel
-        domeny certisec.net.
+        W ustawieniach jest przycisk „Usuń wszystkie dane”, który usuwa dane użytkownika z aplikacji. Dostęp do konta
+        Google można też w każdej chwili cofnąć na stronie myaccount.google.com/permissions. Kontakt w sprawie danych:
+        właściciel domeny certisec.net.
       </p>
+      <p className="text-sm opacity-70">Ostatnia zmiana: 17 grudnia 2026 r.</p>
     </article>
   );
 }

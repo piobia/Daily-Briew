@@ -842,6 +842,9 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     const loaded = await loadMail(ctx, m);
     if ("content" in loaded) return loaded;
     const { account, msg } = loaded;
+    if (!account.grantedScopes.includes(SCOPE.gmailCompose)) {
+      return err(`Konto „${account.label}” nie ma jeszcze uprawnienia do wersji roboczych. Powiedz użytkownikowi, żeby w ustawieniach, w części Konta, przy „wersje robocze odpowiedzi” dotknął „Włącz”.`);
+    }
     const to = msg.replyTo ? parseFrom(msg.replyTo).address : msg.from.address;
     if (!to) return err("Nie mam adresu nadawcy.");
     const preview = i.body.length > 140 ? `${i.body.slice(0, 140)}…` : i.body;
@@ -956,7 +959,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     const account = accountById(ctx, m.accountId);
     if (!account) return err("To konto nie jest już podłączone.");
     if (!account.grantedScopes.includes(SCOPE.gmailModify)) {
-      return err(`Konto „${account.label}” nie ma jeszcze uprawnienia do kosza. Powiedz użytkownikowi, żeby w ustawieniach, w części Konta, dotknął „Podłącz ponownie”.`);
+      return err(`Konto „${account.label}” nie ma jeszcze uprawnienia do kosza. Powiedz użytkownikowi, żeby w ustawieniach, w części Konta, przy „przenoszenie maili do kosza” dotknął „Włącz”.`);
     }
     const loaded = await loadMail(ctx, m);
     if ("content" in loaded) return loaded;

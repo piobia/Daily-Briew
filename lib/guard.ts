@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { getConfig, type AppConfig } from "./config";
 import { isSafeMethod, isSameOriginRequest, safeEqual } from "./security/origin";
@@ -95,4 +96,18 @@ function preStores(hub: DataHub): Stores {
 export async function ipLimited(req: NextRequest): Promise<NextResponse | null> {
   const l = await hitLimit(getHub().global, "auth", ipKey(req));
   return l.ok ? null : tooMany(l.retryAfterSec, jsonError);
+}
+
+/**
+ * Strony publiczne (link do spotkania): limit po adresie IP i po tokenie linku (zgadywanie tokenów
+ * z wielu adresów i wiele żądań do jednego linku). Przy awarii licznika odmowa.
+ */
+export async function publicLimited(req: NextRequest, token: string): Promise<NextResponse | null> {
+  const global = getHub().global;
+  const tokenKey = createHash("sha256").update(`link:${token}`).digest("hex").slice(0, 32);
+  for (const subject of [ipKey(req), tokenKey]) {
+    const l = await hitLimit(global, "public", subject, new Date(), { failClosed: true });
+    if (!l.ok) return tooMany(l.retryAfterSec, jsonError);
+  }
+  return null;
 }

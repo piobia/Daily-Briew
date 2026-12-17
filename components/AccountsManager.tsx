@@ -7,7 +7,7 @@ import { getJson, getSession, send } from "@/lib/client/api";
 const RESULT: Record<string, { text: string; tone: "ok" | "warn" }> = {
   polaczono: { text: "Konto podłączone.", tone: "ok" },
   "brak-uprawnien": {
-    text: "Konto podłączone, ale Google nie przyznał wszystkich uprawnień. Odłącz je i podłącz ponownie, zaznaczając wszystkie pola na ekranie zgody.",
+    text: "Konto podłączone, ale Google nie przyznał wszystkich uprawnień. Dotknij „Podłącz ponownie” i zaznacz wszystkie pola na ekranie zgody.",
     tone: "warn",
   },
   blad: { text: "Nie udało się podłączyć konta. Spróbuj ponownie.", tone: "warn" },
@@ -20,6 +20,12 @@ const SCOPE_NAMES: Record<string, string> = {
   "https://www.googleapis.com/auth/calendar.events": "wydarzenia kalendarza",
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly": "lista kalendarzy",
   "https://www.googleapis.com/auth/gmail.send": "wysyłka zaproszeń na spotkanie",
+};
+
+const OPTIONAL_NAMES: Record<string, string> = {
+  compose: "wersje robocze odpowiedzi",
+  modify: "przenoszenie maili do kosza",
+  send: "wysyłka zaproszeń na spotkanie",
 };
 
 const btn = "rounded-xl border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700";
@@ -117,8 +123,8 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
     onChange();
   }
 
-  async function reconnect() {
-    const r = await send<{ url?: string }>("POST", "/api/accounts/connect", csrf, { loginHint: account.email });
+  async function reconnect(feature?: string) {
+    const r = await send<{ url?: string }>("POST", "/api/accounts/connect", csrf, { loginHint: account.email, ...(feature ? { feature } : {}) });
     if (r.ok && r.data.url) window.location.assign(r.data.url);
   }
 
@@ -131,7 +137,7 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
       {account.status === "needs_reconnect" && (
         <p className="mt-2 rounded-lg bg-amber-100 p-2 text-sm text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
           Google cofnął dostęp do tego konta.{" "}
-          <button onClick={reconnect} className="underline">
+          <button onClick={() => reconnect()} className="underline">
             Podłącz ponownie
           </button>
         </p>
@@ -139,10 +145,26 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
       {account.missingScopes.length > 0 && (
         <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
           Brakuje uprawnień: {account.missingScopes.map((s) => SCOPE_NAMES[s] ?? s).join(", ")}.{" "}
-          <button onClick={reconnect} className="underline">
+          <button onClick={() => reconnect()} className="underline">
             Podłącz ponownie
           </button>
         </p>
+      )}
+
+      {account.optionalMissing.length > 0 && (
+        <div className="mt-3 text-sm text-slate-600 dark:text-slate-400">
+          <p>Dodatkowe uprawnienia, o które prosimy dopiero, gdy chcesz z nich skorzystać:</p>
+          <ul className="mt-1 space-y-1">
+            {account.optionalMissing.map((f) => (
+              <li key={f} className="flex flex-wrap items-center gap-2">
+                <span>{OPTIONAL_NAMES[f] ?? f}</span>
+                <button onClick={() => reconnect(f)} className="underline">
+                  Włącz
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">

@@ -1,5 +1,5 @@
 import type { AccountRecord } from "../store/types";
-import { missingScopes } from "./connect";
+import { missingScopes, optionalMissing } from "./connect";
 
 /** Konto bez tokenu: tylko to, co potrzebne w interfejsie. */
 export function accountView(a: AccountRecord) {
@@ -13,6 +13,7 @@ export function accountView(a: AccountRecord) {
     metadataOnly: a.metadataOnly,
     status: a.status,
     missingScopes: missingScopes(a.grantedScopes),
+    optionalMissing: optionalMissing(a.grantedScopes),
   };
 }
 export type AccountView = ReturnType<typeof accountView>;

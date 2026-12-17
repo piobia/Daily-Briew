@@ -1,10 +1,12 @@
+import { log } from "../log";
 import { GoogleAuth } from "google-auth-library";
 
 /** Odczyt pliku (cały albo zakres bajtów) w kształcie gotowym do odpowiedzi HTTP. */
 export type AudioRead = { status: 200 | 206 | 404 | 416; body: ReadableStream<Uint8Array> | null; headers: Record<string, string> };
 
 export interface AudioStorage {
-  put(name: string, data: Buffer): Promise<void>;
+  /** deleteAfter: data, po której bucket sam skasuje plik (customTime + reguła cyklu życia). */
+  put(name: string, data: Buffer, opts?: { deleteAfter?: Date }): Promise<void>;
   read(name: string, range: string | null): Promise<AudioRead>;
   /** Usuwa wszystkie pliki z nazwą zaczynającą się od prefix (np. „{briefId}/”), zwraca ich liczbę. */
   deletePrefix(prefix: string): Promise<number>;
@@ -36,8 +38,10 @@ const MP3 = { "Content-Type": "audio/mpeg", "Accept-Ranges": "bytes" };
 
 export class MemoryAudioStorage implements AudioStorage {
   readonly files = new Map<string, Buffer>();
-  async put(name: string, data: Buffer) {
+  readonly deleteAfter = new Map<string, Date>();
+  async put(name: string, data: Buffer, opts?: { deleteAfter?: Date }) {
     this.files.set(name, Buffer.from(data));
+    if (opts?.deleteAfter) this.deleteAfter.set(name, opts.deleteAfter);
   }
   async deletePrefix(prefix: string) {
     let n = 0;
@@ -75,7 +79,7 @@ export class GcsAudioStorage implements AudioStorage {
     return t;
   }
 
-  async put(name: string, data: Buffer) {
+  async put(name: string, data: Buffer, opts?: { deleteAfter?: Date }) {
     const url = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(this.bucket)}/o?uploadType=media&name=${encodeURIComponent(name)}`;
     const res = await fetch(url, {
       method: "POST",
@@ -84,6 +88,17 @@ export class GcsAudioStorage implements AudioStorage {
       signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) throw new Error(`gcs-upload-${res.status}`);
+    if (opts?.deleteAfter) {
+      // customTime: reguła bucketu „0 dni od customTime” kasuje plik razem z briefem (Terraform, data.tf).
+      const meta = await fetch(`https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(this.bucket)}/o/${encodeURIComponent(name)}`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${await this.token()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ customTime: opts.deleteAfter.toISOString() }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      // Nagranie i tak jest gotowe; bez customTime usunie je stara reguła wieku (30 dni).
+      if (!meta.ok) log("WARNING", "audio.custom-time-failed", { status: meta.status });
+    }
   }
 
   async read(name: string, range: string | null): Promise<AudioRead> {

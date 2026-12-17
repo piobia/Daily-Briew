@@ -20,12 +20,29 @@ export const SCOPE = {
 } as const;
 
 /**
- * Scope'y konta danych. gmail.compose służy wyłącznie do wersji roboczych (etap 6),
- * gmail.modify wyłącznie do przenoszenia do kosza w przeglądzie maili. gmail.send wyłącznie do zaproszeń
- * na spotkanie i potwierdzeń terminu (lib/meeting/send-mail.ts), zawsze po potwierdzeniu na ekranie.
+ * Scope'y konta danych (autoryzacja przyrostowa, etap 1). Przy podłączeniu tylko odczyt Gmaila i kalendarz.
+ * Uprawnienia, które pozwalają zmieniać pocztę, aplikacja prosi osobno, przy pierwszym użyciu funkcji:
+ * gmail.compose wyłącznie do wersji roboczych, gmail.modify wyłącznie do przenoszenia do kosza,
+ * gmail.send wyłącznie do zaproszeń na spotkanie i potwierdzeń terminu (lib/meeting/send-mail.ts),
+ * zawsze po potwierdzeniu na ekranie.
  */
-export const DATA_SCOPES = ["openid", "email", SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.gmailModify, SCOPE.calendarEvents, SCOPE.calendarList, SCOPE.gmailSend];
-const REQUIRED = [SCOPE.gmailRead, SCOPE.gmailCompose, SCOPE.gmailModify, SCOPE.calendarEvents, SCOPE.calendarList, SCOPE.gmailSend];
+export const DATA_SCOPES = ["openid", "email", SCOPE.gmailRead, SCOPE.calendarEvents, SCOPE.calendarList];
+const REQUIRED = [SCOPE.gmailRead, SCOPE.calendarEvents, SCOPE.calendarList];
+
+export const OPTIONAL_SCOPES = { compose: SCOPE.gmailCompose, modify: SCOPE.gmailModify, send: SCOPE.gmailSend } as const;
+export type OptionalFeature = keyof typeof OPTIONAL_SCOPES;
+export const OPTIONAL_FEATURES = Object.keys(OPTIONAL_SCOPES) as OptionalFeature[];
+
+/** Dodatkowe uprawnienia, których konto jeszcze nie ma. */
+export function optionalMissing(granted: string[]): OptionalFeature[] {
+  return OPTIONAL_FEATURES.filter((f) => !granted.includes(OPTIONAL_SCOPES[f]));
+}
+
+/** Scope'y do prośby: podstawowe + dodatkowe, które konto już ma (ponowne podłączenie ich nie traci) + nowo włączane. */
+export function scopesFor(alreadyGranted: string[], features: OptionalFeature[] = []): string[] {
+  const extra = OPTIONAL_FEATURES.filter((f) => features.includes(f) || alreadyGranted.includes(OPTIONAL_SCOPES[f])).map((f) => OPTIONAL_SCOPES[f]);
+  return [...DATA_SCOPES, ...extra];
+}
 
 const COLORS = ["#4f46e5", "#059669", "#d97706", "#db2777", "#0891b2", "#65a30d"];
 
@@ -38,13 +55,13 @@ export function missingScopes(granted: string[]): string[] {
 }
 
 /** Krok 1: zapisuje w sesji `state`, `nonce` i PKCE, zwraca adres zgody Google. */
-export async function startConnect(store: SessionStore, cfg: AppConfig, hash: string, loginHint?: string, now = new Date()) {
+export async function startConnect(store: SessionStore, cfg: AppConfig, hash: string, loginHint?: string, now = new Date(), scopes: string[] = DATA_SCOPES) {
   const oauth = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), purpose: "connect" as const, createdAt: now };
   await store.update(hash, { oauth });
   return buildAuthUrl({
     clientId: cfg.googleClientId,
     redirectUri: redirectUri(cfg),
-    scopes: DATA_SCOPES,
+    scopes,
     state: oauth.state,
     nonce: oauth.nonce,
     verifier: oauth.verifier,
