@@ -44,6 +44,12 @@ export function indexedMeetings(store: MeetingStore, index: MeetingIndexStore, u
   };
 }
 
+/** Czyje są te magazyny (do wyboru klucza szyfrowania tokenów). Ustawiane wyłącznie przez forUser. */
+const owners = new WeakMap<Stores, string>();
+export function ownerOf(stores: Stores): string | null {
+  return owners.get(stores) ?? null;
+}
+
 const USER_CACHE_MS = 60_000;
 
 /**
@@ -82,7 +88,9 @@ export function layeredHub(
       const [l, u] = await Promise.all([currentLayout(), user(uid)]);
       if (l === "legacy" && u.role !== "owner") throw new NoUserSpaceError();
       const stores = make(uid, l, u);
-      return { ...stores, meetings: indexedMeetings(stores.meetings, global.meetingIndex, uid) };
+      const scoped = { ...stores, meetings: indexedMeetings(stores.meetings, global.meetingIndex, uid) };
+      owners.set(scoped, uid);
+      return scoped;
     },
   };
 }

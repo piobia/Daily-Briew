@@ -79,6 +79,8 @@ export type AccountRecord = {
   label: string;
   color: string;
   token: EncryptedToken;
+  /** Token sprzed kluczy użytkowników (etap 2b), trzymany do wycofania. Kasowany przy ponownym podłączeniu. */
+  tokenV0?: EncryptedToken | null;
   grantedScopes: string[];
   calendars: CalendarChoice[];
   /** Nazwy etykiet Gmaila brane do briefu oprócz skrzynki odbiorczej. */

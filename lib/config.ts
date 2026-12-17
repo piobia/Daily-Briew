@@ -20,6 +20,9 @@ const schema = z.object({
   KMS_KEY_NAME: z.string().default(""),
   /** Tylko praca lokalna: klucz 32 bajty w base64 zamiast Cloud KMS. */
   LOCAL_KMS_KEY: z.string().default(""),
+  /** Etap 2b: baza Firestore z kluczami użytkowników i klucz KMS, który je opakowuje. Puste = wyłączone. */
+  KEYS_DATABASE: z.string().regex(/^$|^[a-z][a-z0-9-]{2,62}$/).default(""),
+  USER_KEYS_KMS_KEY: z.string().default(""),
   /** Klucz API Claude z Secret Managera. „PLACEHOLDER” = jeszcze nieustawiony. */
   ANTHROPIC_API_KEY: z.string().trim().default(""),
   /** Kolejka Cloud Tasks generowania. Pusta = generowanie w samym żądaniu (praca lokalna). */
@@ -55,6 +58,8 @@ export type AppConfig = {
   store: "firestore" | "memory";
   kmsKeyName: string;
   localKmsKey: string;
+  keysDatabase: string;
+  userKeysKmsKey: string;
   anthropicApiKey: string;
   gcpProject: string;
   gcpRegion: string;
@@ -90,6 +95,8 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
       e.KMS_KEY_NAME ||
       (e.GCP_PROJECT_ID ? `projects/${e.GCP_PROJECT_ID}/locations/${e.GCP_REGION}/keyRings/brief/cryptoKeys/oauth-tokens` : ""),
     localKmsKey: e.LOCAL_KMS_KEY,
+    keysDatabase: e.KEYS_DATABASE,
+    userKeysKmsKey: e.USER_KEYS_KMS_KEY,
     anthropicApiKey: e.ANTHROPIC_API_KEY === "PLACEHOLDER" ? "" : e.ANTHROPIC_API_KEY,
     gcpProject: e.GCP_PROJECT_ID,
     gcpRegion: e.GCP_REGION,

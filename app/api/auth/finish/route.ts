@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ipLimited, storesForSession } from "@/lib/guard";
 import { finishConnect } from "@/lib/accounts/connect";
 import { googleOAuth } from "@/lib/auth/google";
-import { getKms } from "@/lib/crypto";
+import { kmsForUser } from "@/lib/crypto";
 import { finishLogin } from "@/lib/auth/login-flow";
 import { getConfig } from "@/lib/config";
 import { simplePage, withClearedCookie, withSessionCookie } from "@/lib/http";
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
       if (!scoped) return NextResponse.redirect(`${cfg.appOrigin}/konta?wynik=blad`, 303);
       const stores = scoped.stores;
       const r = await finishConnect(
-        { stores, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), kms: getKms() },
+        { stores, cfg, google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), kms: kmsForUser(scoped.uid) },
         { hash: loaded.hash, session: loaded.record, code, state },
       );
       if (r.kind === "ok") {

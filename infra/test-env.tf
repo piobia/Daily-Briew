@@ -97,8 +97,8 @@ resource "google_project_iam_member" "test_runtime_firestore" {
   role    = "roles/datastore.user"
   member  = google_service_account.test_runtime[0].member
   condition {
-    title      = "tylko-baza-test"
-    expression = "resource.name == \"projects/${var.project_id}/databases/test\""
+    title      = "tylko-bazy-testu"
+    expression = "resource.name == \"projects/${var.project_id}/databases/test\" || resource.name == \"projects/${var.project_id}/databases/keys-test\""
   }
 }
 
@@ -191,6 +191,14 @@ resource "google_cloud_run_v2_service" "brief_test" {
       env {
         name  = "KMS_KEY_NAME"
         value = google_kms_crypto_key.oauth_tokens_test[0].id
+      }
+      env {
+        name  = "KEYS_DATABASE"
+        value = google_firestore_database.keys_test[0].name
+      }
+      env {
+        name  = "USER_KEYS_KMS_KEY"
+        value = google_kms_crypto_key.user_keys_test[0].id
       }
       env {
         name  = "AUDIO_BUCKET"
