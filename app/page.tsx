@@ -6,9 +6,8 @@ import { CommandBar } from "@/components/CommandBar";
 import { DataPreview } from "@/components/DataPreview";
 import { MeetingPlanner } from "@/components/MeetingPlanner";
 import { NotesTab } from "@/components/NotesTab";
-import { LogoutButton } from "@/components/SecuritySettings";
+import { ReviewButton } from "@/components/ReviewButton";
 import { card } from "@/components/Ui";
-import { VoiceSettings } from "@/components/VoiceSettings";
 import { requireFullSession } from "@/lib/page-session";
 
 const SHORTCUT_NOTES: Record<string, string> = {
@@ -20,65 +19,48 @@ function greeting(now: Date): string {
   return h < 5 ? "Dobranoc" : h < 12 ? "Dzień dobry" : h < 18 ? "Miłego popołudnia" : "Dobry wieczór";
 }
 
+/**
+ * Ekran główny: dwa widoki przełączane paskiem na dole.
+ * „Mój dzień” (domyślny): asystent, dzisiejszy kalendarz z przyciskiem „Nowe spotkanie”, notatki.
+ * „Brief i maile” (?widok=maile): asystent, brief, maile czekające na odpowiedź i lista maili.
+ * ?widok=spotkanie to prośby o termin („Zapytaj o termin” w oknie nowego spotkania, link z powiadomień).
+ * Stare adresy ?widok=kalendarz i ?widok=notatki prowadzą do „Mój dzień”.
+ */
 export default async function Home({ searchParams }: { searchParams: Promise<{ akcja?: string; widok?: string; przypomnij?: string }> }) {
   await requireFullSession();
   const { akcja, widok, przypomnij } = await searchParams;
-  const mails = widok === "maile";
-  const calendar = widok === "kalendarz";
+  const mails = widok === "maile" || akcja === "brief-teraz";
   const meeting = widok === "spotkanie";
-  const notes = widok === "notatki";
   const note = akcja ? SHORTCUT_NOTES[akcja] : null;
   const now = new Date();
   const today = now.toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", weekday: "long", day: "numeric", month: "long" });
   return (
-    <div className="space-y-5">
-      <div className="text-center">
-        <p className="text-sm uppercase tracking-wide text-slate-500">{today}</p>
-        <p className="mt-1 text-xl font-medium">{greeting(now)}</p>
-      </div>
+    <div className="space-y-4 pb-24">
+      <p className="text-sm text-slate-500">
+        {today.charAt(0).toUpperCase() + today.slice(1)} · <span className="font-medium text-slate-800 dark:text-slate-200">{greeting(now)}</span>
+      </p>
       {note && <p className="rounded-xl bg-indigo-100 p-3 text-indigo-900 dark:bg-indigo-900/40 dark:text-indigo-100">{note}</p>}
-
-      <nav className="grid grid-cols-5 gap-0.5 rounded-full border border-slate-200/80 bg-white/70 p-1 text-[13px] font-medium sm:text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900/70" aria-label="Widok">
-        <Tab href="/" active={!mails && !calendar && !meeting && !notes}>
-          Brief
-        </Tab>
-        <Tab href="/?widok=maile" active={mails}>
-          Maile
-        </Tab>
-        <Tab href="/?widok=kalendarz" active={calendar}>
-          Kalendarz
-        </Tab>
-        <Tab href="/?widok=notatki" active={notes}>
-          Notatki
-        </Tab>
-        <Tab href="/?widok=spotkanie" active={meeting}>
-          Spotkanie
-        </Tab>
-      </nav>
-
-      <Link
-        href="/jazda"
-        className="flex items-center justify-between rounded-3xl bg-gradient-to-br from-indigo-500 to-indigo-700 px-5 py-4 text-white shadow-lg shadow-indigo-600/20 transition active:scale-[0.99]"
-      >
-        <span>
-          <span className="block text-lg font-semibold">Tryb jazdy</span>
-          <span className="block text-sm text-indigo-100">Duże przyciski w jednym miejscu, ekran nie gaśnie</span>
-        </span>
-        <span className="grid h-12 w-12 place-items-center rounded-full bg-white/20 text-xl" aria-hidden>
-          🚗
-        </span>
-      </Link>
 
       <CommandBar autoFocus={akcja === "mow"} />
 
       {meeting ? (
-        <MeetingPlanner remindId={przypomnij && /^[a-f0-9]{64}$/.test(przypomnij) ? przypomnij : null} />
-      ) : notes ? (
-        <NotesTab />
-      ) : calendar ? (
-        <CalendarTab />
+        <>
+          <Link href="/" className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm font-medium text-indigo-700 dark:text-indigo-300">
+            ‹ Mój dzień
+          </Link>
+          <MeetingPlanner remindId={przypomnij && /^[a-f0-9]{64}$/.test(przypomnij) ? przypomnij : null} />
+        </>
       ) : mails ? (
         <>
+          <section className={card}>
+            <h2 className="text-lg font-medium">Brief</h2>
+            <div className="mt-3">
+              <BriefNow />
+            </div>
+            <div className="mt-4">
+              <BriefHistory limit={3} />
+            </div>
+          </section>
           <Link href="/czeka" className={`${card} flex items-center justify-between transition hover:bg-slate-50 dark:hover:bg-slate-800/60`}>
             <span>
               <span className="block font-medium">Czekają na odpowiedź</span>
@@ -88,41 +70,42 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
               ›
             </span>
           </Link>
+          <ReviewButton />
           <section className={card}>
             <DataPreview mailsOnly />
           </section>
         </>
       ) : (
         <>
-          <section className={card}>
-            <h2 className="font-medium">Twoje briefy</h2>
-            <div className="mt-3">
-              <BriefNow />
-            </div>
-            <div className="mt-4">
-              <BriefHistory limit={4} />
-            </div>
-          </section>
-
-          <VoiceSettings />
+          <CalendarTab />
+          <NotesTab />
         </>
       )}
 
-      <div className="flex justify-center pt-2">
-        <LogoutButton />
-      </div>
+      <nav
+        aria-label="Widok"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/80 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-slate-800 dark:bg-slate-950/90"
+      >
+        <div className="mx-auto grid max-w-xl grid-cols-2 px-5">
+          <Tab href="/" active={!mails} label="Mój dzień" icon="M3 9h18M8 3v4M16 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" />
+          <Tab href="/?widok=maile" active={mails} label="Brief i maile" icon="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm-2 2 9 6 9-6" />
+        </div>
+      </nav>
     </div>
   );
 }
 
-function Tab({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+function Tab({ href, active, label, icon }: { href: string; active: boolean; label: string; icon: string }) {
   return (
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`rounded-full py-2 text-center transition ${active ? "bg-indigo-700 text-white shadow-sm" : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"}`}
+      className={`flex flex-col items-center gap-1 py-2.5 text-[13px] font-medium transition ${active ? "text-indigo-700 dark:text-indigo-300" : "text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"}`}
     >
-      {children}
+      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={icon} />
+      </svg>
+      {label}
     </Link>
   );
 }
