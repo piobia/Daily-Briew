@@ -91,9 +91,23 @@ function Confirm({ action, question, busy, onConfirm, onCancel }: { action: Acti
  * godziny spośród Twoich wolnych okien (nie widzi Twoich spotkań), a Ty wybierasz termin.
  * Każdy mail i wpis wychodzi dopiero po „Potwierdź”.
  */
-export function MeetingPlanner({ remindId = null }: { remindId?: string | null }) {
+export function MeetingPlanner({
+  remindId = null,
+  compact = false,
+  sharedTitle,
+  onTitleChange,
+}: {
+  remindId?: string | null;
+  /** Okno „Nowe spotkanie”: sam formularz prośby, bez karty, listy próśb i wspólnych okien. */
+  compact?: boolean;
+  /** Tytuł wspólny z „Znam termin” (przełączanie nie gubi wpisanego tytułu). */
+  sharedTitle?: string;
+  onTitleChange?: (t: string) => void;
+}) {
   const [email, setEmail] = useState("");
-  const [title, setTitle] = useState("Spotkanie");
+  const [ownTitle, setOwnTitle] = useState("Spotkanie");
+  const title = sharedTitle ?? ownTitle;
+  const setTitle = onTitleChange ?? setOwnTitle;
   const [minutes, setMinutes] = useState(60);
   const [days, setDays] = useState(7);
   const [startDay] = useState(() => ymd(new Date()));
@@ -406,23 +420,28 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
     );
   }
 
-  return (
-    <div className="space-y-5">
-      <section className={`${card} space-y-4`} aria-label="Umów spotkanie">
-        <div>
-          <h2 className="text-lg font-medium">Umów spotkanie</h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Wpisz adres. Ta osoba dostanie mail z linkiem, zaznaczy pasujące godziny spośród Twoich wolnych okien i odeśle. Nie zobaczy, co masz w kalendarzu.
-          </p>
-        </div>
-        <ContactInput value={email} onChange={setEmail} placeholder="adres e-mail albo imię, np. anna@firma.pl" label="Adres e-mail" className={input} />
-        <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="Temat spotkania" aria-label="Temat" className={input} />
+  const titleField = <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder={compact ? "Tytuł" : "Temat spotkania"} aria-label="Temat" className={input} />;
+  const emailField = <ContactInput value={email} onChange={setEmail} placeholder={compact ? "Z kim (e-mail albo imię)" : "adres e-mail albo imię, np. anna@firma.pl"} label="Adres e-mail" className={input} />;
+  const form = (
+      <section className={compact ? "space-y-3" : `${card} space-y-4`} aria-label="Umów spotkanie">
+        {compact ? (
+          <p className="text-sm text-slate-600 dark:text-slate-400">Ta osoba dostanie mail z Twoimi wolnymi godzinami i zaznaczy pasujące. Nie zobaczy, co masz w kalendarzu.</p>
+        ) : (
+          <div>
+            <h2 className="text-lg font-medium">Umów spotkanie</h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Wpisz adres. Ta osoba dostanie mail z linkiem, zaznaczy pasujące godziny spośród Twoich wolnych okien i odeśle. Nie zobaczy, co masz w kalendarzu.
+            </p>
+          </div>
+        )}
+        {compact ? titleField : emailField}
+        {compact ? emailField : titleField}
         <textarea
           value={agenda}
           maxLength={2000}
           rows={3}
           onChange={(e) => setAgenda(e.target.value)}
-          placeholder="Opis / agenda (opcjonalnie): o czym chcesz rozmawiać, link do materiałów"
+          placeholder={compact ? "Szczegóły i agenda (opcjonalnie)" : "Opis / agenda (opcjonalnie): o czym chcesz rozmawiać, link do materiałów"}
           aria-label="Opis lub agenda spotkania"
           className={`${input} text-sm`}
         />
@@ -551,14 +570,20 @@ export function MeetingPlanner({ remindId = null }: { remindId?: string | null }
           </div>
           )}
         </div>
+        {note && <p className="rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800">{note}</p>}
         {confirmFor("invite") || (
-          <button onClick={() => void invite()} disabled={busy || uploading || !emailOk || !chosenDays.length} className={`${btnPrimary} w-full py-3`}>
-            {busy ? "Przygotowuję…" : "Przygotuj zaproszenie"}
+          <button onClick={() => void invite()} disabled={busy || uploading || !emailOk || !chosenDays.length} className={`${btnPrimary} w-full py-3 ${compact ? "py-3.5 text-lg" : ""}`}>
+            {busy ? "Przygotowuję…" : compact ? "Przygotuj prośbę o termin" : "Przygotuj zaproszenie"}
           </button>
         )}
-        <p className="text-center text-xs text-slate-500">Albo powiedz asystentowi: „poproś anna@firma.pl o termin spotkania w przyszłym tygodniu”.</p>
-        {note && <p className="rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800">{note}</p>}
+        {!compact && <p className="text-center text-xs text-slate-500">Albo powiedz asystentowi: „poproś anna@firma.pl o termin spotkania w przyszłym tygodniu”.</p>}
       </section>
+  );
+  if (compact) return form;
+
+  return (
+    <div className="space-y-5">
+      {form}
 
       <section className={`${card} space-y-4`} aria-label="Prośby i spotkania">
         <h2 className="text-lg font-medium">Prośby i spotkania</h2>
