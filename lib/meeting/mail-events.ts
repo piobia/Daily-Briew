@@ -8,6 +8,7 @@ import { wrapUntrusted } from "../commands/tools";
 import { applyExclusions } from "../data/filters";
 import type { Deps as DataDeps } from "../data/preview";
 import { errorFields, log } from "../log";
+import { mapLimit } from "../google/http";
 import { openAccount } from "../providers";
 import { ProviderApiError, type CalEvent, type MailMeta } from "../providers/types";
 import type { AccountRecord, MailEventRecord, Settings, Stores } from "../store/types";
@@ -26,7 +27,7 @@ export const SCAN_DAYS = 2;
 /** Najwyżej tyle maili na konto przy jednym sprawdzeniu. */
 const MAX_MAILS = 25;
 /** Najwyżej tyle wywołań modelu przy jednym sprawdzeniu (koszt i limit 60 s przy przycisku). */
-const MAX_CALLS = 12;
+const MAX_CALLS = 15;
 const MAX_PER_MAIL = 3;
 const MAX_BODY = 6000;
 /** Tani i szybki model: to proste wyłuskiwanie, nie pisanie. */
@@ -220,7 +221,7 @@ async function calendarEventsAround(deps: ScanDeps, accounts: AccountRecord[], a
 /** Najwyżej tyle wiadomości wątku idzie do modelu (nowa i poprzednie: „Okej” ma sens tylko z pytaniem). */
 const THREAD_MESSAGES = 4;
 
-async function extractFrom(deps: ScanDeps, c: Candidate, settings: Settings, myEmails: Set<string>): Promise<Extracted[]> {
+async function extractFrom(deps: ScanDeps, c: Candidate, settings: Settings, myEmails: Set<string>, mayCall: () => boolean): Promise<Extracted[]> {
   const { mail } = await openAccount(deps.data, c.account);
   // Cały wątek (do 4 ostatnich wiadomości), bo termin często jest w pytaniu, a odpowiedź to samo „Okej”.
   // Pełna treść tylko, gdy jest włączona w ustawieniach; inaczej same fragmenty (jak w całej aplikacji).
@@ -229,6 +230,7 @@ async function extractFrom(deps: ScanDeps, c: Candidate, settings: Settings, myE
   const texts = msgs.map((m) => (settings.fullContentEnabled ? (m.text ?? m.snippet) : m.snippet) ?? "");
   // Wzmianka o terminie liczona tylko w temacie i treściach (nie w datach wysłania).
   if (!hasDateCue(`${c.meta.subject}\n${texts.join("\n")}`)) return [];
+  if (!mayCall()) throw new CallBudgetError();
   const parts = msgs.map((m, i) => {
     const who = myEmails.has(m.from.address.toLowerCase()) ? "Piotr (ja)" : m.from.name || m.from.address;
     const text = texts[i];
@@ -242,6 +244,9 @@ async function extractFrom(deps: ScanDeps, c: Candidate, settings: Settings, myE
   const text = res.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
   return parseExtracted(text, deps.now);
 }
+
+/** Wyczerpany limit wywołań modelu w tym sprawdzeniu: mail czeka na następne. */
+class CallBudgetError extends Error {}
 
 /** Usuwa propozycje po terminie (bez TTL w bazie: sprzątamy przy każdym sprawdzeniu). */
 async function sweep(stores: Stores, now: Date): Promise<MailEventRecord[]> {
@@ -277,20 +282,32 @@ export async function scanMailEvents(deps: ScanDeps): Promise<ScanResult> {
         }),
       ),
   );
-  const fresh = lists.flat().sort((a, b) => a.meta.date.getTime() - b.meta.date.getTime());
-  for (const c of fresh) {
-    if (result.checked >= MAX_CALLS) break;
+  // Najnowsze najpierw: świeży mail nie czeka, aż model przeczyta wszystkie starsze.
+  const fresh = lists.flat().sort((a, b) => b.meta.date.getTime() - a.meta.date.getTime());
+  // Limit liczy tylko wywołania modelu; maile bez wzmianki o terminie nic nie kosztują.
+  let calls = 0;
+  const mayCall = () => calls++ < MAX_CALLS;
+  const skipped = new Set<string>();
+  const analyzed = await mapLimit(fresh, 3, async (c) => {
+    if (calls >= MAX_CALLS) return { c, found: [] as Extracted[] };
+    const key = mailKey(c.account.id, c.meta.id);
     // Znacznik przed analizą: mail nie wraca przy kolejnych sprawdzeniach, nawet po błędzie.
-    if (!(await stores.notices.claim(mailKey(c.account.id, c.meta.id), new Date(now.getTime() + 30 * DAY)))) continue;
+    if (!(await stores.notices.claim(key, new Date(now.getTime() + 30 * DAY)))) return { c, found: [] as Extracted[] };
     result.checked++;
-    let found: Extracted[];
     try {
-      found = await extractFrom(deps, c, settings, myEmails);
+      return { c, found: await extractFrom(deps, c, settings, myEmails, mayCall) };
     } catch (err) {
-      log("WARNING", "mail-events.extract-error", errorFields(err));
-      result.errors++;
-      continue;
+      if (err instanceof CallBudgetError) skipped.add(key);
+      else {
+        log("WARNING", "mail-events.extract-error", errorFields(err));
+        result.errors++;
+      }
+      return { c, found: [] as Extracted[] };
     }
+  });
+  // Maile, na które nie starczyło limitu, wracają przy następnym sprawdzeniu.
+  for (const key of skipped) await stores.notices.release(key);
+  for (const { c, found } of analyzed) {
     for (const e of found) {
       if (existing.some((r) => sameEvent(e, { title: r.title, start: new Date(r.start), allDay: r.allDay }))) continue;
       const inCalendar = await calendarEventsAround(deps, usable, e.start);

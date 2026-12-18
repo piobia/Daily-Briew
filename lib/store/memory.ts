@@ -272,6 +272,9 @@ export class MemoryNoticeStore implements NoticeStore {
     this.data.set(id, expireAt);
     return true;
   }
+  async release(id: string) {
+    this.data.delete(id);
+  }
 }
 
 export function memoryStores(): Stores {

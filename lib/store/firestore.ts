@@ -351,6 +351,9 @@ class FirestoreNoticeStore implements NoticeStore {
       throw err;
     }
   }
+  async release(id: string) {
+    await this.root.collection("notices").doc(id).delete();
+  }
 }
 
 let db: Firestore | null = null;

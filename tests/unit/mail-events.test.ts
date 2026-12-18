@@ -194,6 +194,18 @@ describe("wyłuskiwanie wydarzeń z maili", () => {
     expect(list.map((e) => e.title)).toEqual(["Spotkanie w biurze"]);
   });
 
+  it("limit wywołań: najnowsze najpierw, reszta czeka na następne sprawdzenie", async () => {
+    mails = Array.from({ length: 20 }, (_, i) => ({ id: `x${i}`, from: "Jan <jan@firma.pl>", subject: `Spotkanie ${i}`, body: "w piątek o 10:00" }));
+    // Ostatni na liście = najnowszy (internalDate w fałszywym Gmailu jest taki sam: kolejność stabilna).
+    const r1 = await scanMailEvents({ stores, data: data(), call: model, now });
+    expect(prompts.length).toBeLessThanOrEqual(15);
+    expect(r1.checked).toBeGreaterThan(0);
+    const first = prompts.length;
+    prompts = [];
+    await scanMailEvents({ stores, data: data(), call: model, now: new Date(now.getTime() + 1) });
+    expect(first + prompts.length).toBe(20);
+  });
+
   it("pomija wydarzenia, które już są w kalendarzu", async () => {
     calendarItems = [{ id: "e1", summary: "Umowa: spotkanie z Anną", start: { dateTime: "2026-12-21T10:00:00+01:00" }, end: { dateTime: "2026-12-21T11:00:00+01:00" } }];
     await scanMailEvents({ stores, data: data(), call: model, now });

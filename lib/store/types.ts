@@ -537,6 +537,8 @@ export interface MeetingStore {
 export interface NoticeStore {
   /** true przy pierwszym wywołaniu dla danego id; kolejne zwracają false. */
   claim(id: string, expireAt: Date): Promise<boolean>;
+  /** Zwalnia znacznik (np. mail, na który nie starczyło limitu, ma wrócić przy następnym sprawdzeniu). */
+  release(id: string): Promise<void>;
 }
 
 /** Licznik żądań w oknie czasowym (limity żądań, etap 7). Klucz nie zawiera danych osobowych. */
