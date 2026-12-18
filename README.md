@@ -448,9 +448,8 @@ Wycofanie: 1) wyłącz klucze w usłudze: `gcloud run services update brief --re
 - Nowe podłączenie skrzynki prosi tylko o odczyt poczty i kalendarz. Wersje robocze, kosz i wysyłanie (spotkania) włącza się w Konta → „Dodatkowe uprawnienia” → „Włącz”. Ponowne podłączenie zachowuje uprawnienia już przyznane, więc istniejące konta nic nie tracą.
 - Nagrania MP3 dostają w GCS `customTime` = koniec ważności briefu, a reguła bucketu `days_since_custom_time = 0` kasuje je razem z briefem (wymaga `terraform apply`). Stara reguła 30 dni zostaje jako zabezpieczenie.
 - Publiczna strona spotkania: limit 60 żądań / 10 min osobno na adres IP i na link. Gdy licznik w Firestore nie działa, strona odmawia (429), zamiast działać bez limitu.
-- `/api/diag/request` (tylko właściciel, tymczasowo): pokazuje nagłówki, z jakimi żądanie dociera przez domenę.
 - Adres klienta do limitów (`lib/security/client-ip.ts`): gdy ostatni wpis X-Forwarded-For to proxy Firebase Hosting (domyślnie 66.249.64.0/19, zmiana: env `TRUSTED_PROXY_CIDRS`), klientem jest wpis przedostatni; w innym razie ostatni (dopisany przez Cloud Run). Pierwszego wpisu nie używamy, bo klient może go podrobić.
-- Wejście wprost na adres run.app (z pominięciem domeny): env `DIRECT_ACCESS` = `allow` | `log` | `block`. Domyślnie `log` na produkcji (wpis `direct.request` w logach), `allow` na run.app (środowisko testowe). `/api/tick` i `/api/internal/*` są zawsze wyjęte. Po kilku dniach bez nieoczekiwanych wpisów `direct.request` z `xfh: true` przełączamy na `block`.
+- Wejście wprost na adres run.app (z pominięciem domeny): env `DIRECT_ACCESS` = `allow` | `log` | `block`. Domyślnie `block` na produkcji (odpowiedź 404 i wpis `direct.request` w logach), `allow` na run.app (środowisko testowe). `/api/tick` i `/api/internal/*` są zawsze wyjęte. Awaryjnie, bez wdrożenia kodu: `gcloud run services update brief --region europe-central2 --project daily-briew-4821 --update-env-vars DIRECT_ACCESS=log`.
 - Każda zmiana sposobu przechowywania danych jest opisywana w `/prywatnosc`.
 
 ## Wtyczki poczty i kalendarza (etap 3)

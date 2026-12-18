@@ -66,8 +66,9 @@ export function isInternalPath(path: string): boolean {
 export type DirectAccessMode = "allow" | "log" | "block";
 
 /**
- * Tryb dla wejść z pominięciem domeny. Env DIRECT_ACCESS ma pierwszeństwo. Domyślnie: „log”, gdy
- * aplikacja ma własną domenę (produkcja), „allow”, gdy działa na run.app (środowisko testowe, lokalnie).
+ * Tryb dla wejść z pominięciem domeny. Env DIRECT_ACCESS ma pierwszeństwo (awaryjnie: „log” albo „allow”).
+ * Domyślnie: „block”, gdy aplikacja ma własną domenę (produkcja), „allow”, gdy działa na run.app
+ * (środowisko testowe, lokalnie).
  */
 export function directAccessMode(): DirectAccessMode {
   const env = process.env.DIRECT_ACCESS;
@@ -80,5 +81,5 @@ export function directAccessMode(): DirectAccessMode {
     return "allow";
   }
   if (!host || host === "localhost" || host.endsWith(".run.app")) return "allow";
-  return "log";
+  return "block";
 }

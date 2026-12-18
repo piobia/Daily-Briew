@@ -36,10 +36,13 @@ describe("adres klienta za Firebase Hosting", () => {
 });
 
 describe("wejście z pominięciem domeny", () => {
-  it("produkcja (własna domena): tylko zapis w logu; test na run.app: bez zmian", () => {
+  it("produkcja (własna domena): blokada; test na run.app: bez zmian; env ma pierwszeństwo", () => {
     vi.stubEnv("DIRECT_ACCESS", "");
     vi.stubEnv("APP_ORIGIN", "https://dailybrief.certisec.net");
+    expect(directAccessMode()).toBe("block");
+    vi.stubEnv("DIRECT_ACCESS", "log");
     expect(directAccessMode()).toBe("log");
+    vi.stubEnv("DIRECT_ACCESS", "");
     vi.stubEnv("APP_ORIGIN", "https://brief-test-198038451096.europe-central2.run.app");
     expect(directAccessMode()).toBe("allow");
     vi.stubEnv("DIRECT_ACCESS", "block");
