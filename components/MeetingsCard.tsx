@@ -5,6 +5,7 @@ import { getJson, getSession, send } from "@/lib/client/api";
 import { CALENDAR_CHANGED_EVENT, MEETINGS_CHANGED_EVENT, NEW_MEETING_EVENT } from "@/lib/client/speech";
 import type { MeetingItem } from "@/lib/meeting/overview";
 import { zonedTime } from "@/lib/time";
+import { MailEvents } from "./MailEvents";
 import { btnPrimary, btnSecondary } from "./Ui";
 
 /*
@@ -69,6 +70,8 @@ export function MeetingsCard({ initialTab = "org" }: { initialTab?: Tab }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ id: string; text: string } | null>(null);
   const [archive, setArchive] = useState(false);
+  /** Propozycje „Z maili” czekające na decyzję (doliczane do licznika Zaproszeń). */
+  const [fromMail, setFromMail] = useState(0);
   const csrf = useRef("");
   const ref = useRef<HTMLElement>(null);
 
@@ -121,7 +124,7 @@ export function MeetingsCard({ initialTab = "org" }: { initialTab?: Tab }) {
   const active = items.filter((i) => !i.archived);
   const old = items.filter((i) => i.archived);
   const orgCount = data ? data.organizing.filter((i) => !i.archived).length : 0;
-  const invNeeds = data ? data.invited.filter((i) => needsMe(i, "inv")).length : 0;
+  const invNeeds = (data ? data.invited.filter((i) => needsMe(i, "inv")).length : 0) + fromMail;
   const orgNeeds = data ? data.organizing.filter((i) => needsMe(i, "org")).length : 0;
 
   function tabBtn(t: Tab, label: string, count: number, alert: boolean) {
@@ -208,6 +211,10 @@ export function MeetingsCard({ initialTab = "org" }: { initialTab?: Tab }) {
           )}
         </div>
       )}
+      {/* Zawsze zamontowane (ukryte poza Zaproszeniami), żeby licznik przy zakładce był od razu. */}
+      <div hidden={tab !== "inv"}>
+        <MailEvents onCount={setFromMail} />
+      </div>
       {tab === "org" && data?.organizing.some((i) => i.kind === "request") && (
         <Link href="/?widok=spotkanie" className="block text-center text-sm text-slate-600 underline dark:text-slate-400">
           Prośby o termin wysłane mailem: szczegóły

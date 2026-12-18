@@ -1,4 +1,4 @@
-import { zonedTime } from "../time";
+import { zonedDate, zonedTime } from "../time";
 import { googleGet, googleWrite, type Fetcher } from "./http";
 
 const CAL = "https://www.googleapis.com/calendar/v3";
@@ -144,13 +144,19 @@ function timeBody(at: Date) {
   return { dateTime: at.toISOString(), timeZone: "Europe/Warsaw" };
 }
 
+/** Wpis całodniowy: sama data w strefie warszawskiej. */
+function dateBody(at: Date) {
+  const { y, m, d } = zonedDate(at);
+  return { date: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}` };
+}
+
 export async function insertEvent(fetcher: Fetcher, token: string, calendarId: string, ev: NewEvent): Promise<EditableEvent | null> {
   // Goście tylko wtedy, gdy użytkownik ich podał (Google wysyła im zaproszenie); inaczej bez attendees i bez powiadomień.
   const guests = ev.guests?.length ? ev.guests : null;
   const body = {
     summary: ev.title,
-    start: timeBody(ev.start),
-    end: timeBody(ev.end),
+    start: ev.allDay ? dateBody(ev.start) : timeBody(ev.start),
+    end: ev.allDay ? dateBody(ev.end) : timeBody(ev.end),
     ...(ev.location ? { location: ev.location } : {}),
     ...(ev.description ? { description: ev.description } : {}),
     ...(ev.recurrence ? { recurrence: [ev.recurrence] } : {}),

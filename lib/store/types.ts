@@ -340,6 +340,7 @@ export type Stores = {
   notes: NoteStore;
   timings: TimingStore;
   invites: InviteStore;
+  mailEvents: MailEventStore;
 };
 
 /** Stan zaproszenia między użytkownikami aplikacji (ten sam u organizatora i u zaproszonego). */
@@ -384,6 +385,43 @@ export interface InviteStore {
   get(id: string): Promise<InviteRecord | null>;
   put(rec: InviteRecord): Promise<void>;
   update(id: string, patch: Partial<InviteRecord>): Promise<void>;
+  delete(id: string): Promise<void>;
+}
+
+/**
+ * Wydarzenie wyłuskane z maila (sekcja „Z maili” w Zaproszeniach). To tylko propozycja:
+ * do kalendarza trafia wyłącznie po „Dodaj do kalendarza”. Bez treści maila: tylko temat i nadawca.
+ */
+export type MailEventStatus = "new" | "added" | "skipped";
+
+export type MailEventRecord = {
+  id: string;
+  accountId: string;
+  messageId: string;
+  threadId: string;
+  /** Nadawca (imię albo adres) i temat maila, z którego pochodzi propozycja. */
+  from: string;
+  subject: string;
+  title: string;
+  /** Całodniowe: start o północy (Warszawa), end o północy następnego dnia. */
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string | null;
+  status: MailEventStatus;
+  /** Wpis utworzony po „Dodaj do kalendarza”. */
+  added: { accountId: string; calendarId: string; eventId: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+  /** Dzień po wydarzeniu (TTL w Firestore). */
+  expireAt: Date;
+};
+
+export interface MailEventStore {
+  list(): Promise<MailEventRecord[]>;
+  get(id: string): Promise<MailEventRecord | null>;
+  put(rec: MailEventRecord): Promise<void>;
+  update(id: string, patch: Partial<MailEventRecord>): Promise<void>;
   delete(id: string): Promise<void>;
 }
 

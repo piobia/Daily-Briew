@@ -18,6 +18,7 @@ import { getHub } from "./store";
 import { anthropicCommandCall, type CommandModelCall } from "./commands/run";
 import { googleTranscribe, type Transcribe } from "./speech/stt";
 import { anthropicTextCall, type TextCall } from "./meeting/note";
+import { anthropicExtractCall, type ExtractCall } from "./meeting/mail-events";
 
 /** Zależności kodu, który rozmawia z Google w imieniu kont danych. */
 export function dataDeps(cfg: AppConfig, stores: Stores) {
@@ -36,6 +37,7 @@ let overrides: {
   translate?: TranslateCall | null;
   suggest?: SuggestCall | null;
   note?: TextCall | null;
+  extract?: ExtractCall | null;
 } = {};
 /** Tylko dla testów: podstawienie modelu i kolejki. */
 export function setBriefDepsForTests(o: typeof overrides) {
@@ -128,4 +130,10 @@ export function suggestCall(cfg: AppConfig): SuggestCall | null {
 export function noteCall(cfg: AppConfig): TextCall | null {
   if ("note" in overrides) return overrides.note ?? null;
   return cfg.anthropicApiKey ? anthropicTextCall(cfg.anthropicApiKey) : null;
+}
+
+/** Wyłuskiwanie wydarzeń z maili (sekcja „Z maili”); null bez klucza Anthropic. */
+export function extractCall(cfg: AppConfig): ExtractCall | null {
+  if ("extract" in overrides) return overrides.extract ?? null;
+  return cfg.anthropicApiKey ? anthropicExtractCall(cfg.anthropicApiKey) : null;
 }
