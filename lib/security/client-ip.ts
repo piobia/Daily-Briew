@@ -8,8 +8,27 @@
  * a wszystko wcześniej mógł wpisać dowolnie, więc bierzemy ostatni.
  */
 
-/** Zakresy adresów proxy Firebase Hosting (Google). Nadpisanie: env TRUSTED_PROXY_CIDRS="a/b,c/d". */
-const DEFAULT_TRUSTED = ["66.249.64.0/19"];
+/**
+ * Zakresy adresów proxy Firebase Hosting: własne sieci Google (bez zakresów klientów Google Cloud).
+ * Logi z produkcji (2026-12-18) pokazały ruch przez domenę z 66.249, 142.250, 192.178 i 74.125.
+ * Nadpisanie: env TRUSTED_PROXY_CIDRS="a/b,c/d".
+ */
+const DEFAULT_TRUSTED = [
+  "64.233.160.0/19",
+  "66.102.0.0/20",
+  "66.249.64.0/19",
+  "72.14.192.0/18",
+  "74.125.0.0/16",
+  "108.177.0.0/17",
+  "142.250.0.0/15",
+  "172.217.0.0/16",
+  "172.253.0.0/16",
+  "173.194.0.0/16",
+  "192.178.0.0/15",
+  "209.85.128.0/17",
+  "216.58.192.0/19",
+  "216.239.32.0/19",
+];
 
 function ipv4ToInt(ip: string): number | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
@@ -66,8 +85,9 @@ export function isInternalPath(path: string): boolean {
 export type DirectAccessMode = "allow" | "log" | "block";
 
 /**
- * Tryb dla wejść z pominięciem domeny. Env DIRECT_ACCESS ma pierwszeństwo. Domyślnie: „log”, gdy
- * aplikacja ma własną domenę (produkcja), „allow”, gdy działa na run.app (środowisko testowe, lokalnie).
+ * Tryb dla wejść z pominięciem domeny. Env DIRECT_ACCESS ma pierwszeństwo (awaryjnie: „log” albo „allow”).
+ * Domyślnie: „log”, gdy aplikacja ma własną domenę (produkcja; „block” po tygodniu logów bez
+ * nieoczekiwanych wpisów, decyzja Piotra 2026-12-18), „allow”, gdy działa na run.app (środowisko testowe, lokalnie).
  */
 export function directAccessMode(): DirectAccessMode {
   const env = process.env.DIRECT_ACCESS;

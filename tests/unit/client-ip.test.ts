@@ -27,6 +27,11 @@ describe("adres klienta za Firebase Hosting", () => {
     expect(viaTrustedProxy(h("188.146.164.33,35.190.1.2"))).toBe(true);
   });
 
+  it("sieci Google widziane w logach produkcji są uznane za proxy Hostingu", () => {
+    for (const hop of ["66.249.93.98", "142.250.1.2", "142.251.9.9", "192.178.5.5", "192.179.1.1", "74.125.3.4"]) expect(viaTrustedProxy(h(`188.146.164.33,${hop}`))).toBe(true);
+    expect(viaTrustedProxy(h("188.146.164.33,34.116.1.1"))).toBe(false); // Google Cloud (klienci): nie
+  });
+
   it("CIDR i prefiks do logów", () => {
     expect(inCidr("66.249.95.255", "66.249.64.0/19")).toBe(true);
     expect(inCidr("66.249.96.0", "66.249.64.0/19")).toBe(false);
@@ -36,10 +41,13 @@ describe("adres klienta za Firebase Hosting", () => {
 });
 
 describe("wejście z pominięciem domeny", () => {
-  it("produkcja (własna domena): tylko zapis w logu; test na run.app: bez zmian", () => {
+  it("produkcja (własna domena): na razie tylko log; test na run.app: bez zmian; env ma pierwszeństwo", () => {
     vi.stubEnv("DIRECT_ACCESS", "");
     vi.stubEnv("APP_ORIGIN", "https://dailybrief.certisec.net");
     expect(directAccessMode()).toBe("log");
+    vi.stubEnv("DIRECT_ACCESS", "block");
+    expect(directAccessMode()).toBe("block");
+    vi.stubEnv("DIRECT_ACCESS", "");
     vi.stubEnv("APP_ORIGIN", "https://brief-test-198038451096.europe-central2.run.app");
     expect(directAccessMode()).toBe("allow");
     vi.stubEnv("DIRECT_ACCESS", "block");
