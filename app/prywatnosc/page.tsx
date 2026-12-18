@@ -48,8 +48,8 @@ export default function PrivacyPage() {
         </li>
         <li>Notatki są przechowywane do czasu, aż użytkownik je usunie.</li>
         <li>
-          Wydarzenia znalezione w mailach (sekcja „Z maili”) są zapisywane jako propozycje: nazwa, termin, miejsce oraz temat
-          i nadawca maila, bez jego treści. Są usuwane dzień po terminie wydarzenia. Do kalendarza trafiają tylko te, które
+          Wydarzenia znalezione w mailach (sekcja „Z maili”) są zapisywane jako propozycje: nazwa, termin, miejsce, temat
+          i nadawca maila oraz dane kontaktowe drugiej osoby podane w mailu (adres, telefon, firma), bez treści maila. Są usuwane dzień po terminie wydarzenia. Do kalendarza trafiają tylko te, które
           użytkownik doda przyciskiem.
         </li>
         <li>

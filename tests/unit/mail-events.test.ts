@@ -7,6 +7,7 @@ import {
   listMailEvents,
   looksLikeCalendarMail,
   MailEventError,
+  parseContact,
   parseExtracted,
   runHourlyMailEvents,
   sameEvent,
@@ -64,7 +65,7 @@ function fetcher() {
         id: mail.id,
         threadId: `t-${mail.id}`,
         labelIds: ["INBOX"],
-        snippet: mail.body.slice(0, 100),
+        snippet: mail.body.slice(0, 300),
         internalDate: String(now.getTime() - 3600_000),
         payload: {
           mimeType: "text/plain",
@@ -119,7 +120,10 @@ const model: ExtractCall = async ({ model, user }) => {
     : user.includes("Konferencja")
       ? [{ title: "Konferencja Bezpieczeństwo 2027", allDay: true, start: "2027-01-14", end: "2027-01-15", location: null }]
       : [];
-  return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ events }) }] };
+  const contact = user.includes("Spotkanie w sprawie umowy")
+    ? { name: "Anna Nowak", email: "anna@klient.pl", phone: "+48 600 100 200", company: "Klient sp. z o.o." }
+    : null;
+  return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ events, contact }) }] };
 };
 
 beforeEach(async () => {
@@ -131,7 +135,7 @@ beforeEach(async () => {
   await stores.settings.put({ ...(await stores.settings.get()), fullContentEnabled: true });
   await stores.accounts.put(await account("a1"));
   mails = [
-    { id: "m1", from: "Anna Nowak <anna@klient.pl>", subject: "Spotkanie w sprawie umowy", body: "Dzień dobry, zapraszam w poniedziałek o 10:00 do biura." },
+    { id: "m1", from: "Anna Nowak <anna@klient.pl>", subject: "Spotkanie w sprawie umowy", body: "Dzień dobry, zapraszam w poniedziałek o 10:00 do biura. Anna Nowak, Klient sp. z o.o., tel. +48 600 100 200" },
     { id: "m2", from: "Sklep <promo@sklep.pl>", subject: "Rabaty", body: "Tylko dziś taniej!" },
     { id: "m3", from: "Google Calendar <calendar-notification@google.com>", subject: "Zaproszenie: Przegląd @ pon. 21 gru 2026 11:00", body: "Zaproszenie 21.12 o 11:00" },
     { id: "m4", from: "Organizator <info@konf.pl>", subject: "Konferencja w styczniu", body: "Zapraszamy 14-15 stycznia." },
@@ -175,6 +179,9 @@ describe("wyłuskiwanie wydarzeń z maili", () => {
     const list = await listMailEvents(stores, now);
     expect(list.map((e) => e.title)).toEqual(["Spotkanie z Anną Nowak", "Konferencja Bezpieczeństwo 2027"]);
     expect(list[0]).toMatchObject({ from: "Anna Nowak", subject: "Spotkanie w sprawie umowy", location: "Biuro, ul. Prosta 1", allDay: false });
+    expect(list[0].contact).toEqual({ name: "Anna Nowak", email: "anna@klient.pl", phone: "+48 600 100 200", company: "Klient sp. z o.o." });
+    // Bez kontaktu od modelu: nadawca z nagłówka.
+    expect(list[1].contact).toMatchObject({ email: "info@konf.pl", phone: null });
     // Nic nie zostało zapisane w kalendarzu.
     expect(calls.some((c) => c.method === "POST")).toBe(false);
     // Drugie sprawdzenie: te same maile już przeczytane.
@@ -242,6 +249,7 @@ describe("wyłuskiwanie wydarzeń z maili", () => {
     expect(body.summary).toBe("Spotkanie z Anną Nowak");
     expect(body.attendees).toBeUndefined();
     expect(body.description).toContain("Spotkanie w sprawie umowy");
+    expect(body.description).toContain("tel. +48 600 100 200");
     await expect(applyMailEventOp({ stores, data: data(), now }, meeting.id, { op: "add" })).rejects.toBeInstanceOf(MailEventError);
 
     // Całodniowe: same daty.
@@ -263,6 +271,15 @@ describe("wyłuskiwanie wydarzeń z maili", () => {
     await expect(applyMailEventOp({ stores, data: data(), now }, conf.id, { op: "add", start: zonedTime(2026, 12, 1, 9).toISOString(), allDay: false })).rejects.toThrow("minął");
     await applyMailEventOp({ stores, data: data(), now }, conf.id, { op: "skip" });
     expect(await listMailEvents(stores, now)).toEqual([]);
+  });
+
+  it("kontakt: zmyślony telefon lub adres odpada, mój adres nigdy", () => {
+    const out = (contact: unknown) => JSON.stringify({ events: [], contact });
+    const thread = "Od: Jan <jan@firma.pl>\nZadzwoń: 601-222-333";
+    const mine = new Set(["a1@example.pl"]);
+    expect(parseContact(out({ name: "Jan", email: "jan@firma.pl", phone: "601 222 333", company: null }), thread, mine)).toEqual({ name: "Jan", email: "jan@firma.pl", phone: "601 222 333", company: null });
+    expect(parseContact(out({ name: "Jan", email: "inny@firma.pl", phone: "700 800 900", company: null }), thread, mine)).toEqual({ name: "Jan", email: null, phone: null, company: null });
+    expect(parseContact(out({ name: null, email: "a1@example.pl", phone: null, company: null }), "a1@example.pl", mine)).toBeNull();
   });
 
   it("to samo wydarzenie: ten sam początek albo bliski przy wspólnym słowie", () => {
