@@ -5,7 +5,7 @@ import { dataDeps } from "@/lib/deps";
 import { jsonError, requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
 import { openAccount } from "@/lib/providers";
-import { ProviderApiError } from "@/lib/providers/types";
+import { PROVIDER_ID_RE, ProviderApiError } from "@/lib/providers/types";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   if (!g.ok) return g.response;
   const accountId = req.nextUrl.searchParams.get("konto") ?? "";
   const id = req.nextUrl.searchParams.get("id") ?? "";
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(accountId) || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return jsonError(400, "bad-request");
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(accountId) || !PROVIDER_ID_RE.test(id)) return jsonError(400, "bad-request");
   const account = await g.stores.accounts.get(accountId);
   if (!account) return jsonError(404, "not-found");
   if (account.metadataOnly) return jsonError(403, "metadata-only");

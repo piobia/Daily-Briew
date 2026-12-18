@@ -20,6 +20,11 @@ export default function PrivacyPage() {
           przygotowania podsumowania dnia i do odpowiedzi asystenta.
         </li>
         <li>
+          Można też podłączyć konto Microsoft (Outlook.com, Hotmail, Microsoft 365). Wtedy aplikacja prosi tylko o odczyt
+          poczty, dostęp do kalendarza i podstawowe dane profilu (identyfikator i adres konta, potrzebne do rozpoznania
+          skrzynki). Logowanie do aplikacji nadal odbywa się wyłącznie przez Google.
+        </li>
+        <li>
           Dodatkowe uprawnienia są potrzebne tylko do wybranych funkcji i aplikacja prosi o nie dopiero wtedy, gdy
           użytkownik je włączy: tworzenie wersji roboczych odpowiedzi, przenoszenie wiadomości do kosza oraz wysyłanie
           wiadomości. Wysyłane są wyłącznie wiadomości związane z umawianiem spotkań (prośba o termin, przypomnienie,
@@ -35,7 +40,7 @@ export default function PrivacyPage() {
       <h2 className="text-xl font-semibold">Jak długo dane są przechowywane</h2>
       <ul className="list-disc space-y-1 pl-6">
         <li>
-          Treść wiadomości e-mail nie jest zapisywana na stałe. Aplikacja pobiera ją z Gmaila w chwili, gdy jest potrzebna.
+          Treść wiadomości e-mail nie jest zapisywana na stałe. Aplikacja pobiera ją z Gmaila lub Outlooka w chwili, gdy jest potrzebna.
         </li>
         <li>
           Historia rozmowy z asystentem jest przechowywana 24 godziny. Zawiera polecenia użytkownika i odpowiedzi asystenta,
@@ -74,7 +79,8 @@ export default function PrivacyPage() {
         przysłanych z przeglądarki.
       </p>
       <p>
-        Tokeny dostępu do skrzynek są szyfrowane. Każdy użytkownik ma własny klucz szyfrujący, trzymany w osobnej bazie
+        Tokeny dostępu do skrzynek (Google i Microsoft) są szyfrowane. Microsoft przy każdym odświeżeniu dostępu wydaje
+        nowy token; aplikacja zapisuje go, również zaszyfrowany, najwyżej raz na dobę, w miejsce poprzedniego. Każdy użytkownik ma własny klucz szyfrujący, trzymany w osobnej bazie
         danych i zabezpieczony kluczem w Cloud KMS. Na czas przejścia na klucze użytkowników aplikacja przechowuje też
         poprzednią, zaszyfrowaną wersję tokenu, aby w razie problemu można było wrócić do poprzedniego sposobu
         szyfrowania bez ponownego podłączania skrzynek. Zostanie ona usunięta po zakończeniu przejścia.
@@ -91,17 +97,20 @@ export default function PrivacyPage() {
         <a className="underline" href="https://developers.google.com/terms/api-services-user-data-policy">
           zasadami dotyczącymi danych użytkownika w usługach interfejsu API Google
         </a>
-        , w tym z wymogami ograniczonego użytkowania (Limited Use). Dane nie są sprzedawane, nie służą do reklam i nie są
-        używane do trenowania modeli.
+        , w tym z wymogami ograniczonego użytkowania (Limited Use). Dane z kont Microsoft są pobierane przez Microsoft
+        Graph i podlegają tym samym zasadom. Dane nie są sprzedawane, nie służą do reklam i nie są używane do trenowania
+        modeli.
       </p>
 
       <h2 className="text-xl font-semibold">Usunięcie danych</h2>
       <p>
         W ustawieniach jest przycisk „Usuń wszystkie dane”, który usuwa dane użytkownika z aplikacji. Dostęp do konta
-        Google można też w każdej chwili cofnąć na stronie myaccount.google.com/permissions. Kontakt w sprawie danych:
+        Google można też w każdej chwili cofnąć na stronie myaccount.google.com/permissions, a dostęp do konta Microsoft na
+        stronie account.microsoft.com (Prywatność, Aplikacje i usługi). Odłączenie konta Microsoft w aplikacji usuwa jego
+        zaszyfrowany token. Kontakt w sprawie danych:
         właściciel domeny certisec.net.
       </p>
-      <p className="text-sm opacity-70">Ostatnia zmiana: 18 grudnia 2026 r.</p>
+      <p className="text-sm opacity-70">Ostatnia zmiana: 18 grudnia 2026 r. (konta Microsoft)</p>
     </article>
   );
 }

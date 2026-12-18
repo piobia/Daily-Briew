@@ -80,7 +80,8 @@ resource "google_kms_crypto_key_iam_member" "runtime_kms" {
 # Terraform tworzy sekrety z wartością zastępczą. Prawdziwe wartości dodajesz
 # poleceniem `npm run secrets:set`, więc nigdy nie trafiają do stanu Terraformu.
 locals {
-  secrets = ["google-oauth-client-secret", "anthropic-api-key", "speechify-api-key", "vapid-private-key"]
+  # microsoft-oauth-client-secret: etap 4 (Outlook). PLACEHOLDER = podłączanie kont Microsoft wyłączone.
+  secrets = ["google-oauth-client-secret", "anthropic-api-key", "speechify-api-key", "vapid-private-key", "microsoft-oauth-client-secret"]
 }
 
 resource "google_secret_manager_secret" "s" {

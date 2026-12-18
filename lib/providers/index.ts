@@ -1,14 +1,16 @@
 import { accessTokenFor } from "../accounts/access";
 import type { GoogleOAuth } from "../auth/google";
+import type { MicrosoftOAuth } from "../auth/microsoft";
 import type { Kms } from "../crypto/kms";
 import type { Fetcher } from "../google/http";
 import type { AccountRecord, AccountStore } from "../store/types";
 import { googleCalendar, googleMail } from "./google";
+import { microsoftCalendar, microsoftMail } from "./microsoft";
 import type { OpenedAccount, ProviderId } from "./types";
 
 export type { OpenedAccount } from "./types";
 
-export type ProviderDeps = { kms: Kms; google: GoogleOAuth; accounts: AccountStore; fetcher: Fetcher };
+export type ProviderDeps = { kms: Kms; google: GoogleOAuth; microsoft?: MicrosoftOAuth | null; accounts: AccountStore; fetcher: Fetcher };
 
 /** Dostawca konta. Konta sprzed etapu 3 nie mają tego pola: to zawsze Google (bez migracji danych). */
 export function providerOf(account: Pick<AccountRecord, "provider">): ProviderId {
@@ -31,6 +33,12 @@ export async function openAccount(deps: ProviderDeps, account: AccountRecord): P
     case "google": {
       const token = await accessTokenFor(deps, account);
       const opened: OpenedAccount = { provider, mail: googleMail(deps.fetcher, token), calendar: googleCalendar(deps.fetcher, token) };
+      credentials.set(opened, { fetcher: deps.fetcher, token });
+      return opened;
+    }
+    case "microsoft": {
+      const token = await accessTokenFor(deps, account);
+      const opened: OpenedAccount = { provider, mail: microsoftMail(deps.fetcher, token), calendar: microsoftCalendar(deps.fetcher, token, account.email) };
       credentials.set(opened, { fetcher: deps.fetcher, token });
       return opened;
     }

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { getJson } from "@/lib/client/api";
+import { mailAppName, mailWebUrl } from "@/lib/mail-link";
 import { trashThread } from "@/lib/client/trash";
 import { suggestCommand } from "@/lib/client/speech";
 
@@ -12,7 +13,7 @@ type Mail = {
   since: string;
   days: number;
 };
-type Account = { id: string; label: string; color: string; email: string };
+type Account = { id: string; label: string; color: string; email: string; provider?: string };
 type Data = {
   days: number;
   accounts: Account[];
@@ -20,10 +21,6 @@ type Data = {
   errors: { accountId: string }[];
 };
 
-function gmailLink(a: Account | undefined, threadId: string) {
-  const user = a ? `?authuser=${encodeURIComponent(a.email)}` : "";
-  return `https://mail.google.com/mail/${user}#all/${encodeURIComponent(threadId)}`;
-}
 
 /** Ważne maile, na które nie odpowiedziałeś od kilku dni. */
 export function WaitingList() {
@@ -90,12 +87,12 @@ export function WaitingList() {
               </div>
               <div className="mt-2 flex flex-wrap gap-2 pl-4 text-sm">
                 <a
-                  href={gmailLink(a, m.threadId)}
+                  href={mailWebUrl(a, m.threadId)}
                   target="_blank"
                   rel="noreferrer"
                   className="rounded-lg border border-slate-300 px-3 py-1 dark:border-slate-700"
                 >
-                  Otwórz w Gmailu
+                  Otwórz w {mailAppName(a)}
                 </a>
                 <button
                   type="button"

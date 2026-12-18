@@ -28,6 +28,12 @@ variable "google_oauth_client_id" {
   description = "Client ID klienta OAuth typu Web (z konsoli, patrz README)."
 }
 
+variable "microsoft_client_id" {
+  type        = string
+  default     = ""
+  description = "Etap 4: Application (client) ID aplikacji w Microsoft Entra (konta Outlook). Puste = przycisk Microsoft ukryty."
+}
+
 variable "extra_domains" {
   type        = list(string)
   default     = []

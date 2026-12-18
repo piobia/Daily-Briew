@@ -60,7 +60,7 @@ function applyHeaders(res: NextResponse, isDev: boolean, csp: string | null) {
 }
 
 /** Ścieżki API, które same ustawiają CSP (strony HTML z lib/http.ts simplePage). */
-const PAGE_CSP_PATHS = new Set(["/api/auth/callback", "/api/auth/finish"]);
+const PAGE_CSP_PATHS = new Set(["/api/auth/callback", "/api/auth/finish", "/api/accounts/microsoft/callback", "/api/accounts/microsoft/finish"]);
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|icons/|favicon.ico).*)"],

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { AccountView } from "@/lib/accounts/view";
+import { mailAppName, mailWebUrl, type LinkAccount } from "@/lib/mail-link";
 import { getJson } from "@/lib/client/api";
 import { trashThread } from "@/lib/client/trash";
 
@@ -24,11 +25,6 @@ type Preview = {
   shortGaps: { before: string; after: string; minutes: number }[];
 };
 
-/** Wątek w Gmailu na właściwym koncie (authuser = adres konta). */
-function gmailUrl(email: string | undefined, threadId: string): string {
-  const user = email ? `?authuser=${encodeURIComponent(email)}` : "";
-  return `https://mail.google.com/mail/${user}#all/${encodeURIComponent(threadId)}`;
-}
 
 const ERRORS: Record<string, string> = {
   needs_reconnect: "wymaga ponownego podłączenia",
@@ -55,7 +51,7 @@ export function DataPreview({ mailsOnly = false }: { mailsOnly?: boolean }) {
   }, []);
 
   if (error) return <p>Nie udało się pobrać danych. Odśwież stronę.</p>;
-  if (!data) return <p className="text-slate-500">Pobieram dane z Gmaila i Kalendarza…</p>;
+  if (!data) return <p className="text-slate-500">Pobieram pocztę i kalendarz…</p>;
   if (data.accounts.length === 0) return <p>Najpierw podłącz konto w zakładce „Konta”.</p>;
 
   const conflictIds = new Set(data.conflicts.flatMap((c) => [c.a, c.b]));
@@ -72,7 +68,7 @@ export function DataPreview({ mailsOnly = false }: { mailsOnly?: boolean }) {
             key={`${m.accountId}-${m.id}`}
             m={m}
             color={acc(m.accountId)?.color}
-            email={acc(m.accountId)?.email}
+            link={acc(m.accountId)}
             onTrashed={() => setGone((g) => new Set(g).add(`${m.accountId}:${m.threadId}`))}
           />
         ))}
@@ -145,7 +141,7 @@ const MAIL_ERRORS: Record<string, string> = {
 };
 
 /** Mail w podglądzie: dotknięcie rozwija treść w aplikacji; link do Gmaila obok. */
-function MailItem({ m, color, email, onTrashed }: { m: Mail; color?: string; email?: string; onTrashed: () => void }) {
+function MailItem({ m, color, link, onTrashed }: { m: Mail; color?: string; link?: LinkAccount; onTrashed: () => void }) {
   const [open, setOpen] = useState(false);
   const [trashing, setTrashing] = useState(false);
   const [trashErr, setTrashErr] = useState<string | null>(null);
@@ -196,7 +192,7 @@ function MailItem({ m, color, email, onTrashed }: { m: Mail; color?: string; ema
           onClick={() => void trash()}
           disabled={trashing}
           aria-label={`Do kosza: ${m.subject}`}
-          title="Do kosza (30 dni na przywrócenie w Gmailu)"
+          title="Do kosza (można przywrócić)"
           className="m-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-rose-600 transition hover:bg-rose-50 active:scale-95 disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-950/50"
         >
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -210,8 +206,8 @@ function MailItem({ m, color, email, onTrashed }: { m: Mail; color?: string; ema
           {loading && <p className="text-sm text-slate-500">Wczytuję treść…</p>}
           {err && <p className="text-sm text-amber-700 dark:text-amber-400">{err}</p>}
           {text !== null && <p className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{text}</p>}
-          <a href={gmailUrl(email, m.threadId)} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
-            Otwórz w Gmailu ↗
+          <a href={mailWebUrl(link, m.threadId)} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+            Otwórz w {mailAppName(link)} ↗
           </a>
         </div>
       )}

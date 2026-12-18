@@ -117,6 +117,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
       throw e;
     }
     const { mail, calendar } = opened;
+    const ms = opened.provider === "microsoft";
     const a = rec.args as Record<string, string | null | undefined>;
     switch (rec.tool) {
       case "create_event": {
@@ -145,7 +146,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
           await calendar.deleteEvent(a.calendarId!, a.eventId!, !!booked);
           if (booked) {
             await stores.meetings.update(booked.id, { status: "cancelled", updatedAt: new Date() });
-            return `Usunięto spotkanie. ${booked.inviteeEmail} dostał od Google odwołanie.`;
+            return `Usunięto spotkanie. ${booked.inviteeEmail} dostał od ${ms ? "Outlooka" : "Google"} odwołanie.`;
           }
           return a.scope === "one" ? "Usunięto to wystąpienie. Reszta serii została." : "Usunięto wydarzenie.";
         }
@@ -169,7 +170,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
         const sig = (await stores.settings.get()).mailSignature?.trim();
         const body = sig && !a.body!.includes(sig) ? `${a.body!.trimEnd()}\n\n${sig}` : a.body!;
         await mail.createReplyDraft(a.threadId!, { to: a.to!, subject: a.subject!, inReplyTo: a.inReplyTo ?? null, references: a.references ?? null, body });
-        return "Wersja robocza jest w Gmailu. Nic nie zostało wysłane.";
+        return `Wersja robocza jest w ${ms ? "Outlooku" : "Gmailu"}. Nic nie zostało wysłane.`;
       }
       case "trash_email":
         await mail.trashThread(a.threadId!);
@@ -314,8 +315,16 @@ export async function confirmAction(
     status = "failed";
     if (e instanceof ExecError) result = e.message;
     else if (e instanceof ProviderApiError && e.status === 403 && MAIL_TOOLS.has(rec.tool))
-      result = "Brak uprawnienia Google do tej akcji: w Ustawienia → Konta włącz je przy swoim koncie („Włącz”) albo dotknij „Podłącz ponownie”.";
-    else if (e instanceof ProviderApiError) result = e.status === 404 || e.status === 410 ? (rec.tool === "trash_email" ? "Tego maila już nie ma." : "Tego już nie ma w kalendarzu.") : `Google odpowiedziało błędem ${e.status}.`;
+      result = `Brak uprawnienia ${e.provider === "microsoft" ? "Microsoft" : "Google"} do tej akcji: w Ustawienia → Konta włącz je przy swoim koncie („Włącz”) albo dotknij „Podłącz ponownie”.`;
+    else if (e instanceof ProviderApiError && e.api === "outlook-meeting-mail" && e.status === 413) result = "Outlook przyjmuje przez aplikację załącznik do 3 MB. Zmniejsz plik albo wyślij z konta Google.";
+    else if (e instanceof ProviderApiError && e.api === "calendar-recurrence") result = "Outlook nie obsługuje takiej reguły powtarzania.";
+    else if (e instanceof ProviderApiError)
+      result =
+        e.status === 404 || e.status === 410
+          ? rec.tool === "trash_email"
+            ? "Tego maila już nie ma."
+            : "Tego już nie ma w kalendarzu."
+          : `${e.provider === "microsoft" ? "Microsoft" : "Google"} odpowiedziało błędem ${e.status}.`;
     else result = "Nie udało się wykonać akcji.";
   }
   await stores.actions.update(rec.id, { status, result });

@@ -7,9 +7,10 @@
 locals {
   test         = var.test_google_oauth_client_id != ""
   test_run_url = "https://brief-test-${data.google_project.this.number}.${var.region}.run.app"
-  # Klucze Claude i Speechify są wspólne (te same konta i rachunki). Logowanie i powiadomienia mają osobne sekrety.
-  test_secrets        = ["google-oauth-client-secret-test", "vapid-private-key-test"]
-  test_shared_secrets = ["anthropic-api-key", "speechify-api-key"]
+  # Klucze Claude, Speechify i aplikacji Microsoft są wspólne (te same konta i rachunki). Logowanie i powiadomienia mają osobne sekrety.
+  test_secrets = ["google-oauth-client-secret-test", "vapid-private-key-test"]
+  # Aplikacja Microsoft (etap 4) jest wspólna: ma adresy powrotu produkcji i testu.
+  test_shared_secrets = ["anthropic-api-key", "speechify-api-key", "microsoft-oauth-client-secret"]
 }
 
 # --- Baza ---
@@ -236,6 +237,20 @@ resource "google_cloud_run_v2_service" "brief_test" {
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.s["anthropic-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        # Etap 4: aplikacja Microsoft Entra (konta Outlook). Bez ID albo z sekretem PLACEHOLDER przycisk Microsoft jest ukryty.
+        name  = "MICROSOFT_CLIENT_ID"
+        value = var.microsoft_client_id
+      }
+      env {
+        name = "MICROSOFT_CLIENT_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.s["microsoft-oauth-client-secret"].secret_id
             version = "latest"
           }
         }
