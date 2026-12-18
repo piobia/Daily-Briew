@@ -124,7 +124,11 @@ describe("akceptacja i link weryfikacyjny", () => {
     expect(saved).toMatchObject({ role: "user", status: "invited", emails: ["jan@gmail.com"], profile: { firstName: "Jan", lastName: "Kowalski" } });
     expect(JSON.stringify(saved)).not.toContain(r.token.split(".")[1]);
     expect(await hub.global.registrations.list()).toEqual([]);
-    expect(acceptMail(saved, `${ORIGIN}/x`).body).toContain(`${ORIGIN}/x`);
+    const mail = acceptMail(saved, `${ORIGIN}/x?t=a&b`, ORIGIN);
+    expect(mail.text).toContain(`${ORIGIN}/x?t=a&b`);
+    expect(mail.html).toContain(`href="${ORIGIN}/x?t=a&amp;b"`);
+    expect(mail.html).toContain(`${ORIGIN}/icons/icon-192-v2.png`);
+    expect(mail.html).toContain("biuro@certisec.net");
   });
 
   it("logowanie: bez linku, z cudzym, zużytym albo wygasłym linkiem konto zostaje zamknięte", async () => {
@@ -316,5 +320,17 @@ describe("Moje dane", () => {
     const owner = await sessionFor(OWNER_ID, "owner@gmail.com");
     expect((await meDelete(apiRequest("/api/me", owner, "DELETE", { confirm: "USUŃ" }))).status).toBe(403);
     expect(await hub.global.users.get(OWNER_ID)).not.toBeNull();
+  });
+});
+
+describe("mail o koncie: tekst + HTML w jednej wiadomości", () => {
+  it("multipart/alternative, bez załącznika", async () => {
+    const { alternativeMime } = await import("@/lib/meeting/send-mail");
+    const raw = alternativeMime({ to: "jan@gmail.com", subject: "Konto zaakceptowane", text: "Dzień dobry", html: "<p>Dzień dobry</p>" }, "B");
+    expect(raw).toContain('Content-Type: multipart/alternative; boundary="B"');
+    expect(raw).toContain("Content-Type: text/plain; charset=UTF-8");
+    expect(raw).toContain("Content-Type: text/html; charset=UTF-8");
+    expect(raw).not.toContain("attachment");
+    expect(raw.trimEnd().endsWith("--B--")).toBe(true);
   });
 });

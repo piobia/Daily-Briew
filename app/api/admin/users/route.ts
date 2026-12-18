@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
       const r = await acceptRequest(global, a.id);
       if (!r.ok) return NextResponse.json({ ok: false, error: r.error });
       const link = linkFor(r.token);
-      const mail = await sendFromOwner(mailDeps, await g.stores.accounts.list(), acceptMail(r.user, link));
+      const mail = await sendFromOwner(mailDeps, await g.stores.accounts.list(), acceptMail(r.user, link, g.cfg.appOrigin));
       log("INFO", "registration.accepted", { reason: mail });
       // Link pokazujemy tylko, gdy maila nie udało się wysłać (do przekazania inną drogą).
       return NextResponse.json({ ok: true, mail, link: mail === "sent" ? null : link });
@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
     case "reject": {
       const r = await rejectRequest(global, a.id);
       if (!r) return NextResponse.json({ ok: false, error: "not-found" });
-      const mail = a.notify ? await sendFromOwner(mailDeps, await g.stores.accounts.list(), rejectMail(r)) : null;
+      const mail = a.notify ? await sendFromOwner(mailDeps, await g.stores.accounts.list(), rejectMail(r, g.cfg.appOrigin)) : null;
       log("INFO", "registration.rejected", { reason: mail ?? "silent" });
       return NextResponse.json({ ok: true, mail });
     }
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
       const r = await renewVerifyLink(global, a.uid);
       if (!r) return NextResponse.json({ ok: false, error: "not-found" });
       const link = linkFor(r.token);
-      const mail = await sendFromOwner(mailDeps, await g.stores.accounts.list(), acceptMail(r.user, link));
+      const mail = await sendFromOwner(mailDeps, await g.stores.accounts.list(), acceptMail(r.user, link, g.cfg.appOrigin));
       return NextResponse.json({ ok: true, mail, link: mail === "sent" ? null : link });
     }
     case "block":
