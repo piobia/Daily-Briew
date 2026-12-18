@@ -152,6 +152,21 @@ export async function getThreadLatest(fetcher: Fetcher, token: string, threadId:
   };
 }
 
+/**
+ * Ostatnie wiadomości wątku (najstarsza pierwsza), bez wersji roboczych, z tekstem każdej.
+ * maxChars = 0: same nagłówki i fragmenty (format=metadata), bez pobierania treści.
+ */
+export async function getThreadMessages(fetcher: Fetcher, token: string, threadId: string, maxMessages = 4, maxChars = 2000): Promise<(MailMeta & { text: string | null })[]> {
+  const t = await googleGet<{ messages?: FullMessage[] }>(
+    fetcher,
+    token,
+    `${GMAIL}/threads/${encodeURIComponent(threadId)}?format=${maxChars > 0 ? "full" : "metadata"}`,
+    "gmail-thread",
+  );
+  const msgs = (t.messages ?? []).filter((m) => !(m.labelIds ?? []).includes("DRAFT")).slice(-maxMessages);
+  return msgs.map((m) => ({ ...toMailMeta(m), text: maxChars > 0 ? messageText(m.payload, maxChars) : null }));
+}
+
 function oneLine(s: string): string {
   return s.replace(/[\r\n]+/g, " ").trim();
 }

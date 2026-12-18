@@ -94,6 +94,8 @@ export interface MailProvider {
   getMessageWithText(id: string, maxChars?: number): Promise<MailMeta & { text: string | null }>;
   getThreadLatest(threadId: string, maxChars?: number): Promise<ThreadMessage | null>;
   getThreadLastMeta(threadId: string): Promise<(MailMeta & { count: number }) | null>;
+  /** Ostatnie wiadomości wątku (najstarsza pierwsza) z tekstem: kontekst odpowiedzi typu „Okej”. */
+  getThreadMessages(threadId: string, maxMessages?: number, maxChars?: number): Promise<(MailMeta & { text: string | null })[]>;
   /** Wersja robocza odpowiedzi w wątku. Nic nie jest wysyłane. */
   createReplyDraft(threadId: string, draft: ReplyDraft): Promise<string | null>;
   /** Do kosza (odwracalne), nigdy trwałe usunięcie. */

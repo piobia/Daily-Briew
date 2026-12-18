@@ -46,7 +46,7 @@ const eventSchema = z.object({
 const outputSchema = z.object({ events: z.array(eventSchema) });
 const outputFormat = betaZodOutputFormat(outputSchema);
 
-export const EXTRACT_SYSTEM = `Czytasz jeden mail do Piotra i wypisujesz z niego wydarzenia, które mógłby chcieć wpisać do kalendarza:
+export const EXTRACT_SYSTEM = `Czytasz wątek maili Piotra (od najstarszej wiadomości, nowa oznaczona [NOWA]) i wypisujesz wydarzenia, które mógłby chcieć wpisać do kalendarza:
 spotkania, rozmowy i wideorozmowy, wizyty (lekarz, serwis, urząd), szkolenia, webinary, konferencje, wydarzenia, rezerwacje z godziną.
 Zwróć JSON {"events": [...]}, najwyżej ${MAX_PER_MAIL} pozycje:
 - title: krótko po polsku, kto lub co, np. „Spotkanie z Anną Nowak (Certisec)”, „Wizyta u dentysty”, „Webinar: NIS2 w praktyce”.
@@ -55,6 +55,9 @@ Zwróć JSON {"events": [...]}, najwyżej ${MAX_PER_MAIL} pozycje:
 - end: koniec w tym samym formacie co start albo null, gdy mail go nie podaje.
 - location: adres, sala albo „online” (bez linków), albo null.
 Daty bierz z tabeli dni. Tylko przyszłe wydarzenia z konkretnym dniem.
+Termin może być we wcześniejszej wiadomości, także od Piotra („co ty na spotkanie 10 stycznia o 12?”), a nowa wiadomość tylko go potwierdza („Okej”, „pasuje”): wtedy to wydarzenie.
+Jeden zaproponowany termin wypisz także bez potwierdzenia. Gdy nowa wiadomość odmawia albo zmienia termin, użyj ostatecznego terminu albo pomiń.
+Godzina bez minut („o 12”) to pełna godzina.
 Pomiń: terminy do zrobienia („odeślij do piątku”, „faktura płatna do…”), reklamy i promocje, newslettery, powiadomienia o paczkach,
 zaproszenia wysłane z kalendarza (Google, Outlook: one są już w kalendarzu), propozycje kilku terminów do wyboru bez decyzji.
 Gdy nic takiego nie ma, events to [].
@@ -179,7 +182,8 @@ export type ScanDeps = { stores: Stores; data: DataDeps; call: ExtractCall; now:
 export type ScanResult = { checked: number; found: number; errors: number };
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
-export const mailKey = (accountId: string, messageId: string) => `mev_${hash(`${accountId}|${messageId}`)}`;
+/** v2: od analizy całych wątków (maile sprawdzone wcześniej bez kontekstu są czytane jeszcze raz). */
+export const mailKey = (accountId: string, messageId: string) => `mev2_${hash(`${accountId}|${messageId}`)}`;
 
 type Candidate = { account: AccountRecord; meta: MailMeta };
 
@@ -213,13 +217,26 @@ async function calendarEventsAround(deps: ScanDeps, accounts: AccountRecord[], a
   return lists.flat().filter((e) => !e.declined);
 }
 
-async function extractFrom(deps: ScanDeps, c: Candidate, settings: Settings): Promise<Extracted[]> {
+/** Najwyżej tyle wiadomości wątku idzie do modelu (nowa i poprzednie: „Okej” ma sens tylko z pytaniem). */
+const THREAD_MESSAGES = 4;
+
+async function extractFrom(deps: ScanDeps, c: Candidate, settings: Settings, myEmails: Set<string>): Promise<Extracted[]> {
   const { mail } = await openAccount(deps.data, c.account);
-  // Pełna treść tylko, gdy jest włączona w ustawieniach; inaczej sam fragment (jak w całej aplikacji).
-  const body = settings.fullContentEnabled ? ((await mail.getMessageText(c.meta.id, MAX_BODY).catch(() => null)) ?? c.meta.snippet ?? "") : (c.meta.snippet ?? "");
-  if (!hasDateCue(`${c.meta.subject}\n${body}`)) return [];
-  const header = `Od: ${c.meta.from.name || c.meta.from.address}\nTemat: ${c.meta.subject}\nWysłano: ${c.meta.date.toISOString()}`;
-  const user = `Dni:\n${dayTable(deps.now, 60).join("\n")}\n\n${wrapUntrusted("m1", header, body.slice(0, MAX_BODY) || "(brak treści)")}`;
+  // Cały wątek (do 4 ostatnich wiadomości), bo termin często jest w pytaniu, a odpowiedź to samo „Okej”.
+  // Pełna treść tylko, gdy jest włączona w ustawieniach; inaczej same fragmenty (jak w całej aplikacji).
+  const thread = await mail.getThreadMessages(c.meta.threadId, THREAD_MESSAGES, settings.fullContentEnabled ? 1500 : 0).catch(() => []);
+  const msgs = thread.some((m) => m.id === c.meta.id) ? thread : [{ ...c.meta, text: null }];
+  const texts = msgs.map((m) => (settings.fullContentEnabled ? (m.text ?? m.snippet) : m.snippet) ?? "");
+  // Wzmianka o terminie liczona tylko w temacie i treściach (nie w datach wysłania).
+  if (!hasDateCue(`${c.meta.subject}\n${texts.join("\n")}`)) return [];
+  const parts = msgs.map((m, i) => {
+    const who = myEmails.has(m.from.address.toLowerCase()) ? "Piotr (ja)" : m.from.name || m.from.address;
+    const text = texts[i];
+    return `${m.id === c.meta.id ? "[NOWA] " : ""}Od: ${who}\nWysłano: ${m.date.toISOString()}\n${text}`;
+  });
+  const body = parts.join("\n\n---\n\n").slice(-MAX_BODY);
+  const header = `Temat: ${c.meta.subject}\nWiadomości w wątku: ${msgs.length} (od najstarszej, nowa oznaczona [NOWA])`;
+  const user = `Dni:\n${dayTable(deps.now, 60).join("\n")}\n\n${wrapUntrusted("m1", header, body || "(brak treści)")}`;
   const res = await deps.call({ model: EXTRACT_MODEL, system: EXTRACT_SYSTEM, user });
   if (res.stop_reason === "refusal" || res.stop_reason === "max_tokens") return [];
   const text = res.content.filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
@@ -245,6 +262,7 @@ export async function scanMailEvents(deps: ScanDeps): Promise<ScanResult> {
   const { stores, now } = deps;
   const [settings, accounts] = await Promise.all([stores.settings.get(), stores.accounts.list()]);
   const usable = accounts.filter((a) => a.status === "ok");
+  const myEmails = new Set(accounts.map((a) => a.email.toLowerCase()));
   const existing = await sweep(stores, now);
   const result: ScanResult = { checked: 0, found: 0, errors: 0 };
 
@@ -267,7 +285,7 @@ export async function scanMailEvents(deps: ScanDeps): Promise<ScanResult> {
     result.checked++;
     let found: Extracted[];
     try {
-      found = await extractFrom(deps, c, settings);
+      found = await extractFrom(deps, c, settings, myEmails);
     } catch (err) {
       log("WARNING", "mail-events.extract-error", errorFields(err));
       result.errors++;

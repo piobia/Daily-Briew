@@ -26,6 +26,8 @@ const now = zonedTime(2026, 12, 17, 9, 10);
 
 type Mail = { id: string; from: string; subject: string; body: string };
 let mails: Mail[];
+/** Wątki (klucz: id ostatniego maila): wiadomości od najstarszej. */
+let threads: Record<string, Mail[]>;
 let calendarItems: unknown[];
 let calls: { method: string; url: string; body: string | null }[];
 let stores: Stores;
@@ -42,6 +44,19 @@ function fetcher() {
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     if (/\/labels$/.test(url)) return json({ labels: [{ id: "INBOX", name: "INBOX", type: "system" }] });
     if (/\/messages\?/.test(url)) return json({ messages: mails.map((m) => ({ id: m.id, threadId: `t-${m.id}` })) });
+    const th = url.match(/\/threads\/t-([\w-]+)\?/);
+    if (th && threads[th[1]]) {
+      return json({
+        messages: threads[th[1]].map((x, i) => ({
+          id: x.id,
+          threadId: `t-${th[1]}`,
+          labelIds: ["INBOX"],
+          snippet: x.body.slice(0, 100),
+          internalDate: String(now.getTime() - (5 - i) * 3600_000),
+          payload: { mimeType: "text/plain", headers: [{ name: "From", value: x.from }, { name: "Subject", value: x.subject }], body: { data: b64(x.body) } },
+        })),
+      });
+    }
     const m = url.match(/\/messages\/([\w-]+)\?/);
     if (m) {
       const mail = mails.find((x) => x.id === m[1])!;
@@ -97,7 +112,9 @@ async function account(id: string, extra: Partial<AccountRecord> = {}): Promise<
 const model: ExtractCall = async ({ model, user }) => {
   expect(model).toBe(EXTRACT_MODEL);
   prompts.push(user);
-  const events = user.includes("Spotkanie w sprawie umowy")
+  const events = user.includes("10 stycznia o 12") && user.includes("[NOWA] Od: Anna")
+    ? [{ title: "Spotkanie w biurze", allDay: false, start: "2027-01-10T12:00:00+01:00", end: null, location: "Aleja Róż 10" }]
+    : user.includes("Spotkanie w sprawie umowy")
     ? [{ title: "Spotkanie z Anną Nowak", allDay: false, start: "2026-12-21T10:00:00+01:00", end: null, location: "Biuro, ul. Prosta 1 https://maps.example/x" }]
     : user.includes("Konferencja")
       ? [{ title: "Konferencja Bezpieczeństwo 2027", allDay: true, start: "2027-01-14", end: "2027-01-15", location: null }]
@@ -109,6 +126,7 @@ beforeEach(async () => {
   calls = [];
   prompts = [];
   calendarItems = [];
+  threads = {};
   stores = memoryStores();
   await stores.settings.put({ ...(await stores.settings.get()), fullContentEnabled: true });
   await stores.accounts.put(await account("a1"));
@@ -164,6 +182,16 @@ describe("wyłuskiwanie wydarzeń z maili", () => {
     const again = await scanMailEvents({ stores, data: data(), call: model, now });
     expect(prompts).toHaveLength(0);
     expect(again.found).toBe(0);
+  });
+
+  it("odpowiedź „Okej” w wątku: termin z mojego pytania", async () => {
+    mails = [{ id: "r1", from: "Anna <anna@klient.pl>", subject: "Re: Spotkanie", body: "Okej" }];
+    threads = { r1: [{ id: "q1", from: "Piotr <a1@example.pl>", subject: "Spotkanie", body: "Co ty na spotkanie 10 stycznia o 12 u mnie w biurze na alei Róż 10?" }, mails[0]] };
+    await scanMailEvents({ stores, data: data(), call: model, now });
+    expect(prompts[0]).toContain("Od: Piotr (ja)");
+    expect(prompts[0]).toContain("[NOWA] Od: Anna");
+    const list = await listMailEvents(stores, now);
+    expect(list.map((e) => e.title)).toEqual(["Spotkanie w biurze"]);
   });
 
   it("pomija wydarzenia, które już są w kalendarzu", async () => {
