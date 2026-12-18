@@ -26,7 +26,8 @@ Architektura i plan etapów: [dokument projektu](https://claude.ai/artifact/FHCJ
 14. [Środowisko testowe](#środowisko-testowe)
 15. [Wielu użytkowników: dane każdego osobno](#wielu-użytkowników-dane-każdego-osobno-etap-2a)
 16. [Klucze użytkowników](#klucze-użytkowników-etap-2b)
-17. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+17. [Konta Microsoft / Outlook (etap 4)](#konta-microsoft--outlook-etap-4)
+18. [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 
 ## Co jest w repozytorium
 
@@ -460,6 +461,39 @@ Wycofanie: 1) wyłącz klucze w usłudze: `gcloud run services update brief --re
 - `AccountRecord.provider`: brak pola = Google, więc konta sprzed etapu 3 działają bez migracji.
 - Wysyłka maili zostaje w jednym pliku: `lib/meeting/send-mail.ts` (dla każdego dostawcy osobna gałąź).
 - Nowa wtyczka (Outlook, IMAP) musi przejść `tests/contract/provider-contract.ts`.
+
+## Konta Microsoft / Outlook (etap 4)
+
+Logowanie do aplikacji zostaje przez Google. Konto Microsoft (Outlook.com, Hotmail, Microsoft 365) podłączasz w Ustawienia → Konta jako dodatkowe źródło poczty i kalendarza.
+
+**Rejestracja aplikacji w Microsoft Entra (raz):**
+
+0. Microsoft pozwala rejestrować aplikacje tylko w katalogu (tenant). Jeśli nie masz Microsoft 365 dla firm, załóż bezpłatne konto Azure (https://azure.microsoft.com/free, tym samym kontem Microsoft): powstaje „Default Directory”. Karta służy tylko do weryfikacji; rejestracja aplikacji nic nie kosztuje.
+1. Wejdź na https://entra.microsoft.com (zaloguj się kontem Microsoft) → **App registrations** → **New registration**.
+2. Name: `Daily Brief`. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
+3. Redirect URI: platforma **Web**, adres `https://dailybrief.certisec.net/api/accounts/microsoft/callback`. Zapisz (**Register**).
+4. W **Authentication** dodaj drugi Redirect URI (Web) dla testu: `https://brief-test-198038451096.europe-central2.run.app/api/accounts/microsoft/callback`.
+5. **Certificates & secrets** → **New client secret**, ważność 24 miesiące. Skopiuj od razu kolumnę **Value** (później jej nie zobaczysz). Zapisz w kalendarzu przypomnienie miesiąc przed wygaśnięciem.
+6. Z **Overview** skopiuj **Application (client) ID**.
+
+**Na laptopie (PowerShell, w `C:\Users\pbiad\Daily-Briew`):**
+
+1. W `infra\terraform.tfvars` dopisz `microsoft_client_id = "<Application (client) ID>"`.
+2. `cd infra; terraform apply; cd ..` (tworzy sekret `microsoft-oauth-client-secret` i dodaje zmienne do obu usług Cloud Run).
+3. `npm run secrets:set -- microsoft-oauth-client-secret` i wklej **Value** sekretu. Skrypt przeładowuje produkcję i test.
+
+Do czasu kroku 3 sekret ma wartość `PLACEHOLDER`, a przycisk „Podłącz konto Microsoft” jest ukryty.
+
+**Jak to działa:**
+
+- Wtyczka: `lib/providers/microsoft.ts` (Microsoft Graph, zwykłe `fetch`, bez MSAL). OAuth: `lib/auth/microsoft.ts`, podłączanie: `lib/accounts/microsoft-connect.ts`, trasy `app/api/accounts/microsoft/*`.
+- Uprawnienia jak w Gmailu: na start `Mail.Read`, `Calendars.ReadWrite`, `User.Read`, `offline_access`. Wersje robocze i kosz (`Mail.ReadWrite`) oraz wysyłka próśb o spotkanie (`Mail.Send`) dopiero po „Włącz”.
+- Wątek = rozmowa Outlooka (`conversationId`). Kosz = „Elementy usunięte”. Outlook nie ma etykiet ani kategorii Gmaila, więc filtr etykiet jest ukryty, a „ważne” znaczy wiadomość oznaczoną jako ważna.
+- Powtarzanie: reguły RRULE zamieniane na format Outlooka (`lib/microsoft/recurrence.ts`): codziennie, co tydzień w wybrane dni, co miesiąc (dzień miesiąca), co rok, z liczbą wystąpień albo datą końca. Inne reguły asystent odrzuca z wyjaśnieniem.
+- Outlook sam powiadamia gości o zmianie lub usunięciu spotkania, które organizujesz (Google robi to tylko na życzenie). Asystent mówi o tym w propozycji.
+- Załącznik do prośby o spotkanie wysyłanej z konta Outlook: do 3 MB.
+- Microsoft przy każdym odświeżeniu daje nowy refresh token; aplikacja zapisuje go (zaszyfrowany) najwyżej raz na dobę. Konto nieużywane przez 90 dni trzeba podłączyć ponownie.
+- Odłączenie usuwa token u nas; zgodę cofasz też na account.microsoft.com → Prywatność → Aplikacje i usługi.
 
 ## Rozwiązywanie problemów
 

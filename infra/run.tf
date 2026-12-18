@@ -77,6 +77,20 @@ resource "google_cloud_run_v2_service" "brief" {
         }
       }
       env {
+        # Etap 4: aplikacja Microsoft Entra (konta Outlook). Bez ID albo z sekretem PLACEHOLDER przycisk Microsoft jest ukryty.
+        name  = "MICROSOFT_CLIENT_ID"
+        value = var.microsoft_client_id
+      }
+      env {
+        name = "MICROSOFT_CLIENT_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.s["microsoft-oauth-client-secret"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
         # Nazwa wpisana na sztywno, żeby usługa nie zależała od utworzenia kolejki.
         name  = "TASKS_QUEUE"
         value = "brief-generate"

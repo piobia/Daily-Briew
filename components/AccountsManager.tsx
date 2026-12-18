@@ -7,10 +7,11 @@ import { getJson, getSession, send } from "@/lib/client/api";
 const RESULT: Record<string, { text: string; tone: "ok" | "warn" }> = {
   polaczono: { text: "Konto podłączone.", tone: "ok" },
   "brak-uprawnien": {
-    text: "Konto podłączone, ale Google nie przyznał wszystkich uprawnień. Dotknij „Podłącz ponownie” i zaznacz wszystkie pola na ekranie zgody.",
+    text: "Konto podłączone, ale nie wszystkie uprawnienia zostały przyznane. Dotknij „Podłącz ponownie” i zaznacz wszystkie pola na ekranie zgody.",
     tone: "warn",
   },
   blad: { text: "Nie udało się podłączyć konta. Spróbuj ponownie.", tone: "warn" },
+  przerwano: { text: "Podłączanie konta przerwano. Nic nie zostało zmienione.", tone: "warn" },
 };
 
 const SCOPE_NAMES: Record<string, string> = {
@@ -20,6 +21,8 @@ const SCOPE_NAMES: Record<string, string> = {
   "https://www.googleapis.com/auth/calendar.events": "wydarzenia kalendarza",
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly": "lista kalendarzy",
   "https://www.googleapis.com/auth/gmail.send": "wysyłka zaproszeń na spotkanie",
+  "Mail.Read": "odczyt poczty Outlook",
+  "Calendars.ReadWrite": "kalendarz Outlook",
 };
 
 const OPTIONAL_NAMES: Record<string, string> = {
@@ -34,6 +37,7 @@ const card = "rounded-3xl border border-slate-200/80 bg-white/80 p-5 shadow-sm b
 export function AccountsManager({ result }: { result?: string }) {
   const [csrf, setCsrf] = useState("");
   const [accounts, setAccounts] = useState<AccountView[] | null>(null);
+  const [microsoft, setMicrosoft] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const banner = result ? RESULT[result] : undefined;
 
@@ -43,12 +47,15 @@ export function AccountsManager({ result }: { result?: string }) {
 
   useEffect(() => {
     getSession().then((s) => setCsrf(s?.csrfToken ?? ""));
-    getJson<{ accounts: AccountView[] }>("/api/accounts").then((r) => setAccounts(r.ok ? r.data.accounts : []));
+    getJson<{ accounts: AccountView[]; microsoft?: boolean }>("/api/accounts").then((r) => {
+      setAccounts(r.ok ? r.data.accounts : []);
+      setMicrosoft(r.ok && r.data.microsoft === true);
+    });
   }, []);
 
-  async function connect() {
+  async function connect(provider: "google" | "microsoft" = "google") {
     setMsg(null);
-    const r = await send<{ url?: string }>("POST", "/api/accounts/connect", csrf, {});
+    const r = await send<{ url?: string }>("POST", provider === "microsoft" ? "/api/accounts/microsoft/connect" : "/api/accounts/connect", csrf, {});
     if (r.ok && r.data.url) window.location.assign(r.data.url);
     else setMsg("Nie udało się rozpocząć podłączania.");
   }
@@ -72,11 +79,23 @@ export function AccountsManager({ result }: { result?: string }) {
           Z tych kont aplikacja czyta Gmaila i Kalendarz. Na ekranie Google wybierz konto i zaznacz wszystkie uprawnienia. Jeśli
           zobaczysz „Google nie zweryfikował tej aplikacji”, wybierz „Zaawansowane”, a potem „Przejdź do Brief”.
         </p>
-        <button onClick={connect} disabled={!csrf} className="mt-4 rounded-xl bg-indigo-700 px-4 py-2 text-white disabled:opacity-50">
+        <button onClick={() => connect()} disabled={!csrf} className="mt-4 rounded-xl bg-indigo-700 px-4 py-2 text-white disabled:opacity-50">
           Podłącz konto Google
         </button>
         {msg && <p className="mt-2 text-sm">{msg}</p>}
       </section>
+      {microsoft && (
+        <section className={card}>
+          <h2 className="font-medium">Konta Microsoft (Outlook)</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Outlook.com, Hotmail albo Microsoft 365. Aplikacja czyta pocztę i kalendarz tak samo jak z Gmaila. Logujesz się dalej przez
+            Google; konto Microsoft jest tylko źródłem danych.
+          </p>
+          <button onClick={() => connect("microsoft")} disabled={!csrf} className="mt-4 rounded-xl bg-sky-700 px-4 py-2 text-white disabled:opacity-50">
+            Podłącz konto Microsoft
+          </button>
+        </section>
+      )}
       {accounts === null && <p className="text-slate-500">Wczytuję…</p>}
       {accounts?.length === 0 && <p className="text-slate-500">Nie masz jeszcze podłączonych kont.</p>}
       {accounts?.map((a) => (
@@ -105,7 +124,7 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
     setBusy(true);
     const r = await getJson(`/api/accounts/${account.id}/calendars`);
     setBusy(false);
-    setNote(r.ok ? "Lista kalendarzy odświeżona." : r.status === 409 ? "Konto wymaga ponownego podłączenia." : "Błąd Google.");
+    setNote(r.ok ? "Lista kalendarzy odświeżona." : r.status === 409 ? "Konto wymaga ponownego podłączenia." : `Błąd ${brand}.`);
     onChange();
   }
 
@@ -115,8 +134,11 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
     else setNote(r.status === 409 ? "Konto wymaga ponownego podłączenia." : "Nie udało się pobrać etykiet.");
   }
 
+  const ms = account.provider === "microsoft";
+  const brand = ms ? "Microsoft" : "Google";
+
   async function disconnect() {
-    if (!confirm(`Odłączyć ${account.email}? Aplikacja straci dostęp do Gmaila i Kalendarza tego konta.`)) return;
+    if (!confirm(`Odłączyć ${account.email}? Aplikacja straci dostęp do poczty i kalendarza tego konta.`)) return;
     setBusy(true);
     await send("DELETE", `/api/accounts/${account.id}`, csrf);
     setBusy(false);
@@ -124,7 +146,10 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
   }
 
   async function reconnect(feature?: string) {
-    const r = await send<{ url?: string }>("POST", "/api/accounts/connect", csrf, { loginHint: account.email, ...(feature ? { feature } : {}) });
+    const r = await send<{ url?: string }>("POST", ms ? "/api/accounts/microsoft/connect" : "/api/accounts/connect", csrf, {
+      loginHint: account.email,
+      ...(feature ? { feature } : {}),
+    });
     if (r.ok && r.data.url) window.location.assign(r.data.url);
   }
 
@@ -136,7 +161,7 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
       </div>
       {account.status === "needs_reconnect" && (
         <p className="mt-2 rounded-lg bg-amber-100 p-2 text-sm text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
-          Google cofnął dostęp do tego konta.{" "}
+          {brand} cofnął dostęp do tego konta.{" "}
           <button onClick={() => reconnect()} className="underline">
             Podłącz ponownie
           </button>
@@ -216,8 +241,8 @@ function AccountCard({ account, csrf, onChange }: { account: AccountView; csrf: 
         ))}
       </ul>
 
-      <h3 className="mt-5 text-sm font-medium">Etykiety Gmaila w briefie (oprócz skrzynki odbiorczej)</h3>
-      {labels === null ? (
+      {!ms && <h3 className="mt-5 text-sm font-medium">Etykiety Gmaila w briefie (oprócz skrzynki odbiorczej)</h3>}
+      {ms ? null : labels === null ? (
         <p className="mt-1 text-sm text-slate-500">
           {account.gmailLabels.length ? account.gmailLabels.join(", ") : "Tylko skrzynka odbiorcza."}{" "}
           <button onClick={loadLabels} className="underline">

@@ -2,7 +2,8 @@ import { anthropicSuggestCall, type SuggestCall } from "./commands/suggest";
 import type { AudioDeps } from "./audio/generate";
 import { speechifySynth } from "./audio/speechify";
 import { GcsAudioStorage, type AudioStorage } from "./audio/storage";
-import { googleOAuth } from "./auth/google";
+import { googleOAuth, type GoogleOAuth } from "./auth/google";
+import { microsoftOAuth, type MicrosoftOAuth } from "./auth/microsoft";
 import { anthropicModelCall } from "./brief/model";
 import { anthropicTranslateCall, type TranslateCall } from "./brief/translate";
 import type { GenerateDeps } from "./brief/generate";
@@ -15,14 +16,33 @@ import { cloudTasksEnqueue, type Enqueue } from "./tasks";
 import { googleExecutor, type Executor, type GuestEvent } from "./commands/actions";
 import { createInvites } from "./meeting/invites";
 import { getHub } from "./store";
+import type { ProviderDeps } from "./providers";
 import { anthropicCommandCall, type CommandModelCall } from "./commands/run";
 import { googleTranscribe, type Transcribe } from "./speech/stt";
 import { anthropicTextCall, type TextCall } from "./meeting/note";
 import { anthropicExtractCall, type ExtractCall } from "./meeting/mail-events";
 
-/** Zależności kodu, który rozmawia z Google w imieniu kont danych. */
-export function dataDeps(cfg: AppConfig, stores: Stores) {
-  return { kms: kmsForUser(ownerOf(stores)), google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret), accounts: stores.accounts, fetcher: fetch };
+/**
+ * Klienci OAuth są tworzeni raz na instancję: pamięć access tokenów (lib/accounts/access.ts)
+ * jest przypisana do obiektu klienta, więc nowy obiekt przy każdym żądaniu ją zerował.
+ */
+let oauthClients: { key: string; google: GoogleOAuth; microsoft: MicrosoftOAuth | null } | null = null;
+export function oauthClientsFor(cfg: AppConfig) {
+  const key = JSON.stringify([cfg.googleClientId, cfg.googleClientSecret, cfg.microsoft]);
+  if (oauthClients?.key !== key) {
+    oauthClients = {
+      key,
+      google: googleOAuth(cfg.googleClientId, cfg.googleClientSecret),
+      microsoft: cfg.microsoft ? microsoftOAuth(cfg.microsoft.clientId, cfg.microsoft.clientSecret) : null,
+    };
+  }
+  return oauthClients;
+}
+
+/** Zależności kodu, który rozmawia z Google i Microsoft w imieniu kont danych. */
+export function dataDeps(cfg: AppConfig, stores: Stores): ProviderDeps {
+  const { google, microsoft } = oauthClientsFor(cfg);
+  return { kms: kmsForUser(ownerOf(stores)), google, microsoft, accounts: stores.accounts, fetcher: fetch as typeof fetch };
 }
 
 let overrides: {
@@ -32,7 +52,7 @@ let overrides: {
   audio?: AudioDeps | null;
   commandModel?: CommandModelCall | null;
   executor?: Executor;
-  data?: ReturnType<typeof dataDeps>;
+  data?: ProviderDeps;
   transcribe?: Transcribe | null;
   translate?: TranslateCall | null;
   suggest?: SuggestCall | null;

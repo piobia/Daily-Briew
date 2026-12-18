@@ -4,7 +4,7 @@
  * Typy danych są neutralne: pola, które Gmail lub Kalendarz Google zwracają dziś, z tym samym znaczeniem.
  */
 
-export type ProviderId = "google";
+export type ProviderId = "google" | "microsoft";
 
 /** Błąd wywołania API dostawcy. Treść odpowiedzi nie jest zachowywana (może zawierać dane). */
 export class ProviderApiError extends Error {
@@ -168,3 +168,9 @@ export interface CalendarProvider {
 
 /** Podłączone konto gotowe do pracy: token już pobrany, poczta i kalendarz tego samego dostawcy. */
 export type OpenedAccount = { provider: ProviderId; mail: MailProvider; calendar: CalendarProvider };
+
+/**
+ * Identyfikator wiadomości lub wątku od dostawcy, przysłany przez klienta. Gmail: krótkie [A-Za-z0-9_-];
+ * Microsoft Graph: dłuższe base64 (także + / =). Dostawca i tak koduje je w adresie (encodeURIComponent).
+ */
+export const PROVIDER_ID_RE = /^[A-Za-z0-9_+/=-]{1,256}$/;

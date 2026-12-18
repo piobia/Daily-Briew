@@ -4,6 +4,7 @@ import { reviewStep } from "@/lib/commands/review";
 import { dataDeps } from "@/lib/deps";
 import { jsonError, requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
+import { PROVIDER_ID_RE } from "@/lib/providers/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -11,7 +12,7 @@ export const maxDuration = 30;
 const body = z.object({
   action: z.enum(["next", "trash"]),
   ref: z.string().regex(/^m\d{1,4}$/).optional(),
-  thread: z.object({ accountId: z.string().min(1).max(100), threadId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }).optional(),
+  thread: z.object({ accountId: z.string().min(1).max(100), threadId: z.string().regex(PROVIDER_ID_RE) }).optional(),
   conversationId: z.string().uuid().nullish(),
 });
 

@@ -6,7 +6,7 @@ import type { Deps as DataDeps } from "../data/preview";
 import { isExcluded } from "../data/filters";
 import { getConfig } from "../config";
 import { parseFrom } from "../google/gmail";
-import { SCOPE } from "../accounts/connect";
+import { hasFeature } from "../accounts/features";
 import { openAccount } from "../providers";
 import { ProviderApiError, type MailMeta, type OpenedAccount } from "../providers/types";
 import { zonedTime } from "../time";
@@ -113,7 +113,7 @@ const schemas = {
     account: z.string().optional().describe("Skrót konta (a1…); wtedy kalendarz główny tego konta"),
     location: z.string().trim().max(300).optional(),
     description: z.string().trim().max(2000).optional().describe("Opis wpisu (krótko, tylko gdy użytkownik podał szczegóły)"),
-    guests: z.array(z.string().trim().max(200)).max(20).optional().describe("Adresy e-mail gości: Google wyśle im zaproszenie (tylko gdy użytkownik o to prosi)"),
+    guests: z.array(z.string().trim().max(200)).max(20).optional().describe("Adresy e-mail gości: Google lub Outlook wyśle im zaproszenie (tylko gdy użytkownik o to prosi)"),
     repeat: z
       .object({
         freq: z.enum(["daily", "weekly", "monthly"]),
@@ -131,7 +131,7 @@ const schemas = {
     start: isoOffset.optional().describe("Nowy początek, ISO 8601 z przesunięciem strefy"),
     end: isoOffset.optional().describe("Nowy koniec, ISO 8601 z przesunięciem strefy"),
     durationMinutes: z.number().int().min(5).max(1440).optional().describe("Nowa długość w minutach"),
-    addGuests: z.array(z.string().trim().max(200)).max(20).optional().describe("Dopisz gości (adresy e-mail): Google wyśle im zaproszenie"),
+    addGuests: z.array(z.string().trim().max(200)).max(20).optional().describe("Dopisz gości (adresy e-mail): Google lub Outlook wyśle im zaproszenie"),
   }),
   delete_event: z.object({
     ref: ref.describe("Odnośnik wydarzenia, np. e2"),
@@ -209,9 +209,9 @@ const descriptions: Record<ToolName, string> = {
   reschedule_meeting:
     "PROPONUJE przełożenie umówionego spotkania („przełóż spotkanie z Janem”): ta sama osoba dostaje mail z nowymi wolnymi terminami. Stary wpis znika z kalendarza dopiero, gdy wybierzesz nowy termin. Nic nie wysyła bez potwierdzenia.",
   create_event:
-    "PROPONUJE nowe wydarzenie, także cykliczne (pole repeat, np. we wtorki i czwartki). Nic nie zapisuje: użytkownik musi potwierdzić. Gości (guests) dodawaj tylko na prośbę użytkownika: Google wyśle im zaproszenie. Bez konta i kalendarza: konto ostatnio użyte w rozmowie albo pierwsze (widać je w propozycji). Bez długości: 60 minut.",
+    "PROPONUJE nowe wydarzenie, także cykliczne (pole repeat, np. we wtorki i czwartki). Nic nie zapisuje: użytkownik musi potwierdzić. Gości (guests) dodawaj tylko na prośbę użytkownika: Google lub Outlook wyśle im zaproszenie. Bez konta i kalendarza: konto ostatnio użyte w rozmowie albo pierwsze (widać je w propozycji). Bez długości: 60 minut.",
   update_event:
-    "PROPONUJE zmianę godziny, długości albo tytułu wydarzenia albo dopisanie gości (addGuests: „dodaj anna@firma.pl do spotkania o 15”, Google wyśle im zaproszenie). Nic nie zapisuje: użytkownik musi potwierdzić.",
+    "PROPONUJE zmianę godziny, długości albo tytułu wydarzenia albo dopisanie gości (addGuests: „dodaj anna@firma.pl do spotkania o 15”, Google lub Outlook wyśle im zaproszenie). Nic nie zapisuje: użytkownik musi potwierdzić.",
   delete_event:
     "PROPONUJE usunięcie wydarzenia. Nic nie usuwa: użytkownik musi potwierdzić dwa razy. Wydarzenie cykliczne (oznaczone „cykliczne”) wymaga pola scope: najpierw zapytaj, czy usunąć tylko to wystąpienie, to i następne, czy całą serię.",
   create_reply_draft:
@@ -746,7 +746,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
         ...(guests.length ? { guests: guests.join(",") } : {}),
       },
       summary,
-      guests.length ? `Google wyśle zaproszenie do: ${guests.join(", ")}.` : null,
+      guests.length ? `${brand(t.account)} wyśle zaproszenie do: ${guests.join(", ")}.` : null,
     );
   },
 
@@ -779,8 +779,12 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     if (!parts.length) return err("Nic by się nie zmieniło.");
     const summary = `Zmienić „${current.title}” (${plRange(current.start, current.end, current.allDay)}): ${parts.join(", ")}`;
     const warning = [
-      guests.length ? `Google wyśle zaproszenie do: ${guests.join(", ")}.` : null,
-      current.guestCount && (timeChanged || (i.title && i.title !== current.title)) ? "To spotkanie ma gości. Nie dostaną powiadomienia o zmianie." : null,
+      guests.length ? `${brand(account)} wyśle zaproszenie do: ${guests.join(", ")}.` : null,
+      current.guestCount && (timeChanged || (i.title && i.title !== current.title))
+        ? account.provider === "microsoft"
+          ? "To spotkanie ma gości. Outlook wyśle im powiadomienie o zmianie."
+          : "To spotkanie ma gości. Nie dostaną powiadomienia o zmianie."
+        : null,
     ]
       .filter(Boolean)
       .join(" ") || null;
@@ -813,7 +817,11 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     });
     if (!current) return err("To wydarzenie już nie istnieje.");
     const when = plRange(current.start, current.end, current.allDay);
-    const warning = current.guestCount ? "To spotkanie ma gości. Nie dostaną powiadomienia." : null;
+    const warning = current.guestCount
+      ? account.provider === "microsoft"
+        ? "To spotkanie ma gości. Jeśli je organizujesz, Outlook wyśle im odwołanie."
+        : "To spotkanie ma gości. Nie dostaną powiadomienia."
+      : null;
     // Wydarzenie główne serii (bez rozwinięcia na wystąpienia) traktujemy jak całą serię.
     const seriesId = current.recurringEventId ?? (current.recurrence ? current.id : null);
     if (!seriesId) {
@@ -843,7 +851,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     const loaded = await loadMail(ctx, m);
     if ("content" in loaded) return loaded;
     const { account, msg } = loaded;
-    if (!account.grantedScopes.includes(SCOPE.gmailCompose)) {
+    if (!hasFeature(account, "compose")) {
       return err(`Konto „${account.label}” nie ma jeszcze uprawnienia do wersji roboczych. Powiedz użytkownikowi, żeby w ustawieniach, w części Konta, przy „wersje robocze odpowiedzi” dotknął „Włącz”.`);
     }
     const to = msg.replyTo ? parseFrom(msg.replyTo).address : msg.from.address;
@@ -856,7 +864,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
       account.id,
       { threadId: m.threadId, to, subject: msg.subject, inReplyTo: msg.messageIdHeader, references: msg.references, body: i.body },
       summary,
-      "Nic nie zostanie wysłane. Wersja robocza pojawi się w Gmailu, a wysłać możesz tylko Ty.",
+      `Nic nie zostanie wysłane. Wersja robocza pojawi się w ${account.provider === "microsoft" ? "Outlooku" : "Gmailu"}, a wysłać możesz tylko Ty.`,
     );
   },
 
@@ -959,7 +967,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     if (typeof m === "string") return err(m);
     const account = accountById(ctx, m.accountId);
     if (!account) return err("To konto nie jest już podłączone.");
-    if (!account.grantedScopes.includes(SCOPE.gmailModify)) {
+    if (!hasFeature(account, "modify")) {
       return err(`Konto „${account.label}” nie ma jeszcze uprawnienia do kosza. Powiedz użytkownikowi, żeby w ustawieniach, w części Konta, przy „przenoszenie maili do kosza” dotknął „Włącz”.`);
     }
     const loaded = await loadMail(ctx, m);
@@ -971,10 +979,15 @@ const handlers: { [N in ToolName]: Handler<N> } = {
       account.id,
       { threadId: m.threadId },
       `Do kosza: „${msg.subject}” od ${msg.from.name || msg.from.address}`,
-      "Przez 30 dni możesz go przywrócić z kosza w Gmailu.",
+      account.provider === "microsoft" ? "Możesz go przywrócić z „Elementów usuniętych” w Outlooku." : "Przez 30 dni możesz go przywrócić z kosza w Gmailu.",
     );
   },
 };
+
+/** Kto wyśle zaproszenia gościom: dostawca kalendarza konta. */
+function brand(account: Pick<AccountRecord, "provider">): string {
+  return account.provider === "microsoft" ? "Outlook" : "Google";
+}
 
 /** Nadawca do odczytania na głos. */
 function senderOf(from: { name: string; address: string }): string {
@@ -993,7 +1006,10 @@ export async function runTool(ctx: ToolContext, name: string, input: unknown): P
   try {
     return await (handlers[n] as Handler<ToolName>)(ctx, parsed.data as never);
   } catch (e) {
-    if (e instanceof ProviderApiError) return err(`Google odpowiedziało błędem ${e.status}. Spróbuj później.`);
+    if (e instanceof ProviderApiError) {
+      if (e.api === "calendar-recurrence") return err("Outlook nie obsługuje takiej reguły powtarzania. Zaproponuj prostszą (codziennie, co tydzień w wybrane dni, co miesiąc lub co rok).");
+      return err(`${e.provider === "microsoft" ? "Microsoft" : "Google"} odpowiedziało błędem ${e.status}. Spróbuj później.`);
+    }
     throw e;
   }
 }

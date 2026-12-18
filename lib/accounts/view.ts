@@ -1,10 +1,11 @@
 import type { AccountRecord } from "../store/types";
-import { missingScopes, optionalMissing } from "./connect";
+import { accountMissing, accountOptionalMissing } from "./features";
 
 /** Konto bez tokenu: tylko to, co potrzebne w interfejsie. */
 export function accountView(a: AccountRecord) {
   return {
     id: a.id,
+    provider: a.provider ?? "google",
     email: a.email,
     label: a.label,
     color: a.color,
@@ -12,8 +13,8 @@ export function accountView(a: AccountRecord) {
     gmailLabels: a.gmailLabels,
     metadataOnly: a.metadataOnly,
     status: a.status,
-    missingScopes: missingScopes(a.grantedScopes),
-    optionalMissing: optionalMissing(a.grantedScopes),
+    missingScopes: accountMissing(a),
+    optionalMissing: accountOptionalMissing(a),
   };
 }
 export type AccountView = ReturnType<typeof accountView>;
