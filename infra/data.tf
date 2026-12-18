@@ -12,7 +12,7 @@ resource "google_firestore_database" "default" {
 
 # Polityki TTL: Firestore sam kasuje dokumenty po dacie w polu expireAt.
 locals {
-  ttl_collections = ["sessions", "runs", "briefs", "pendingActions", "conversations", "rateLimits", "notices", "meetings", "meetingIndex"]
+  ttl_collections = ["sessions", "runs", "briefs", "pendingActions", "conversations", "rateLimits", "notices", "meetings", "meetingIndex", "registrations", "usage"]
 }
 
 resource "google_firestore_field" "ttl" {
@@ -80,7 +80,8 @@ resource "google_kms_crypto_key_iam_member" "runtime_kms" {
 # Terraform tworzy sekrety z wartością zastępczą. Prawdziwe wartości dodajesz
 # poleceniem `npm run secrets:set`, więc nigdy nie trafiają do stanu Terraformu.
 locals {
-  secrets = ["google-oauth-client-secret", "anthropic-api-key", "speechify-api-key", "vapid-private-key"]
+  # turnstile-secret-key: formularz rejestracji (Cloudflare Turnstile). PLACEHOLDER = wnioski nieprzyjmowane.
+  secrets = ["google-oauth-client-secret", "anthropic-api-key", "speechify-api-key", "vapid-private-key", "turnstile-secret-key"]
 }
 
 resource "google_secret_manager_secret" "s" {

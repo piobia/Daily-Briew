@@ -42,6 +42,9 @@ const schema = z.object({
    * do czasu migracji (npm run migrate:users). Nowa, pusta baza (test): users.
    */
   DATA_LAYOUT_DEFAULT: z.enum(["legacy", "users"]).default("legacy"),
+  /** Cloudflare Turnstile przy formularzu rejestracji: klucz witryny (jawny) i klucz tajny (Secret Manager). */
+  TURNSTILE_SITE_KEY: z.string().trim().default(""),
+  TURNSTILE_SECRET_KEY: z.string().trim().default(""),
 });
 
 export type AppConfig = {
@@ -70,6 +73,8 @@ export type AppConfig = {
   audioBucket: string;
   appEnv: "production" | "test";
   dataLayoutDefault: "legacy" | "users";
+  /** null = Turnstile nieustawiony (formularz rejestracji nie przyjmuje wniosków, poza pracą lokalną). */
+  turnstile: { siteKey: string; secretKey: string } | null;
   isDev: boolean;
 };
 
@@ -107,9 +112,21 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     audioBucket: e.AUDIO_BUCKET || (e.GCP_PROJECT_ID ? `${e.GCP_PROJECT_ID}-brief-audio` : ""),
     appEnv: e.APP_ENV,
     dataLayoutDefault: e.DATA_LAYOUT_DEFAULT,
+    turnstile:
+      e.TURNSTILE_SITE_KEY && e.TURNSTILE_SECRET_KEY && e.TURNSTILE_SECRET_KEY !== "PLACEHOLDER"
+        ? { siteKey: e.TURNSTILE_SITE_KEY, secretKey: e.TURNSTILE_SECRET_KEY }
+        : e.APP_ENV === "test"
+          ? TURNSTILE_TEST_KEYS
+          : null,
     isDev: env.NODE_ENV === "development",
   };
 }
+
+/**
+ * Publiczne klucze testowe Cloudflare (zawsze „przechodzi”), z dokumentacji Turnstile. Tylko wersja testowa
+ * bez własnych kluczy: pozwala sprawdzić formularz bez zakładania konta w Cloudflare.
+ */
+export const TURNSTILE_TEST_KEYS = { siteKey: "1x00000000000000000000AA", secretKey: "1x0000000000000000000000000000000AA" };
 
 /** Klucze VAPID z sekretu. PLACEHOLDER albo niepoprawny JSON = powiadomienia wyłączone. */
 export function parseVapid(raw: string): { publicKey: string; privateKey: string } | null {

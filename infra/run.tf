@@ -96,6 +96,20 @@ resource "google_cloud_run_v2_service" "brief" {
         value = google_storage_bucket.audio.name
       }
       env {
+        # Formularz rejestracji: klucz witryny Turnstile (jawny) i klucz tajny z Secret Managera.
+        name  = "TURNSTILE_SITE_KEY"
+        value = var.turnstile_site_key
+      }
+      env {
+        name = "TURNSTILE_SECRET_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.s["turnstile-secret-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
         # Etap 4: klucze Web Push jako JSON {publicKey, privateKey}. PLACEHOLDER = powiadomienia wyłączone.
         name = "VAPID_KEYS"
         value_source {

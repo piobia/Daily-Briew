@@ -13,6 +13,14 @@ import {
   type MeetingIndexStore,
   type UserRecord,
   type UserStore,
+  type RegistrationConfig,
+  type RegistrationConfigStore,
+  type RegistrationRecord,
+  type RegistrationStore,
+  type UsageKind,
+  type UsageRecord,
+  type UsageStore,
+  emptyUsage,
   type PushStore,
   type RateLimitStore,
   type MeetingRecord,
@@ -82,6 +90,11 @@ export class MemoryPasskeyStore implements GlobalPasskeyStore {
   }
   async listFor(uid: string, includeLegacy: boolean) {
     return (await this.list()).filter((p) => p.uid === uid || (includeLegacy && !p.uid));
+  }
+  async deleteFor(uid: string) {
+    let n = 0;
+    for (const [id, p] of this.data) if (p.uid === uid && this.data.delete(id)) n++;
+    return n;
   }
 }
 
@@ -316,6 +329,58 @@ export class MemoryUserStore implements UserStore {
   async put(rec: UserRecord) {
     this.data.set(rec.id, structuredClone(rec));
   }
+  async update(id: string, patch: Partial<UserRecord>) {
+    const r = this.data.get(id);
+    if (r) this.data.set(id, structuredClone({ ...r, ...patch, id }));
+  }
+  /** Przestrzeń danych w pamięci kasuje memoryHub (onDelete). */
+  onDelete: ((id: string) => void) | null = null;
+  async deleteAll(id: string) {
+    this.data.delete(id);
+    this.onDelete?.(id);
+  }
+}
+
+export class MemoryRegistrationStore implements RegistrationStore {
+  readonly data = new Map<string, RegistrationRecord>();
+  async list() {
+    return [...this.data.values()].map((r) => structuredClone(r)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+  async get(id: string) {
+    const r = this.data.get(id);
+    return r ? structuredClone(r) : null;
+  }
+  async create(rec: RegistrationRecord) {
+    if (this.data.has(rec.id)) return false;
+    this.data.set(rec.id, structuredClone(rec));
+    return true;
+  }
+  async delete(id: string) {
+    this.data.delete(id);
+  }
+}
+
+export class MemoryRegistrationConfigStore implements RegistrationConfigStore {
+  value: RegistrationConfig | null = null;
+  async get() {
+    return this.value ? { ...this.value } : null;
+  }
+  async put(c: RegistrationConfig) {
+    this.value = { ...c };
+  }
+}
+
+export class MemoryUsageStore implements UsageStore {
+  readonly data = new Map<string, UsageRecord>();
+  async get(uid: string, day: string) {
+    return { ...emptyUsage(), ...this.data.get(`${uid}_${day}`) };
+  }
+  async add(uid: string, day: string, kind: UsageKind, amount: number) {
+    const cur = await this.get(uid, day);
+    cur[kind] += amount;
+    this.data.set(`${uid}_${day}`, cur);
+    return { ...cur };
+  }
 }
 
 export class MemoryMeetingIndexStore implements MeetingIndexStore {
@@ -346,6 +411,9 @@ export function memoryGlobalStores(): GlobalStores {
     users: new MemoryUserStore(),
     meetingIndex: new MemoryMeetingIndexStore(),
     layout: new MemoryLayoutStore(),
+    registrations: new MemoryRegistrationStore(),
+    registrationConfig: new MemoryRegistrationConfigStore(),
+    usage: new MemoryUsageStore(),
   };
 }
 
@@ -354,6 +422,7 @@ export function memoryHub(defaultLayout: DataLayout = "users"): DataHub & { spac
   const global = memoryGlobalStores();
   const spaces = new Map<string, Stores>();
   const legacy: Stores = { ...memoryStores(), sessions: global.sessions, limits: global.limits, passkeys: global.passkeys };
+  (global.users as MemoryUserStore).onDelete = (id) => spaces.delete(id);
   const hub = layeredHub(global, { defaultLayout, layoutCacheMs: 0 }, (uid, layout, user) => {
     if (layout === "legacy") return legacy;
     let s = spaces.get(uid);
@@ -379,6 +448,9 @@ export function singleSpaceHub(stores: Stores): DataHub {
     users,
     meetingIndex: new MemoryMeetingIndexStore(),
     layout: new MemoryLayoutStore(),
+    registrations: new MemoryRegistrationStore(),
+    registrationConfig: new MemoryRegistrationConfigStore(),
+    usage: new MemoryUsageStore(),
   };
   return {
     global,

@@ -75,3 +75,9 @@ variable "test_google_oauth_client_id" {
   default     = ""
   description = "Client ID osobnego klienta OAuth dla środowiska testowego. Puste = bez środowiska testowego."
 }
+
+variable "turnstile_site_key" {
+  type        = string
+  default     = ""
+  description = "Klucz witryny Cloudflare Turnstile dla formularza rejestracji (jawny). Pusty = wnioski nieprzyjmowane na produkcji."
+}

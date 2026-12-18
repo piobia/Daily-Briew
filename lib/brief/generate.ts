@@ -11,6 +11,7 @@ import { buildInput, buildUserPrompt, SYSTEM_PROMPT } from "./input";
 import { generateWithRetry, type ModelCall } from "./model";
 import type { BriefRecord } from "./types";
 import { generateAudio, type AudioDeps } from "../audio/generate";
+import type { Quota } from "../quota";
 
 /** Dłużej niż limit żądania Cloud Run (300 s): po tym czasie poprzednia próba na pewno nie żyje. */
 export const LEASE_MS = 6 * 60_000;
@@ -95,6 +96,8 @@ export type GenerateDeps = {
   push?: PushSender | null;
   /** Speechify + Cloud Storage; null = bez nagrania (aplikacja czyta głosem przeglądarki). */
   audio?: AudioDeps | null;
+  /** Dzienne limity konta (briefy, minuty nagrań). Brak = bez limitów. */
+  quota?: Quota | null;
   now?: () => Date;
 };
 
@@ -111,6 +114,13 @@ export async function runGeneration(deps: GenerateDeps, runId: string): Promise<
     return existing && existing.status === "generating" ? "busy" : "skipped";
   }
   const { stores } = deps;
+  // Dzienny limit briefów: liczony raz na przebieg (przy pierwszej próbie, nie przy ponowieniach z kolejki).
+  if (deps.quota && run.attempts <= 1 && !(await deps.quota.take("briefs", 1))) {
+    await stores.runs.update(run.id, { status: "failed", leaseUntil: null, error: "daily-limit", updatedAt: now() });
+    await stores.briefs.update(run.briefId, { status: "failed", error: "daily-limit" });
+    log("INFO", "brief.daily-limit", { runId: run.id });
+    return "failed";
+  }
   await stores.briefs.update(run.briefId, { status: "generating" });
   try {
     const brief = await stores.briefs.get(run.briefId);
@@ -182,7 +192,7 @@ export async function runGeneration(deps: GenerateDeps, runId: string): Promise<
     await Promise.all(accounts.map((a) => stores.accounts.update(a.id, { lastBriefAt: doneAt })));
     // Nagranie po zapisaniu tekstu: brief jest już widoczny, a powiadomienie przychodzi z gotowym audio.
     if (deps.audio && settings.audioEnabled) {
-      await generateAudio(stores, deps.audio, run.briefId, settings.voiceId).catch((err) => log("WARNING", "audio.error", errorFields(err)));
+      await generateAudio(stores, deps.audio, run.briefId, settings.voiceId, "pl", deps.quota).catch((err) => log("WARNING", "audio.error", errorFields(err)));
     }
     // Powiadomienie tylko dla briefów z harmonogramu: przy „Brief teraz” i tak patrzysz na ekran.
     if (brief.trigger === "slot" && deps.push) {

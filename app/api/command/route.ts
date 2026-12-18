@@ -3,6 +3,8 @@ import { z } from "zod";
 import { MAX_COMMAND_CHARS, runCommand } from "@/lib/commands/run";
 import { commandDeps } from "@/lib/deps";
 import { jsonError, requireSession } from "@/lib/guard";
+import { quotaFor } from "@/lib/quota";
+import { getHub } from "@/lib/store";
 import { errorFields, log } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +41,7 @@ export async function POST(req: NextRequest) {
   if (!deps) return jsonError(409, "model-not-configured");
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError(400, "bad-request");
+  if (!(await quotaFor(getHub().global, g.uid).take("questions", 1))) return jsonError(429, "daily-limit");
   const started = Date.now();
   const cold = !served;
   served = true;

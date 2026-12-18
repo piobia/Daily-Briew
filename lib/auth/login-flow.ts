@@ -11,8 +11,8 @@ export function redirectUri(cfg: AppConfig) {
 }
 
 /** Krok 1: nowa wstępna sesja z `state`, `nonce` i weryfikatorem PKCE, potem przekierowanie do Google. */
-export async function startLogin(store: SessionStore, cfg: AppConfig, now = new Date()) {
-  const oauth = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), purpose: "login" as const, createdAt: now };
+export async function startLogin(store: SessionStore, cfg: AppConfig, now = new Date(), verify: { uid: string; tokenHash: string } | null = null) {
+  const oauth = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), purpose: "login" as const, verify, createdAt: now };
   const s = await createSession(store, cfg, { stage: "pre", oauth }, now);
   const url = buildAuthUrl({
     clientId: cfg.googleClientId,
@@ -26,9 +26,13 @@ export async function startLogin(store: SessionStore, cfg: AppConfig, now = new 
   return { cookieId: s.id, url };
 }
 
+/** Dlaczego konto Google nie może wejść: brak konta, konto zablokowane, konto czeka na link z maila. */
+export type DenyReason = "none" | "blocked" | "invited";
+export type UserForResult = { uid: string; requirePasskey: boolean } | { denied: DenyReason } | null;
+
 export type FinishResult =
   | { kind: "ok"; cookieId: string; full: boolean }
-  | { kind: "forbidden" }
+  | { kind: "forbidden"; reason?: DenyReason }
   | { kind: "invalid"; reason: string };
 
 /**
@@ -40,8 +44,11 @@ export async function finishLogin(
     store: SessionStore;
     cfg: AppConfig;
     google: GoogleOAuth;
-    /** Do kogo należy potwierdzony adres i czy ten użytkownik wymaga passkeya. null = brak dostępu. */
-    userFor?: (email: string) => Promise<{ uid: string; requirePasskey: boolean } | null>;
+    /**
+     * Do kogo należy potwierdzony adres i czy ten użytkownik wymaga passkeya. null/denied = brak dostępu.
+     * verify: link weryfikacyjny z maila (zaakceptowany wniosek o konto), jeśli logowanie od niego się zaczęło.
+     */
+    userFor?: (email: string, verify: { uid: string; tokenHash: string } | null) => Promise<UserForResult>;
   },
   input: { hash: string; session: SessionRecord; code: string | null; state: string | null },
   now = new Date(),
@@ -65,18 +72,18 @@ export async function finishLogin(
     await store.delete(hash);
     return { kind: "invalid", reason: "nonce" };
   }
-  // Wersja testowa: osoby testowe dodane przez właściciela nie są na liście dozwolonych, więc o dostępie
-  // decyduje wtedy userFor (adres musi należeć do istniejącego użytkownika). Produkcja: tylko lista.
-  const listed = isAllowed(claims.email, cfg.allowedEmails) || (cfg.appEnv === "test" && !!deps.userFor);
+  // O dostępie decyduje userFor (konto musi istnieć i być aktywne; właściciel = adresy z listy).
+  // Bez userFor (stare wywołania) tylko lista dozwolonych.
+  const listed = isAllowed(claims.email, cfg.allowedEmails) || !!deps.userFor;
   if (claims.email_verified !== true || !listed) {
     await store.delete(hash);
     return { kind: "forbidden" };
   }
   const email = claims.email!.toLowerCase();
-  const user = deps.userFor ? await deps.userFor(email) : { uid: null, requirePasskey: true };
-  if (!user) {
+  const user = deps.userFor ? await deps.userFor(email, session.oauth.verify ?? null) : { uid: null, requirePasskey: true };
+  if (!user || "denied" in user) {
     await store.delete(hash);
-    return { kind: "forbidden" };
+    return { kind: "forbidden", reason: user && "denied" in user ? user.denied : "none" };
   }
   // Bez wymogu passkeya samo Google (allowlista + zweryfikowany adres) daje pełną sesję.
   const full = user.requirePasskey === false;

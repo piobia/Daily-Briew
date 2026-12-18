@@ -8,6 +8,8 @@ export type OAuthPending = {
   verifier: string;
   /** login = logowanie do aplikacji, connect = podłączenie konta danych (Gmail, Kalendarz). */
   purpose: "login" | "connect";
+  /** Logowanie z linku weryfikacyjnego (zaakceptowany wniosek o konto): skrót tokenu z linku. */
+  verify?: { uid: string; tokenHash: string } | null;
   createdAt: Date;
 };
 
@@ -277,18 +279,82 @@ export type UserRecord = {
   /** Flagi funkcji. pers = pełna wersja aplikacji (dziś tylko właściciel). */
   features: { pers: boolean };
   createdAt: Date;
+  /**
+   * Stan konta (zakładanie kont przez innych). Brak = aktywne (właściciel, osoby testowe, konta sprzed zmiany).
+   * invited = wniosek zaakceptowany, czeka na kliknięcie linku z maila; blocked = zablokowane przez właściciela.
+   */
+  status?: UserStatus;
+  /** Dane z formularza rejestracji (tylko konta założone przez formularz). */
+  profile?: UserProfile | null;
+  /** Które wersje polityki prywatności i regulaminu osoba zaakceptowała i kiedy. */
+  consents?: Consents | null;
+  /** Link weryfikacyjny po akceptacji wniosku: tylko skrót tokenu i termin ważności. */
+  verify?: { tokenHash: string; expireAt: Date } | null;
+  verifiedAt?: Date | null;
+  blockedAt?: Date | null;
+  /** Ostatnia aktywność (zapisywana najwyżej raz na godzinę). */
+  lastActiveAt?: Date | null;
 };
+
+export type UserStatus = "active" | "invited" | "blocked";
+export type UserProfile = { firstName: string; lastName: string; phone: string | null; company: string | null };
+export type Consents = { privacyVersion: string; termsVersion: string; at: Date };
 
 export interface UserStore {
   get(id: string): Promise<UserRecord | null>;
   findByEmail(email: string): Promise<UserRecord | null>;
   list(): Promise<UserRecord[]>;
   put(rec: UserRecord): Promise<void>;
+  update(id: string, patch: Partial<UserRecord>): Promise<void>;
+  /** Usuwa użytkownika razem z całą jego przestrzenią danych (users/{id}/…). */
+  deleteAll(id: string): Promise<void>;
+}
+
+/** Wniosek o konto z formularza. Id = skrót adresu (jeden otwarty wniosek na adres). */
+export type RegistrationRecord = {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  company: string | null;
+  purpose: string | null;
+  consents: Consents;
+  createdAt: Date;
+  /** Nierozpatrzony wniosek znika sam po tym terminie (pole TTL). */
+  expireAt: Date;
+};
+
+export interface RegistrationStore {
+  list(): Promise<RegistrationRecord[]>;
+  get(id: string): Promise<RegistrationRecord | null>;
+  /** false, gdy wniosek z tym id już jest. */
+  create(rec: RegistrationRecord): Promise<boolean>;
+  delete(id: string): Promise<void>;
+}
+
+/** Ustawienia zakładania kont (meta/registration), zmienia je tylko właściciel. */
+export type RegistrationConfig = { open: boolean; maxUsers: number };
+export interface RegistrationConfigStore {
+  get(): Promise<RegistrationConfig | null>;
+  put(c: RegistrationConfig): Promise<void>;
+}
+
+/** Dzienne zużycie jednego użytkownika (usage/{uid}_{dzień}). Same liczby, bez treści. */
+export type UsageKind = "briefs" | "audioSeconds" | "questions";
+export type UsageRecord = Record<UsageKind, number>;
+export const emptyUsage = (): UsageRecord => ({ briefs: 0, audioSeconds: 0, questions: 0 });
+export interface UsageStore {
+  get(uid: string, day: string): Promise<UsageRecord>;
+  /** Dolicza `amount` i zwraca stan po doliczeniu. */
+  add(uid: string, day: string, kind: UsageKind, amount: number, expireAt: Date): Promise<UsageRecord>;
 }
 
 /** Passkeye leżą we wspólnej kolekcji (logowanie samym passkeyem nie zna jeszcze użytkownika). */
 export interface GlobalPasskeyStore extends PasskeyStore {
   listFor(uid: string, includeLegacy: boolean): Promise<PasskeyRecord[]>;
+  /** Usunięcie konta: wszystkie passkeye tego użytkownika. */
+  deleteFor(uid: string): Promise<number>;
 }
 
 /** Skrót tokenu z linku do spotkania → użytkownik, do którego należy prośba (strona publiczna). */
@@ -312,6 +378,9 @@ export type GlobalStores = {
   users: UserStore;
   meetingIndex: MeetingIndexStore;
   layout: LayoutStore;
+  registrations: RegistrationStore;
+  registrationConfig: RegistrationConfigStore;
+  usage: UsageStore;
 };
 
 /**

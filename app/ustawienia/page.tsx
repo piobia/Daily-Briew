@@ -17,7 +17,8 @@ const i = (d: string) => (
 
 export default async function SettingsPage() {
   const { uid } = await requireFullSession();
-  const testOwner = getConfig().appEnv === "test" && uid === OWNER_ID;
+  const owner = uid === OWNER_ID;
+  const testOwner = getConfig().appEnv === "test" && owner;
   return (
     <div className="space-y-6">
       <PageTitle>Ustawienia</PageTitle>
@@ -32,6 +33,8 @@ export default async function SettingsPage() {
         <nav aria-label="Bezpieczeństwo i dane" className="divide-y divide-slate-200 overflow-hidden rounded-3xl border border-slate-200/80 bg-white/80 shadow-sm backdrop-blur dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900/70">
           <SettingsLink href="/bezpieczenstwo" title="Bezpieczeństwo" text="Klucze dostępu i logowanie odciskiem palca lub PIN-em" icon={i("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z")} />
           <SettingsLink href="/podglad" title="Podgląd danych" text="Co aplikacja czyta z poczty i kalendarza" icon={i("M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z")} />
+          <SettingsLink href="/ustawienia/moje-dane" title="Moje dane" text={owner ? "Pobierz wszystkie swoje dane" : "Profil, dzisiejsze limity, pobranie danych, usunięcie konta"} icon={i("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3")} />
+          {owner && <SettingsLink href="/ustawienia/uzytkownicy" title="Użytkownicy" text="Wnioski o konto, konta innych osób, blokowanie" icon={i("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm10-3v6m3-3h-6")} />}
         </nav>
       </div>
       {testOwner && <TestUsers />}
@@ -40,7 +43,8 @@ export default async function SettingsPage() {
       </div>
       <WipeAll />
       <p className="text-center text-sm">
-        <a href="/prywatnosc" className="text-slate-500 underline">Polityka prywatności</a>
+        <a href="/prywatnosc" className="text-slate-500 underline">Polityka prywatności</a> ·{" "}
+        <a href="/regulamin" className="text-slate-500 underline">Regulamin</a>
       </p>
     </div>
   );

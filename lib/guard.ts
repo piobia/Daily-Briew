@@ -7,7 +7,8 @@ import { loadSession, SESSION_COOKIE, touchSession } from "./session";
 import { getHub } from "./store";
 import { NoUserSpaceError } from "./store/hub";
 import type { DataHub, SessionRecord, Stage, Stores } from "./store/types";
-import { resolveUid } from "./users";
+import { isActive } from "./registration";
+import { OWNER_ID, resolveUid } from "./users";
 
 /**
  * uid: użytkownik z sesji (pusty tylko na etapie „pre”, czyli przed potwierdzeniem tożsamości).
@@ -70,6 +71,13 @@ export async function storesForSession(
   if (session.stage === "pre") return { uid: null, stores: preStores(hub) };
   const uid = await resolveUid(hub.global, cfg, session);
   if (!uid) return null;
+  // Konto zablokowane, usunięte albo jeszcze niepotwierdzone: odmowa przy każdym żądaniu, nie tylko przy logowaniu.
+  if (uid !== OWNER_ID) {
+    const user = await hub.global.users.get(uid);
+    if (!isActive(user)) return null;
+    const last = user!.lastActiveAt?.getTime() ?? 0;
+    if (Date.now() - last > 3600_000) await hub.global.users.update(uid, { lastActiveAt: new Date() });
+  }
   if (session.uid !== uid) {
     await hub.global.sessions.update(hash, { uid });
     session.uid = uid;

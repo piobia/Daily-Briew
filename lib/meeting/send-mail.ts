@@ -9,6 +9,10 @@ import type { OpenedAccount } from "../providers/types";
  * cancel_request, cancel_meeting, remind_meeting) z treścią z szablonu albo poprawioną przez
  * użytkownika na ekranie przed potwierdzeniem. Test no-email-send pilnuje,
  * żeby wysyłka nie pojawiła się w innym pliku.
+ *
+ * Drugi wyjątek (decyzja Piotra z 2026-12-18, zakładanie kont): po kliknięciu „Akceptuj” / „Odrzuć”
+ * w panelu Użytkownicy aplikacja wysyła ze skrzynki właściciela mail do osoby, która złożyła wniosek
+ * (sendAccountMail, wołane wyłącznie z lib/registration/mail.ts, treść z szablonu).
  */
 
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
@@ -75,4 +79,12 @@ export async function sendMeetingMail(account: OpenedAccount, p: { to: string; s
     body: mixedMime(p, file),
   });
   if (!res.ok) throw new GoogleApiError(res.status, "gmail-meeting-mail");
+}
+
+/** Mail o wniosku o konto (akceptacja z linkiem weryfikacyjnym albo odmowa). Tylko z lib/registration/mail.ts. */
+export async function sendAccountMail(account: OpenedAccount, p: { to: string; subject: string; body: string }): Promise<void> {
+  const cred = credentialsOf(account);
+  if (account.provider !== "google" || !cred) throw new Error("send-unsupported");
+  const raw = Buffer.from(plainMime(p), "utf8").toString("base64url");
+  await googleWrite(cred.fetcher, cred.token, "POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "gmail-account-mail", { raw });
 }

@@ -9,3 +9,6 @@ billing_account_id = "000000-000000-000000"
 monthly_budget     = 30
 # Etap 0 planu wielu użytkowników: środowisko testowe (osobny klient OAuth). Puste = bez testu.
 test_google_oauth_client_id = ""
+
+# Formularz rejestracji (Cloudflare Turnstile): klucz witryny. Klucz tajny: npm run secrets:set -- turnstile-secret-key
+# turnstile_site_key = "0x4AAAA..."

@@ -7,6 +7,7 @@ import { errorFields, log } from "@/lib/log";
 import { checkServiceToken } from "@/lib/security/oidc";
 import { getHub } from "@/lib/store";
 import { NoUserSpaceError } from "@/lib/store/hub";
+import { isActive } from "@/lib/registration";
 import { ensureOwner } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest) {
   let stores;
   try {
     const uid = parsed.data.uid ?? (await ensureOwner(hub.global, cfg)).id;
+    if (!isActive(await hub.global.users.get(uid))) throw new NoUserSpaceError();
     stores = await hub.forUser(uid);
   } catch (err) {
     if (err instanceof NoUserSpaceError) {

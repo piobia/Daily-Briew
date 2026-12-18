@@ -67,11 +67,11 @@ describe("logowanie Google", () => {
     expect(await store.get(hash)).toBeNull();
   });
 
-  it("bez wymogu passkeya allowlista nadal obowiązuje", async () => {
+  it("adres bez konta: userFor odmawia, sesja znika", async () => {
     const session = (await store.get(hash))!;
     const google = fakeGoogle((nonce) => ({ email: "intruz@gmail.com", email_verified: true, nonce }));
     google.nonce = session.oauth!.nonce;
-    const r = await finishLogin({ store, cfg, google, userFor: async () => ({ uid: "u1", requirePasskey: false }) }, { hash, session, code: "kod", state: session.oauth!.state });
+    const r = await finishLogin({ store, cfg, google, userFor: async () => ({ denied: "none" }) }, { hash, session, code: "kod", state: session.oauth!.state });
     expect(r.kind).toBe("forbidden");
     expect(store.data.size).toBe(0);
   });

@@ -1,6 +1,6 @@
 import { Firestore } from "@google-cloud/firestore";
 import { describe, expect, it } from "vitest";
-import { firestoreStores } from "@/lib/store/firestore";
+import { firestoreGlobalStores, firestoreStores } from "@/lib/store/firestore";
 import { DEFAULT_SETTINGS } from "@/lib/store/types";
 
 /** Uruchamiane przez `npm run test:emulator` (emulator Firestore). */
@@ -187,5 +187,54 @@ describe.skipIf(!enabled)("Firestore: oczekujące akcje i rozmowy (etap 6)", () 
     const c = await stores.conversations.get("c1");
     expect(c?.actionIds).toEqual(["x1"]);
     expect(c?.expireAt).toBeInstanceOf(Date);
+  });
+});
+
+describe.skipIf(!enabled)("Firestore: zakładanie kont i limity", () => {
+  const db = new Firestore({ projectId: "demo-brief", ignoreUndefinedProperties: true });
+  const global = firestoreGlobalStores(db);
+  const now = new Date("2026-12-18T08:00:00Z");
+
+  it("wnioski: create jest jednorazowe, lista po dacie, usunięcie", async () => {
+    const rec = {
+      id: "r1",
+      email: "jan@gmail.com",
+      firstName: "Jan",
+      lastName: "K",
+      phone: null,
+      company: null,
+      purpose: null,
+      consents: { privacyVersion: "v", termsVersion: "v", at: now },
+      createdAt: now,
+      expireAt: new Date(now.getTime() + 1000),
+    };
+    expect(await global.registrations.create(rec)).toBe(true);
+    expect(await global.registrations.create(rec)).toBe(false);
+    const [got] = await global.registrations.list();
+    expect(got.consents.at).toBeInstanceOf(Date);
+    await global.registrations.delete("r1");
+    expect(await global.registrations.get("r1")).toBeNull();
+  });
+
+  it("ustawienia rejestracji i dzienne liczniki", async () => {
+    expect(await global.registrationConfig.get()).toBeNull();
+    await global.registrationConfig.put({ open: true, maxUsers: 7 });
+    expect(await global.registrationConfig.get()).toEqual({ open: true, maxUsers: 7 });
+    expect(await global.usage.get("u1", "2026-12-18")).toEqual({ briefs: 0, audioSeconds: 0, questions: 0 });
+    await Promise.all([global.usage.add("u1", "2026-12-18", "questions", 1, now), global.usage.add("u1", "2026-12-18", "questions", 1, now)]);
+    expect((await global.usage.get("u1", "2026-12-18")).questions).toBe(2);
+  });
+
+  it("użytkownik: update i usunięcie całej przestrzeni; passkeye użytkownika", async () => {
+    await global.users.put({ id: "u_del", emails: ["a@b.pl"], role: "user", features: { pers: false }, createdAt: now });
+    await global.users.update("u_del", { status: "blocked", blockedAt: now });
+    expect((await global.users.get("u_del"))?.status).toBe("blocked");
+    await db.collection("users").doc("u_del").collection("notes").doc("n1").set({ text: "x" });
+    await global.users.deleteAll("u_del");
+    expect(await global.users.get("u_del")).toBeNull();
+    expect((await db.collection("users").doc("u_del").collection("notes").get()).size).toBe(0);
+    await global.passkeys.add({ id: "pk-del", uid: "u_del", publicKey: "x", counter: 0, createdAt: now } as never);
+    expect(await global.passkeys.deleteFor("u_del")).toBe(1);
+    expect(await global.passkeys.get("pk-del")).toBeNull();
   });
 });

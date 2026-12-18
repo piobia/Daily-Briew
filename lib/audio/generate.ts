@@ -2,6 +2,7 @@ import type { BriefAudio, BriefRecord, Lang } from "../brief/types";
 import { errorFields, log } from "../log";
 import type { Stores } from "../store/types";
 import { scriptChunks } from "./chunks";
+import { audioSecondsFor, type Quota } from "../quota";
 import { SpeechError, type Synth } from "./speechify";
 import { partName, type AudioStorage } from "./storage";
 
@@ -14,7 +15,14 @@ const CONCURRENCY = 2;
  * Nagrywa skrypt briefu: każdy fragment osobno do Cloud Storage. Błąd nagrania
  * nie psuje briefu: zostaje status „failed” i głos przeglądarki w aplikacji.
  */
-export async function generateAudio(stores: Stores, deps: AudioDeps, briefId: string, voiceId: string, lang: Lang = "pl"): Promise<BriefAudio> {
+export async function generateAudio(
+  stores: Stores,
+  deps: AudioDeps,
+  briefId: string,
+  voiceId: string,
+  lang: Lang = "pl",
+  quota: Quota | null = null,
+): Promise<BriefAudio> {
   const brief = await stores.briefs.get(briefId);
   const script = lang === "en" ? brief?.en?.script : brief?.script;
   if (!brief || !script) throw new Error("no-script");
@@ -22,6 +30,12 @@ export async function generateAudio(stores: Stores, deps: AudioDeps, briefId: st
   // Angielskie nagranie siedzi w brief.en.audio, polskie w brief.audio.
   const save = (audio: BriefAudio): Partial<BriefRecord> => (lang === "en" ? { en: { ...brief.en!, audio, updatedAt: new Date() } } : { audio });
   const pending: BriefAudio = { status: "pending", voiceId, parts: [], chars: 0, error: null, updatedAt: new Date() };
+  // Dzienny limit minut nagrań: bez nagrania brief zostaje czytany głosem przeglądarki.
+  if (quota && !(await quota.take("audioSeconds", audioSecondsFor(chunks.reduce((n, c) => n + c.text.length, 0))))) {
+    const limited: BriefAudio = { ...pending, status: "failed", error: "daily-limit" };
+    await stores.briefs.update(briefId, save(limited));
+    return limited;
+  }
   await stores.briefs.update(briefId, save(pending));
   try {
     const results: { bytes: number; chars: number }[] = new Array(chunks.length);

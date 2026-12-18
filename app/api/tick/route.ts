@@ -8,6 +8,7 @@ import { runTick } from "@/lib/schedule/tick";
 import { checkServiceToken } from "@/lib/security/oidc";
 import { getHub } from "@/lib/store";
 import { NoUserSpaceError } from "@/lib/store/hub";
+import { isActive } from "@/lib/registration";
 import { ensureOwner } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,8 @@ export async function POST(req: NextRequest) {
     const users = await hub.global.users.list();
     // Każdy użytkownik osobno, z własnymi magazynami: błąd jednego nie zatrzymuje pozostałych.
     for (const user of users) {
+      // Konta zablokowane i niepotwierdzone: bez briefów, przypomnień i przeglądu maili.
+      if (!isActive(user)) continue;
       let stores;
       try {
         stores = await hub.forUser(user.id);

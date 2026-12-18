@@ -15,6 +15,7 @@ import { cloudTasksEnqueue, type Enqueue } from "./tasks";
 import { googleExecutor, type Executor, type GuestEvent } from "./commands/actions";
 import { createInvites } from "./meeting/invites";
 import { getHub } from "./store";
+import { quotaFor } from "./quota";
 import { anthropicCommandCall, type CommandModelCall } from "./commands/run";
 import { googleTranscribe, type Transcribe } from "./speech/stt";
 import { anthropicTextCall, type TextCall } from "./meeting/note";
@@ -51,6 +52,7 @@ export function generateDeps(cfg: AppConfig, stores: Stores): GenerateDeps {
     modelCall: cfg.anthropicApiKey ? anthropicModelCall(cfg.anthropicApiKey) : null,
     push: pushSender(cfg),
     audio: audioDeps(cfg),
+    quota: quotaFor(getHub().global, ownerOf(stores)),
     ...overrides.generate,
   };
 }
