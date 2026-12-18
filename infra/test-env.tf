@@ -46,7 +46,10 @@ resource "google_storage_bucket" "audio_test" {
   }
   # Nagranie znika razem z briefem: aplikacja ustawia customTime = koniec przechowywania briefu.
   lifecycle_rule {
-    condition { days_since_custom_time = 0 }
+    condition {
+      days_since_custom_time              = 0
+      send_days_since_custom_time_if_zero = true
+    }
     action { type = "Delete" }
   }
   depends_on = [google_project_service.apis]
