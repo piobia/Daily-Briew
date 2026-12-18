@@ -36,8 +36,8 @@ export function proxy(req: NextRequest) {
   }
 
   if (isApi) {
-    // /api/auth/callback ustawia własne CSP z nonce dla formularza.
-    const csp = path === "/api/auth/callback" ? null : API_CSP;
+    // Te ścieżki zwracają strony HTML (simplePage) z własnym CSP z nonce.
+    const csp = PAGE_CSP_PATHS.has(path) ? null : API_CSP;
     const res = NextResponse.next();
     res.headers.set("Cache-Control", "private, no-store");
     return applyHeaders(res, isDev, csp);
@@ -58,6 +58,9 @@ function applyHeaders(res: NextResponse, isDev: boolean, csp: string | null) {
   if (csp) res.headers.set("Content-Security-Policy", csp);
   return res;
 }
+
+/** Ścieżki API, które same ustawiają CSP (strony HTML z lib/http.ts simplePage). */
+const PAGE_CSP_PATHS = new Set(["/api/auth/callback", "/api/auth/finish"]);
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|icons/|favicon.ico).*)"],
