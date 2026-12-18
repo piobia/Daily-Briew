@@ -28,7 +28,7 @@ export default function PrivacyPage() {
           i krótki opis, do czego ma służyć aplikacja. Zapisujemy też datę wniosku oraz wersję zaakceptowanej polityki
           prywatności i regulaminu.
         </li>
-        <li>Z aplikacji mogą korzystać osoby, które ukończyły 18 lat.</li>
+        <li>Z aplikacji mogą korzystać osoby, które ukończyły 16 lat.</li>
         <li>
           Cel: rozpatrzenie wniosku, kontakt w sprawie konta (mail o akceptacji z linkiem weryfikacyjnym albo o odmowie)
           i prowadzenie konta. Podstawa prawna: podjęcie działań na żądanie osoby przed zawarciem umowy i wykonanie umowy

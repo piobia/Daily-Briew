@@ -64,7 +64,7 @@ export default function TermsPage() {
 
       <H>§ 4. Konto</H>
       <ol className="list-decimal space-y-2 pl-6">
-        <li>Z usługi mogą korzystać osoby, które ukończyły 18 lat.</li>
+        <li>Z usługi mogą korzystać osoby, które ukończyły 16 lat.</li>
         <li>
           Konto zakłada się przez formularz rejestracji, podając prawdziwe dane. Usługodawca może wniosek zaakceptować albo
           odrzucić. Umowa o świadczenie usługi zostaje zawarta z chwilą aktywacji konta (kliknięcia linku z maila
