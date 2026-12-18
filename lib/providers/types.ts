@@ -94,6 +94,8 @@ export interface MailProvider {
   getMessageWithText(id: string, maxChars?: number): Promise<MailMeta & { text: string | null }>;
   getThreadLatest(threadId: string, maxChars?: number): Promise<ThreadMessage | null>;
   getThreadLastMeta(threadId: string): Promise<(MailMeta & { count: number }) | null>;
+  /** Ostatnie wiadomości wątku (najstarsza pierwsza) z tekstem: kontekst odpowiedzi typu „Okej”. */
+  getThreadMessages(threadId: string, maxMessages?: number, maxChars?: number): Promise<(MailMeta & { text: string | null })[]>;
   /** Wersja robocza odpowiedzi w wątku. Nic nie jest wysyłane. */
   createReplyDraft(threadId: string, draft: ReplyDraft): Promise<string | null>;
   /** Do kosza (odwracalne), nigdy trwałe usunięcie. */
@@ -130,7 +132,7 @@ export type EditableEvent = CalEvent & { guestCount: number; recurrence: string[
 
 export type EventDetails = CalEvent & { attendees: { name: string; email: string }[]; description: string | null };
 
-export type NewEvent = { title: string; start: Date; end: Date; location?: string | null; description?: string | null; recurrence?: string | null; guests?: string[] };
+export type NewEvent = { title: string; start: Date; end: Date; /** Całodniowe: liczą się tylko daty (Warszawa), end to dzień po ostatnim. */ allDay?: boolean; location?: string | null; description?: string | null; recurrence?: string | null; guests?: string[] };
 
 export type EventPatch = { title?: string; start?: Date; end?: Date; recurrence?: string[] };
 

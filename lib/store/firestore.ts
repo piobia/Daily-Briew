@@ -40,6 +40,8 @@ import {
   type PendingActionStore,
   type InviteRecord,
   type InviteStore,
+  type MailEventRecord,
+  type MailEventStore,
 } from "./types";
 import { layeredHub, scopedPasskeys } from "./hub";
 
@@ -349,6 +351,9 @@ class FirestoreNoticeStore implements NoticeStore {
       throw err;
     }
   }
+  async release(id: string) {
+    await this.root.collection("notices").doc(id).delete();
+  }
 }
 
 let db: Firestore | null = null;
@@ -433,6 +438,7 @@ function userStores(db: Firestore, root: Root, global: GlobalStores, passkeys: P
     notes: new FirestoreDocs<NoteRecord>(root, "notes") as NoteStore,
     timings: new FirestoreDocs<TimingRecord>(root, "timings") as TimingStore,
     invites: new FirestoreDocs<InviteRecord>(root, "invites") as InviteStore,
+    mailEvents: new FirestoreDocs<MailEventRecord>(root, "mailEvents") as MailEventStore,
   };
 }
 
@@ -462,6 +468,7 @@ export const USER_COLLECTIONS = [
   "notes",
   "timings",
   "invites",
+  "mailEvents",
 ] as const;
 
 export function firestoreHub(db: Firestore = firestore(), opts: { defaultLayout: DataLayout; layoutCacheMs?: number }): DataHub {

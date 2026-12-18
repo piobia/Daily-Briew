@@ -48,6 +48,11 @@ export default function PrivacyPage() {
         </li>
         <li>Notatki są przechowywane do czasu, aż użytkownik je usunie.</li>
         <li>
+          Wydarzenia znalezione w mailach (sekcja „Z maili”) są zapisywane jako propozycje: nazwa, termin, miejsce oraz temat
+          i nadawca maila, bez jego treści. Są usuwane dzień po terminie wydarzenia. Do kalendarza trafiają tylko te, które
+          użytkownik doda przyciskiem.
+        </li>
+        <li>
           Prośby o spotkanie i linki do nich są usuwane automatycznie po końcu okresu, którego dotyczą (zaproszenia na
           spotkania 30 dni po terminie spotkania), albo wcześniej, gdy użytkownik je usunie.
         </li>
@@ -75,8 +80,9 @@ export default function PrivacyPage() {
         szyfrowania bez ponownego podłączania skrzynek. Zostanie ona usunięta po zakończeniu przejścia.
       </p>
       <p>
-        Do przygotowania podsumowania i odpowiedzi asystenta potrzebne fragmenty danych są przekazywane do Anthropic
-        (Claude API). Tekst do odczytania trafia do Speechify (synteza mowy), a nagrania poleceń głosowych do Google Cloud
+        Do przygotowania podsumowania, odpowiedzi asystenta i wyszukiwania wydarzeń w nowych mailach (raz na godzinę w ciągu
+        dnia, z pominięciem kont ustawionych na „tylko temat i nadawca”) potrzebne fragmenty danych są przekazywane do
+        Anthropic (Claude API). Tekst do odczytania trafia do Speechify (synteza mowy), a nagrania poleceń głosowych do Google Cloud
         Speech-to-Text. Powiadomienia są dostarczane przez usługę powiadomień przeglądarki. Wiadomości wykluczone przez
         użytkownika nie są przekazywane żadnej usłudze zewnętrznej.
       </p>

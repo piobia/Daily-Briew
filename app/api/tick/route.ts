@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getConfig } from "@/lib/config";
-import { briefEnqueue, dataDeps, generateDeps, pushSender } from "@/lib/deps";
+import { briefEnqueue, dataDeps, extractCall, generateDeps, pushSender } from "@/lib/deps";
+import { runHourlyMailEvents } from "@/lib/meeting/mail-events";
 import { errorFields, log } from "@/lib/log";
 import { runExtras } from "@/lib/schedule/extras";
 import { runTick } from "@/lib/schedule/tick";
@@ -25,7 +26,8 @@ export async function POST(req: NextRequest) {
   }
   const hub = getHub();
   const now = new Date();
-  const total = { users: 0, due: 0, queued: 0, inline: 0, followUps: 0, meetings: 0, reminders: 0, failed: 0 };
+  const total = { users: 0, due: 0, queued: 0, inline: 0, followUps: 0, meetings: 0, reminders: 0, mailEvents: 0, failed: 0 };
+  const extract = extractCall(cfg);
   try {
     await ensureOwner(hub.global, cfg);
     const users = await hub.global.users.list();
@@ -49,6 +51,14 @@ export async function POST(req: NextRequest) {
         total.followUps += extras.followUps;
         total.meetings += extras.meetings;
         total.reminders += extras.reminders;
+        // Wydarzenia z maili: raz na godzinę; błąd nie zatrzymuje briefów ani przypomnień.
+        if (extract) {
+          const found = await runHourlyMailEvents({ stores, data: dataDeps(cfg, stores), call: extract, now }).catch((err) => {
+            log("ERROR", "mail-events.error", errorFields(err));
+            return null;
+          });
+          total.mailEvents += found?.found ?? 0;
+        }
       } catch (err) {
         total.failed++;
         log("ERROR", "tick.user-error", errorFields(err));

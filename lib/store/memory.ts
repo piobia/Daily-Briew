@@ -23,6 +23,8 @@ import {
   type TimingStore,
   type InviteRecord,
   type InviteStore,
+  type MailEventRecord,
+  type MailEventStore,
   type NoticeStore,
   type PushSubscriptionRecord,
   type SlotRecord,
@@ -202,6 +204,7 @@ export class MemoryMeetingStore extends MemoryDocs<MeetingRecord> implements Mee
 export class MemoryNoteStore extends MemoryDocs<NoteRecord> implements NoteStore {}
 export class MemoryTimingStore extends MemoryDocs<TimingRecord> implements TimingStore {}
 export class MemoryInviteStore extends MemoryDocs<InviteRecord> implements InviteStore {}
+export class MemoryMailEventStore extends MemoryDocs<MailEventRecord> implements MailEventStore {}
 
 type Check = (r: PendingActionRecord) => Partial<PendingActionRecord> | { refuse: string };
 
@@ -269,6 +272,9 @@ export class MemoryNoticeStore implements NoticeStore {
     this.data.set(id, expireAt);
     return true;
   }
+  async release(id: string) {
+    this.data.delete(id);
+  }
 }
 
 export function memoryStores(): Stores {
@@ -289,6 +295,7 @@ export function memoryStores(): Stores {
     notes: new MemoryNoteStore(),
     timings: new MemoryTimingStore(),
     invites: new MemoryInviteStore(),
+    mailEvents: new MemoryMailEventStore(),
   };
 }
 

@@ -36,6 +36,7 @@ export function googleMail(fetcher: Fetcher, token: string): MailProvider {
     getMessageWithText: (id, max) => gmail.getMessageWithText(fetcher, token, id, max),
     getThreadLatest: (threadId, max) => gmail.getThreadLatest(fetcher, token, threadId, max),
     getThreadLastMeta: (threadId) => gmail.getThreadLastMeta(fetcher, token, threadId),
+    getThreadMessages: (threadId, maxMessages, max) => gmail.getThreadMessages(fetcher, token, threadId, maxMessages, max),
     createReplyDraft: (threadId, d) => gmail.createReplyDraft(fetcher, token, threadId, gmail.buildReplyMime(d)),
     trashThread: (threadId) => gmail.trashThread(fetcher, token, threadId),
   };
