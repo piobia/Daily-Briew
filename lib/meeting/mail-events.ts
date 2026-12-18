@@ -184,7 +184,7 @@ export type ScanResult = { checked: number; found: number; errors: number };
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
 /** v2: od analizy całych wątków (maile sprawdzone wcześniej bez kontekstu są czytane jeszcze raz). */
-export const mailKey = (accountId: string, messageId: string) => `mev2_${hash(`${accountId}|${messageId}`)}`;
+export const mailKey = (accountId: string, messageId: string) => `mev3_${hash(`${accountId}|${messageId}`)}`;
 
 type Candidate = { account: AccountRecord; meta: MailMeta };
 
