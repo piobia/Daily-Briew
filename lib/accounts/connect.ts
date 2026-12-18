@@ -4,7 +4,7 @@ import { encryptToken } from "../crypto/envelope";
 import type { Kms } from "../crypto/kms";
 import { buildAuthUrl, type GoogleOAuth } from "../auth/google";
 import { redirectUri } from "../auth/login-flow";
-import { listCalendars } from "../google/calendar";
+import { googleCalendar } from "../providers/google";
 import type { Fetcher } from "../google/http";
 import { randomToken } from "../session";
 import type { AccountRecord, SessionRecord, SessionStore, Stores } from "../store/types";
@@ -113,7 +113,7 @@ export async function finishConnect(
   if (!existing && granted.includes(SCOPE.calendarList)) {
     try {
       const access = await google.refreshAccessToken(tokens.refreshToken);
-      const list = await listCalendars(deps.fetcher ?? fetch, access);
+      const list = await googleCalendar(deps.fetcher ?? fetch, access).listCalendars();
       // Na start: kalendarz główny i własne kalendarze. Resztę wybierzesz w ustawieniach.
       calendars = list.map((c) => ({ id: c.id, name: c.name, primary: c.primary, selected: c.primary || c.accessRole === "owner" }));
     } catch {

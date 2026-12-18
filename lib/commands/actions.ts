@@ -1,8 +1,7 @@
-import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
+import { NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
-import { addGuests, deleteEvent, getEvent, insertEvent, insertMeetingWithGuest, patchEvent } from "../google/calendar";
-import { buildReplyMime, createReplyDraft, trashThread } from "../google/gmail";
-import { GoogleApiError } from "../google/http";
+import { openAccount } from "../providers";
+import { ProviderApiError, type OpenedAccount } from "../providers/types";
 import { cutRecurrence } from "./recurrence";
 import { removeBookedEvent, rotateToken, withLink } from "../meeting/manage";
 import { sendMeetingMail, type MailAttachment } from "../meeting/send-mail";
@@ -110,17 +109,18 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
   return async (rec) => {
     const account = await stores.accounts.get(rec.accountId);
     if (!account) throw new ExecError("Konto nie jest już podłączone.");
-    let token: string;
+    let opened: OpenedAccount;
     try {
-      token = await accessTokenFor(data, account);
+      opened = await openAccount(data, account);
     } catch (e) {
       if (e instanceof NeedsReconnectError) throw new ExecError(`Konto „${account.label}” trzeba podłączyć ponownie.`);
       throw e;
     }
+    const { mail, calendar } = opened;
     const a = rec.args as Record<string, string | null | undefined>;
     switch (rec.tool) {
       case "create_event": {
-        const created = await insertEvent(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, description: a.description ?? null, recurrence: a.recurrence ?? null, guests: a.guests ? a.guests.split(",") : undefined });
+        const created = await calendar.insertEvent(a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), location: a.location ?? null, description: a.description ?? null, recurrence: a.recurrence ?? null, guests: a.guests ? a.guests.split(",") : undefined });
         // Spotkania cykliczne zostają tylko w Google (zaproszenie w aplikacji dotyczy jednego terminu).
         if (a.guests && created?.id && !a.recurrence)
           await runHook(hooks, { guests: a.guests.split(","), title: a.title!, start: new Date(a.start!).toISOString(), end: new Date(a.end!).toISOString(), agenda: a.description ?? null, organizerEmail: account.email, event: { accountId: account.id, calendarId: a.calendarId!, eventId: created.id }, status: "pending" });
@@ -128,12 +128,12 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
       }
       case "update_event": {
         if (a.title || a.start || a.end)
-          await patchEvent(data.fetcher, token, a.calendarId!, a.eventId!, {
+          await calendar.patchEvent(a.calendarId!, a.eventId!, {
             title: a.title ?? undefined,
             start: a.start ? new Date(a.start) : undefined,
             end: a.end ? new Date(a.end) : undefined,
           });
-        const added = a.addGuests ? await addGuests(data.fetcher, token, a.calendarId!, a.eventId!, a.addGuests.split(",")) : 0;
+        const added = a.addGuests ? await calendar.addGuests(a.calendarId!, a.eventId!, a.addGuests.split(",")) : 0;
         if (a.addGuests && !a.title && !a.start && !a.end) return added ? "Dodano gości. Dostali zaproszenie." : "Ci goście już byli zaproszeni.";
         return added ? "Zmieniono wydarzenie i zaproszono gości." : "Zmieniono wydarzenie.";
       }
@@ -142,7 +142,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
         if (!a.scope || a.scope === "one") {
           // Spotkanie umówione w zakładce „Spotkanie”: gość dostaje od Google odwołanie i wpis znika z jego kalendarza.
           const booked = (await stores.meetings.list()).find((x) => x.status === "booked" && x.bookedEvent?.eventId === a.eventId && x.bookedEvent?.guest);
-          await deleteEvent(data.fetcher, token, a.calendarId!, a.eventId!, !!booked);
+          await calendar.deleteEvent(a.calendarId!, a.eventId!, !!booked);
           if (booked) {
             await stores.meetings.update(booked.id, { status: "cancelled", updatedAt: new Date() });
             return `Usunięto spotkanie. ${booked.inviteeEmail} dostał od Google odwołanie.`;
@@ -150,30 +150,29 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
           return a.scope === "one" ? "Usunięto to wystąpienie. Reszta serii została." : "Usunięto wydarzenie.";
         }
         if (a.scope === "all") {
-          await deleteEvent(data.fetcher, token, a.calendarId!, a.seriesId!);
+          await calendar.deleteEvent(a.calendarId!, a.seriesId!);
           return "Usunięto całą serię.";
         }
         // „To i następne”: seria kończy się przed tym wystąpieniem (jak w Kalendarzu Google).
-        const master = await getEvent(data.fetcher, token, a.calendarId!, a.seriesId!);
+        const master = await calendar.getEvent(a.calendarId!, a.seriesId!);
         if (!master?.recurrence) throw new ExecError("Tej serii już nie ma w kalendarzu.");
         const from = new Date(a.from!);
         if (master.start.getTime() >= from.getTime()) {
-          await deleteEvent(data.fetcher, token, a.calendarId!, a.seriesId!);
+          await calendar.deleteEvent(a.calendarId!, a.seriesId!);
           return "To było pierwsze wystąpienie, więc usunięto całą serię.";
         }
-        await patchEvent(data.fetcher, token, a.calendarId!, a.seriesId!, { recurrence: cutRecurrence(master.recurrence, from, a.allDay === "1") });
+        await calendar.patchEvent(a.calendarId!, a.seriesId!, { recurrence: cutRecurrence(master.recurrence, from, a.allDay === "1") });
         return "Usunięto to i następne wystąpienia. Wcześniejsze zostały.";
       }
       case "create_reply_draft": {
         // Moja stopka z ustawień na końcu szkicu (Gmail nie dodaje jej do szkiców z API).
         const sig = (await stores.settings.get()).mailSignature?.trim();
         const body = sig && !a.body!.includes(sig) ? `${a.body!.trimEnd()}\n\n${sig}` : a.body!;
-        const mime = buildReplyMime({ to: a.to!, subject: a.subject!, inReplyTo: a.inReplyTo ?? null, references: a.references ?? null, body });
-        await createReplyDraft(data.fetcher, token, a.threadId!, mime);
+        await mail.createReplyDraft(a.threadId!, { to: a.to!, subject: a.subject!, inReplyTo: a.inReplyTo ?? null, references: a.references ?? null, body });
         return "Wersja robocza jest w Gmailu. Nic nie zostało wysłane.";
       }
       case "trash_email":
-        await trashThread(data.fetcher, token, a.threadId!);
+        await mail.trashThread(a.threadId!);
         return "Przeniesione do kosza.";
       case "send_meeting_request": {
         const m = await stores.meetings.get(a.meetingId!);
@@ -184,7 +183,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
           if (!bytes) throw new ExecError("Pliku agendy już nie ma. Przygotuj prośbę jeszcze raz i dołącz plik.");
           file = { name: m.attachment.name, type: m.attachment.type, data: bytes };
         }
-        await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! }, file);
+        await sendMeetingMail(opened, { to: m.inviteeEmail, subject: a.subject!, body: a.body! }, file);
         await stores.meetings.update(m.id, { status: "sent", updatedAt: new Date() });
         return `Wysłano prośbę o termin do ${m.inviteeEmail}. Dam znać, gdy odpowie.`;
       }
@@ -192,7 +191,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
         const m = await stores.meetings.get(a.meetingId!);
         if (!m || m.status === "booked") throw new ExecError("Ten termin jest już umówiony albo prośby już nie ma.");
         // Druga osoba dostaje zaproszenie Google (gość); wpis w moim kalendarzu jak dotąd.
-        const ev = await insertMeetingWithGuest(data.fetcher, token, a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), description: a.description ?? null, guestEmail: m.inviteeEmail });
+        const ev = await calendar.insertMeetingWithGuest(a.calendarId!, { title: a.title!, start: new Date(a.start!), end: new Date(a.end!), description: a.description ?? null, guestEmail: m.inviteeEmail });
         await stores.meetings.update(m.id, {
           status: "booked",
           booked: { start: a.start!, end: a.end! },
@@ -208,7 +207,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
         const old = m.rescheduleOf ? await stores.meetings.get(m.rescheduleOf) : null;
         if (old && old.status === "booked") {
           try {
-            await removeBookedEvent(data.fetcher, token, old, a.calendarId!);
+            await removeBookedEvent(calendar, old, a.calendarId!);
             await stores.meetings.update(old.id, { status: "cancelled", updatedAt: new Date() });
             moved = " Stary termin usunięto z kalendarza.";
           } catch {
@@ -216,7 +215,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
           }
         }
         try {
-          await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
+          await sendMeetingMail(opened, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
         } catch {
           return `Wpis jest w kalendarzu, ale potwierdzenia do ${m.inviteeEmail} nie udało się wysłać. Daj znać tej osobie sam.${moved}`;
         }
@@ -229,9 +228,9 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
         await stores.meetings.update(m.id, { status: "cancelled", updatedAt: new Date() });
         if (a.notify !== "1") return "Odwołano prośbę. Link już nie działa. Nikt nie dostał maila.";
         try {
-          await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
+          await sendMeetingMail(opened, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
         } catch (e) {
-          if (e instanceof GoogleApiError && e.status === 403) throw e;
+          if (e instanceof ProviderApiError && e.status === 403) throw e;
           return `Prośba odwołana (link nie działa), ale maila do ${m.inviteeEmail} nie udało się wysłać.`;
         }
         return `Odwołano prośbę. Link już nie działa, a ${m.inviteeEmail} dostał informację, że termin jest nieaktualny.`;
@@ -240,12 +239,12 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
         const m = await stores.meetings.get(a.meetingId!);
         if (!m || m.status !== "booked") throw new ExecError("Tego spotkania już nie ma albo nie jest umówione.");
         const cal = account.calendars.find((c) => c.primary) ?? account.calendars[0];
-        const removed = await removeBookedEvent(data.fetcher, token, m, m.bookedEvent?.calendarId ?? cal?.id ?? "primary");
+        const removed = await removeBookedEvent(calendar, m, m.bookedEvent?.calendarId ?? cal?.id ?? "primary");
         await stores.meetings.update(m.id, { status: "cancelled", updatedAt: new Date() });
         const what = removed ? "Wpis usunięto z kalendarza." : "Wpisu w kalendarzu już nie było.";
         if (a.notify !== "1") return `Odwołano spotkanie. ${what} Nikt nie dostał maila.`;
         try {
-          await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
+          await sendMeetingMail(opened, { to: m.inviteeEmail, subject: a.subject!, body: a.body! });
         } catch {
           return `Odwołano spotkanie. ${what} Maila do ${m.inviteeEmail} nie udało się wysłać: daj znać tej osobie sam.`;
         }
@@ -258,7 +257,7 @@ export function googleExecutor(stores: Stores, data: DataDeps, files: AudioStora
         // Nowy link (w bazie jest tylko skrót starego). Stary rekord znika dopiero po udanej wysyłce.
         const { token: link, rec } = await rotateToken(stores, m, now);
         try {
-          await sendMeetingMail(data.fetcher, token, { to: m.inviteeEmail, subject: a.subject!, body: withLink(a.body!, `${a.origin}/spotkanie/${link}`) });
+          await sendMeetingMail(opened, { to: m.inviteeEmail, subject: a.subject!, body: withLink(a.body!, `${a.origin}/spotkanie/${link}`) });
         } catch (e) {
           await stores.meetings.delete(rec.id);
           throw e;
@@ -314,9 +313,9 @@ export async function confirmAction(
   } catch (e) {
     status = "failed";
     if (e instanceof ExecError) result = e.message;
-    else if (e instanceof GoogleApiError && e.status === 403 && MAIL_TOOLS.has(rec.tool))
+    else if (e instanceof ProviderApiError && e.status === 403 && MAIL_TOOLS.has(rec.tool))
       result = "Brak uprawnienia Google do tej akcji: w Ustawienia → Konta włącz je przy swoim koncie („Włącz”) albo dotknij „Podłącz ponownie”.";
-    else if (e instanceof GoogleApiError) result = e.status === 404 || e.status === 410 ? (rec.tool === "trash_email" ? "Tego maila już nie ma." : "Tego już nie ma w kalendarzu.") : `Google odpowiedziało błędem ${e.status}.`;
+    else if (e instanceof ProviderApiError) result = e.status === 404 || e.status === 410 ? (rec.tool === "trash_email" ? "Tego maila już nie ma." : "Tego już nie ma w kalendarzu.") : `Google odpowiedziało błędem ${e.status}.`;
     else result = "Nie udało się wykonać akcji.";
   }
   await stores.actions.update(rec.id, { status, result });

@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { GoogleApiError, googleWrite, type Fetcher } from "../google/http";
+import { GoogleApiError, googleWrite } from "../google/http";
+import { credentialsOf } from "../providers";
+import type { OpenedAccount } from "../providers/types";
 
 /**
  * JEDYNE miejsce w aplikacji, które wysyła maile (decyzja Piotra z 2026-12-10, tylko zakładka
@@ -56,7 +58,11 @@ export function mixedMime(p: { to: string; subject: string; body: string }, file
   ].join("\r\n");
 }
 
-export async function sendMeetingMail(fetcher: Fetcher, token: string, p: { to: string; subject: string; body: string }, file?: MailAttachment | null): Promise<void> {
+export async function sendMeetingMail(account: OpenedAccount, p: { to: string; subject: string; body: string }, file?: MailAttachment | null): Promise<void> {
+  // Etap 3: wysyłka zależy od dostawcy konta; dziś jest tylko Google (Gmail API).
+  const cred = credentialsOf(account);
+  if (account.provider !== "google" || !cred) throw new Error("send-unsupported");
+  const { fetcher, token } = cred;
   if (!file) {
     const raw = Buffer.from(plainMime(p), "utf8").toString("base64url");
     await googleWrite(fetcher, token, "POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "gmail-meeting-mail", { raw });

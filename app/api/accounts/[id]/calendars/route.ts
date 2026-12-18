@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accessTokenFor, NeedsReconnectError } from "@/lib/accounts/access";
+import { NeedsReconnectError } from "@/lib/accounts/access";
 import { dataDeps } from "@/lib/deps";
-import { listCalendars } from "@/lib/google/calendar";
 import { jsonError, requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
+import { openAccount } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!account) return jsonError(404, "not-found");
   const deps = dataDeps(g.cfg, g.stores);
   try {
-    const list = await listCalendars(deps.fetcher, await accessTokenFor(deps, account));
+    const { calendar } = await openAccount(deps, account);
+    const list = await calendar.listCalendars();
     const prev = new Map(account.calendars.map((c) => [c.id, c.selected]));
     const calendars = list.map((c) => ({ id: c.id, name: c.name, primary: c.primary, selected: prev.get(c.id) ?? false }));
     await g.stores.accounts.update(id, { calendars, updatedAt: new Date() });

@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accessTokenFor, NeedsReconnectError } from "@/lib/accounts/access";
+import { NeedsReconnectError } from "@/lib/accounts/access";
 import { dataDeps } from "@/lib/deps";
-import { listLabels } from "@/lib/google/gmail";
 import { jsonError, requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
+import { openAccount } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!account) return jsonError(404, "not-found");
   const deps = dataDeps(g.cfg, g.stores);
   try {
-    const labels = await listLabels(deps.fetcher, await accessTokenFor(deps, account));
+    const { mail } = await openAccount(deps, account);
+    const labels = mail.capabilities.labels ? await mail.listLabels() : [];
     const names = labels.filter((l) => l.type === "user").map((l) => l.name).sort((a, b) => a.localeCompare(b, "pl"));
     return NextResponse.json({ labels: names });
   } catch (err) {

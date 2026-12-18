@@ -1,4 +1,4 @@
-import type { MailMeta } from "../google/gmail";
+import type { MailMeta } from "../providers/types";
 import type { Settings } from "../store/types";
 
 /** Porządkuje listę z ustawień: małe litery, bez spacji i pustych wpisów, bez duplikatów. */

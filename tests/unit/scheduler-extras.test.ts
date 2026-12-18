@@ -3,6 +3,7 @@ import { SCOPE } from "@/lib/accounts/connect";
 import { buildInput, buildUserPrompt, WEEKLY_NOTE } from "@/lib/brief/input";
 import { encryptToken } from "@/lib/crypto/envelope";
 import { meetingNote, relatedQuery, type TextCall } from "@/lib/meeting/note";
+import { gmailQuery } from "@/lib/providers/google";
 import type { PushSender } from "@/lib/push";
 import {
   findWaiting,
@@ -131,7 +132,7 @@ function googleFetch(
       return json({ labels: [{ id: "INBOX", name: "INBOX", type: "system" }] });
     if (/\/messages\?/.test(url)) {
       const q = new URL(url).searchParams.get("q") ?? "";
-      if (q.startsWith("newer_than:30d"))
+      if (q.includes("newer_than:30d"))
         return json({
           messages: (extra.mails ?? []).map((m) => ({
             id: m.id,
@@ -449,10 +450,11 @@ describe("notatka przed spotkaniem", () => {
   });
 
   it("zapytanie o maile z gośćmi przyjmuje tylko poprawne adresy", () => {
+    // Etap 3: zapytanie jest neutralne; wtyczka Google tłumaczy je na składnię Gmaila.
     expect(
-      relatedQuery(["anna@klient.pl", "zły adres} OR x", "jan@firma.pl"]),
+      gmailQuery(relatedQuery(["anna@klient.pl", "zły adres} OR x", "jan@firma.pl"])!),
     ).toBe(
-      "newer_than:30d -category:promotions -category:social {from:anna@klient.pl to:anna@klient.pl from:jan@firma.pl to:jan@firma.pl}",
+      "-category:promotions -category:social newer_than:30d {from:anna@klient.pl to:anna@klient.pl from:jan@firma.pl to:jan@firma.pl}",
     );
     expect(relatedQuery([])).toBeNull();
   });

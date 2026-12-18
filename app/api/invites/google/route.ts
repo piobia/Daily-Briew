@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { accessTokenFor, NeedsReconnectError } from "@/lib/accounts/access";
+import { NeedsReconnectError } from "@/lib/accounts/access";
 import { dataDeps } from "@/lib/deps";
-import { respondToEvent } from "@/lib/google/calendar";
-import { GoogleApiError } from "@/lib/google/http";
+import { openAccount } from "@/lib/providers";
+import { ProviderApiError } from "@/lib/providers/types";
 import { jsonError, requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
 
@@ -21,12 +21,13 @@ export async function POST(req: NextRequest) {
   if (!account || !account.calendars.some((c) => c.id === calendarId)) return jsonError(404, "not-found");
   try {
     const data = dataDeps(g.cfg, g.stores);
-    const ok = await respondToEvent(data.fetcher, await accessTokenFor(data, account), calendarId, eventId, response);
+    const { calendar } = await openAccount(data, account);
+    const ok = await calendar.respondToEvent(calendarId, eventId, response);
     if (!ok) return NextResponse.json({ note: "Nie jesteś na liście gości tego wydarzenia." });
     return NextResponse.json({ note: null });
   } catch (e) {
     if (e instanceof NeedsReconnectError) return NextResponse.json({ note: `Konto „${account.label}” trzeba podłączyć ponownie.` });
-    if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) return NextResponse.json({ note: "Tego wydarzenia już nie ma." });
+    if (e instanceof ProviderApiError && (e.status === 404 || e.status === 410)) return NextResponse.json({ note: "Tego wydarzenia już nie ma." });
     log("ERROR", "invite.google-respond.error", errorFields(e));
     return jsonError(502, "respond-failed");
   }

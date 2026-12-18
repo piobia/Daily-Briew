@@ -3,24 +3,8 @@ import { googleGet, googleWrite, type Fetcher } from "./http";
 
 const CAL = "https://www.googleapis.com/calendar/v3";
 
-export type CalendarInfo = { id: string; name: string; primary: boolean; accessRole: string };
-
-export type CalEvent = {
-  id: string;
-  iCalUID: string;
-  calendarId: string;
-  title: string;
-  start: Date;
-  end: Date;
-  allDay: boolean;
-  location: string | null;
-  /** Odrzucone zaproszenie: nie liczy się do konfliktów. */
-  declined: boolean;
-  /** „Dostępny” w kalendarzu: nie blokuje czasu. */
-  transparent: boolean;
-  /** Wystąpienie serii: id całej serii (wydarzenia głównego), inaczej null. */
-  recurringEventId: string | null;
-};
+import type { CalEvent, CalendarInfo, EditableEvent, EventDetails, EventPatch, Invitation, NewEvent } from "../providers/types";
+export type { CalEvent, CalendarInfo, EditableEvent, EventDetails, Invitation, NewEvent } from "../providers/types";
 
 type RawTime = { dateTime?: string; date?: string };
 type RawEvent = {
@@ -39,12 +23,6 @@ type RawEvent = {
   originalStartTime?: RawTime;
 };
 
-/**
- * Wydarzenie do zmian: wiemy, czy ma gości (wtedy ostrzegamy, że nie dostaną powiadomienia).
- * Dla wydarzenia głównego serii `recurrence` to jego reguły (RRULE/EXDATE…), dla wystąpienia
- * `originalStart` to pierwotny początek tego wystąpienia w serii.
- */
-export type EditableEvent = CalEvent & { guestCount: number; recurrence: string[] | null; originalStart: Date | null };
 
 export async function listCalendars(fetcher: Fetcher, token: string): Promise<CalendarInfo[]> {
   const r = await googleGet<{ items?: { id: string; summary?: string; summaryOverride?: string; primary?: boolean; accessRole?: string }[] }>(
@@ -148,7 +126,6 @@ export async function getEvent(fetcher: Fetcher, token: string, calendarId: stri
 }
 
 /** Szczegóły do notatki przed spotkaniem: goście (bez Ciebie) i opis (skrócony). */
-export type EventDetails = CalEvent & { attendees: { name: string; email: string }[]; description: string | null };
 
 export async function getEventDetails(fetcher: Fetcher, token: string, calendarId: string, eventId: string): Promise<EventDetails | null> {
   const e = await googleGet<RawEvent>(fetcher, token, eventUrl(calendarId, eventId), "calendar-get");
@@ -162,7 +139,6 @@ export async function getEventDetails(fetcher: Fetcher, token: string, calendarI
   return { ...ev, attendees, description };
 }
 
-export type NewEvent = { title: string; start: Date; end: Date; location?: string | null; description?: string | null; recurrence?: string | null; guests?: string[] };
 
 function timeBody(at: Date) {
   return { dateTime: at.toISOString(), timeZone: "Europe/Warsaw" };
@@ -189,7 +165,7 @@ export async function patchEvent(
   token: string,
   calendarId: string,
   eventId: string,
-  patch: { title?: string; start?: Date; end?: Date; recurrence?: string[] },
+  patch: EventPatch,
   /** Zmiana terminu spotkania z innym użytkownikiem: goście dostają od Google aktualizację. */
   notifyGuests = false,
 ): Promise<EditableEvent | null> {
@@ -248,7 +224,6 @@ export async function listAttendees(fetcher: Fetcher, token: string, calendarId:
 }
 
 /** Zaproszenie z Kalendarza Google, na które jeszcze nie odpowiedziałem (organizator to ktoś inny). */
-export type Invitation = { id: string; calendarId: string; title: string; start: Date; end: Date; allDay: boolean; organizer: string };
 
 type RawInvite = RawEvent & { organizer?: { email?: string; displayName?: string; self?: boolean } };
 

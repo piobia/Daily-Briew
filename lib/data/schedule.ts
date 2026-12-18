@@ -1,4 +1,4 @@
-import type { CalEvent } from "../google/calendar";
+import type { CalEvent } from "../providers/types";
 
 export type AccountEvent = CalEvent & { accountIds: string[] };
 
