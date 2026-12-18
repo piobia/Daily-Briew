@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { log } from "./lib/log";
+import { directAccessMode, isInternalPath, lastHopPrefix, viaTrustedProxy } from "./lib/security/client-ip";
 import { API_CSP, baseSecurityHeaders, newNonce, pageCsp } from "./lib/security/headers";
 
 const SESSION_COOKIE = "__session";
@@ -15,6 +17,14 @@ export function proxy(req: NextRequest) {
   const isDev = process.env.NODE_ENV === "development";
   const path = req.nextUrl.pathname;
   const isApi = path.startsWith("/api/");
+
+  // Etap 1 (N2): aplikacja tylko przez własną domenę, nie wprost przez adres run.app.
+  // Wyjątek: Cloud Scheduler i Cloud Tasks (token OIDC sprawdza sam endpoint).
+  const mode = directAccessMode();
+  if (mode !== "allow" && !isInternalPath(path) && !viaTrustedProxy(req.headers)) {
+    log("WARNING", "direct.request", { path: path.split("/").slice(0, isApi ? 3 : 2).join("/"), hop: lastHopPrefix(req.headers), xfh: req.headers.has("x-forwarded-host") });
+    if (mode === "block") return applyHeaders(new NextResponse("Not found", { status: 404 }), isDev, API_CSP);
+  }
 
   // Strona odpowiedzi na prośbę o termin: osoba zaproszona nie ma konta.
   const isPublicPage = PUBLIC_PAGES.has(path) || path.startsWith("/spotkanie/");

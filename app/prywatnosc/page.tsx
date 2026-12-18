@@ -53,7 +53,8 @@ export default function PrivacyPage() {
         </li>
         <li>
           Do ochrony przed nadużyciami aplikacja przechowuje liczniki wywołań najdłużej przez godzinę. Zawierają one tylko skrót
-          (hash) adresu IP lub linku, a nie sam adres.
+          (hash) adresu IP lub linku, a nie sam adres. Dzienniki techniczne nie zawierają pełnych adresów IP; przy wejściu
+          z pominięciem domeny aplikacji zapisywane są tylko dwa pierwsze człony adresu.
         </li>
         <li>
           Baza danych ma kopie zapasowe przechowywane 14 dni, potrzebne do odtworzenia danych po awarii. Usunięte dane
@@ -94,7 +95,7 @@ export default function PrivacyPage() {
         Google można też w każdej chwili cofnąć na stronie myaccount.google.com/permissions. Kontakt w sprawie danych:
         właściciel domeny certisec.net.
       </p>
-      <p className="text-sm opacity-70">Ostatnia zmiana: 17 grudnia 2026 r.</p>
+      <p className="text-sm opacity-70">Ostatnia zmiana: 18 grudnia 2026 r.</p>
     </article>
   );
 }

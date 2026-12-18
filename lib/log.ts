@@ -26,6 +26,10 @@ const ALLOWED_FIELDS = new Set([
   "saveMs",
   "model",
   "cold",
+  // Wejście z pominięciem domeny (etap 1): ścieżka, prefiks adresu proxy, czy był X-Forwarded-Host.
+  "path",
+  "hop",
+  "xfh",
 ]);
 
 export type LogFields = Record<string, string | number | boolean | undefined>;
