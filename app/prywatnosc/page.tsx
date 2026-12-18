@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ADMIN } from "@/lib/legal";
+import { ADMIN, ADMIN_LINE } from "@/lib/legal";
 import { DAILY_LIMITS } from "@/lib/quota";
 
 export const metadata: Metadata = { title: "Polityka prywatności · Daily Brief" };
@@ -17,7 +17,7 @@ export default function PrivacyPage() {
 
       <h2 className="text-xl font-semibold">Administrator danych</h2>
       <p>
-        Administratorem danych osobowych jest {ADMIN.name}. Kontakt we wszystkich sprawach dotyczących danych:{" "}
+        Administratorem danych osobowych jest {ADMIN_LINE}. Kontakt we wszystkich sprawach dotyczących danych:{" "}
         <a className="underline" href={`mailto:${ADMIN.email}`}>{ADMIN.email}</a>.
       </p>
 
@@ -28,6 +28,7 @@ export default function PrivacyPage() {
           i krótki opis, do czego ma służyć aplikacja. Zapisujemy też datę wniosku oraz wersję zaakceptowanej polityki
           prywatności i regulaminu.
         </li>
+        <li>Z aplikacji mogą korzystać osoby, które ukończyły 18 lat.</li>
         <li>
           Cel: rozpatrzenie wniosku, kontakt w sprawie konta (mail o akceptacji z linkiem weryfikacyjnym albo o odmowie)
           i prowadzenie konta. Podstawa prawna: podjęcie działań na żądanie osoby przed zawarciem umowy i wykonanie umowy
