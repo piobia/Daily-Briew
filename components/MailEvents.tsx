@@ -132,6 +132,25 @@ export function MailEvents({ onCount }: { onCount?: (n: number) => void }) {
             <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400">
               od {it.from} · „{it.subject}”{label(it.accountId) ? ` · ${label(it.accountId)}` : ""}
             </p>
+            {it.contact && (it.contact.email || it.contact.phone || it.contact.company) && (
+              <div className="mt-2 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-900">
+                <p className="font-medium">
+                  {[it.contact.name, it.contact.company].filter(Boolean).join(" · ") || "Kontakt"}
+                </p>
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  {it.contact.email && (
+                    <a className="text-indigo-700 underline dark:text-indigo-300" href={`mailto:${it.contact.email}`}>
+                      ✉ {it.contact.email}
+                    </a>
+                  )}
+                  {it.contact.phone && (
+                    <a className="text-indigo-700 underline dark:text-indigo-300" href={`tel:${it.contact.phone.replace(/[^\d+]/g, "")}`}>
+                      ☎ {it.contact.phone}
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
             {edit?.id === it.id ? (
               <div className="mt-3 space-y-2">
                 <input className={input} value={edit.title} maxLength={120} onChange={(e) => setEdit({ ...edit, title: e.target.value })} aria-label="Nazwa" />

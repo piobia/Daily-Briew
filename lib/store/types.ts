@@ -408,6 +408,8 @@ export type MailEventRecord = {
   end: string;
   allDay: boolean;
   location: string | null;
+  /** Druga osoba z wątku: nadawca i dane ze stopki (tylko to, co jest w mailu). Starsze wpisy nie mają pola. */
+  contact?: { name: string | null; email: string | null; phone: string | null; company: string | null } | null;
   status: MailEventStatus;
   /** Wpis utworzony po „Dodaj do kalendarza”. */
   added: { accountId: string; calendarId: string; eventId: string } | null;
