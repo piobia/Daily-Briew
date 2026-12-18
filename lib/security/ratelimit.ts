@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { log } from "../log";
+import { clientIp } from "./client-ip";
 import type { Stores } from "../store/types";
 
 /**
@@ -21,9 +22,9 @@ export const LIMITS = {
 } as const;
 export type Bucket = keyof typeof LIMITS;
 
-/** Pierwszy adres z X-Forwarded-For (Firebase Hosting → Cloud Run), zapisywany wyłącznie jako skrót. */
+/** Adres klienta (zob. client-ip.ts: nie da się go podrobić nagłówkiem), zapisywany wyłącznie jako skrót. */
 export function ipKey(req: NextRequest): string {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ip = clientIp(req.headers);
   return createHash("sha256").update(`ip:${ip}`).digest("hex").slice(0, 32);
 }
 
