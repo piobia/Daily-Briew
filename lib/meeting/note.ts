@@ -1,9 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { accessTokenFor } from "../accounts/access";
 import { applyExclusions } from "../data/filters";
 import type { Deps } from "../data/preview";
-import { getEventDetails, type EventDetails } from "../google/calendar";
-import { listLabels, listMessages, type MailMeta } from "../google/gmail";
+import { openAccount } from "../providers";
+import type { EventDetails, MailMeta, MailProvider, MailQuery } from "../providers/types";
 import type { Settings, Stores } from "../store/types";
 import { TZ } from "../time";
 
@@ -64,11 +63,11 @@ const safe = (s: string) =>
   s.replace(/<\/?untrusted_data/gi, "‹untrusted_data");
 const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 
-/** Zapytanie Gmaila: maile od lub do gości z ostatnich 30 dni (bez promocji i społeczności). */
-export function relatedQuery(emails: string[]): string | null {
+/** Zapytanie: maile od lub do gości z ostatnich 30 dni (bez promocji i społeczności). */
+export function relatedQuery(emails: string[]): MailQuery | null {
   const ok = emails.filter((e) => EMAIL.test(e)).slice(0, 5);
   if (!ok.length) return null;
-  return `newer_than:30d -category:promotions -category:social {${ok.flatMap((e) => [`from:${e}`, `to:${e}`]).join(" ")}}`;
+  return { skip: ["promotions", "social"], newerThanDays: 30, participants: ok };
 }
 
 /** Nazwa gościa dla modelu: imię i nazwisko albo część adresu przed @, plus domena. */
@@ -135,17 +134,11 @@ export async function meetingNote(
     !account.calendars.some((c) => c.selected && c.id === p.calendarId)
   )
     return null;
-  const token = await accessTokenFor(deps.data, account);
-  const ev = await getEventDetails(
-    deps.data.fetcher,
-    token,
-    p.calendarId,
-    p.eventId,
-  );
+  const { mail, calendar } = await openAccount(deps.data, account);
+  const ev = await calendar.getEventDetails(p.calendarId, p.eventId);
   if (!ev) return null;
   const mails = await relatedMails(
-    deps.data,
-    token,
+    mail,
     ev,
     settings,
     account.metadataOnly,
@@ -184,8 +177,7 @@ export async function meetingNote(
 }
 
 async function relatedMails(
-  data: Deps,
-  token: string,
+  mail: MailProvider,
   ev: EventDetails,
   settings: Settings,
   metadataOnly: boolean,
@@ -193,8 +185,8 @@ async function relatedMails(
   const q = relatedQuery(ev.attendees.map((a) => a.email));
   if (!q) return [];
   const [labels, list] = await Promise.all([
-    listLabels(data.fetcher, token),
-    listMessages(data.fetcher, token, q, 8),
+    mail.listLabels(),
+    mail.search(q, 8),
   ]);
   // Wykluczone maile nie trafiają do modelu.
   const kept: MailMeta[] = applyExclusions(

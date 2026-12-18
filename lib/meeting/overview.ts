@@ -1,6 +1,5 @@
-import { accessTokenFor } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
-import { listInvitations } from "../google/calendar";
+import { openAccount } from "../providers";
 import { errorFields, log } from "../log";
 import type { InviteRecord, MeetingRecord, Stores } from "../store/types";
 import { inviteView, listInvites } from "./invites";
@@ -75,8 +74,8 @@ async function googleInvitations(stores: Stores, data: DataDeps, skip: Set<strin
     const cal = account.calendars.find((c) => c.primary)?.id;
     if (!cal) continue;
     try {
-      const token = await accessTokenFor(data, account);
-      for (const e of await listInvitations(data.fetcher, token, cal, now, to)) {
+      const { calendar } = await openAccount(data, account);
+      for (const e of await calendar.listInvitations(cal, now, to)) {
         if (skip.has(e.id) || e.allDay) continue;
         skip.add(e.id);
         out.push({ kind: "google", id: e.id, title: e.title, who: e.organizer, start: e.start.toISOString(), end: e.end.toISOString(), status: "pending", change: null, note: null, agenda: null, archived: false, google: { accountId: account.id, calendarId: cal } });

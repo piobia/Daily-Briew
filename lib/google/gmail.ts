@@ -2,20 +2,9 @@ import { googleGet, googleWrite, mapLimit, type Fetcher } from "./http";
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 
-export type Sender = { name: string; address: string; domain: string };
-
-export type MailMeta = {
-  id: string;
-  threadId: string;
-  from: Sender;
-  subject: string;
-  date: Date;
-  /** Fragment treści od Gmaila. Usuwany dla kont w trybie „tylko metadane”. */
-  snippet: string | null;
-  labelIds: string[];
-};
-
-export type GmailLabel = { id: string; name: string; type: "system" | "user" };
+import type { MailLabel, MailMeta, Sender, ThreadMessage } from "../providers/types";
+export type { MailMeta, Sender, ThreadMessage } from "../providers/types";
+export type GmailLabel = MailLabel;
 
 /** Nazwa etykiety w zapytaniu Gmaila: spacje i ukośniki jako myślniki, bez znaków składni zapytania. */
 export function labelQueryName(name: string): string {
@@ -35,14 +24,6 @@ export function buildGmailQuery(p: { after: Date; labels?: string[] }): string {
   const where = labels.length ? `{in:inbox ${labels.map((l) => `label:${l}`).join(" ")}}` : "in:inbox";
   const after = Math.floor(p.after.getTime() / 1000);
   return `${where} -category:promotions -category:social -category:updates after:${after}`;
-}
-
-/**
- * Kandydaci do przypomnienia „bez odpowiedzi”: skrzynka odbiorcza bez kategorii,
- * maile starsze niż `days` dni, ale nie starsze niż dwa tygodnie ponad to.
- */
-export function buildFollowUpQuery(days: number): string {
-  return `in:inbox -category:promotions -category:social -category:updates older_than:${days}d newer_than:${days + 14}d`;
 }
 
 /** „Jan Kowalski <jan@firma.pl>” → nazwa, adres, domena (małymi literami). */
@@ -147,14 +128,6 @@ export async function getMessageText(fetcher: Fetcher, token: string, id: string
   const m = await googleGet<{ payload?: Part }>(fetcher, token, `${GMAIL}/messages/${encodeURIComponent(id)}?format=full`, "gmail-full");
   return messageText(m.payload, maxChars);
 }
-
-/** Ostatnia wiadomość wątku z nagłówkami potrzebnymi do odpowiedzi i sprawdzenia wykluczeń. */
-export type ThreadMessage = MailMeta & {
-  messageIdHeader: string | null;
-  references: string | null;
-  replyTo: string | null;
-  text: string | null;
-};
 
 type FullMessage = MetaResponse & { payload?: Part & { headers?: { name: string; value: string }[] } };
 

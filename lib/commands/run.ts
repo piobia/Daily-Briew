@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Deps as DataDeps } from "../data/preview";
-import { accessTokenFor } from "../accounts/access";
-import { listEvents } from "../google/calendar";
+import { openAccount } from "../providers";
+import type { CalEvent } from "../providers/types";
 import { startOfZonedDay } from "../time";
 import type { ConversationRecord, Stores } from "../store/types";
 import { markupFilter, stripMarkup } from "./markup";
@@ -319,17 +319,17 @@ export async function runCommand(
   const from = startOfZonedDay(now);
   const to = new Date(from.getTime() + 3 * 86400_000 + 3600_000);
   // Wszystkie konta i kalendarze naraz, a nie po kolei: to zwykle połowa czasu przed odpowiedzią.
-  type Upcoming = { ref: string; ev: Awaited<ReturnType<typeof listEvents>>[number]; accountId: string };
+  type Upcoming = { ref: string; ev: CalEvent; accountId: string };
   const perAccount = await Promise.all(
     aliases.accounts.map(async ({ account }): Promise<Upcoming[]> => {
       try {
-        const token = await accessTokenFor(deps.data, account);
+        const { calendar } = await openAccount(deps.data, account);
         const lists = await Promise.all(
           account.calendars
             .filter((c) => c.selected)
             .map((c) =>
               // Lista z ostatniej minuty (bez czekania na Google), chyba że aplikacja w międzyczasie coś zapisała.
-              cachedList(`${account.id}|${c.id}|${from.toISOString()}`, () => listEvents(deps.data.fetcher, token, c.id, from, startOfZonedDay(to))).catch(() => []),
+              cachedList(`${account.id}|${c.id}|${from.toISOString()}`, () => calendar.listEvents(c.id, from, startOfZonedDay(to))).catch(() => []),
             ),
         );
         return lists.flat().filter((ev) => !ev.declined).map((ev) => ({ ref: "", ev, accountId: account.id }));

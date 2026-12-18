@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { plRange } from "../commands/format";
 import { ACTION_TTL_MS, type ToolContext } from "../commands/tools";
-import { deleteEvent, listEvents, patchEvent } from "../google/calendar";
-import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
+import { NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
-import { GoogleApiError, type Fetcher } from "../google/http";
+import { openAccount } from "../providers";
+import { ProviderApiError, type CalendarProvider } from "../providers/types";
 import { log } from "../log";
 import { sendToAll, type PushSender } from "../push";
 import type { AccountRecord, MeetingRecord, PendingActionRecord, Stores } from "../store/types";
@@ -185,7 +185,7 @@ export function findMeetings(list: MeetingRecord[], who: string, now: Date): Mee
 }
 
 /** Wpis spotkania w kalendarzu: po zapisanym id, a w starszych rekordach po czasie i tytule. */
-export async function removeBookedEvent(fetcher: Fetcher, token: string, m: MeetingRecord, fallbackCalendarId: string): Promise<boolean> {
+export async function removeBookedEvent(calendar: CalendarProvider, m: MeetingRecord, fallbackCalendarId: string): Promise<boolean> {
   if (!m.booked) return false;
   const ev = m.bookedEvent;
   const calendarId = ev?.calendarId ?? fallbackCalendarId;
@@ -194,15 +194,15 @@ export async function removeBookedEvent(fetcher: Fetcher, token: string, m: Meet
     const start = new Date(m.booked.start);
     const end = new Date(m.booked.end);
     const title = ev?.title ?? `${m.title} (${m.inviteeEmail})`;
-    const items = await listEvents(fetcher, token, calendarId, new Date(start.getTime() - 60_000), new Date(end.getTime() + 60_000));
+    const items = await calendar.listEvents(calendarId, new Date(start.getTime() - 60_000), new Date(end.getTime() + 60_000));
     eventId = items.find((e) => e.title === title && e.start.getTime() === start.getTime())?.id ?? null;
   }
   if (!eventId) return false;
   try {
-    await deleteEvent(fetcher, token, calendarId, eventId, !!ev?.guest);
+    await calendar.deleteEvent(calendarId, eventId, !!ev?.guest);
     return true;
   } catch (e) {
-    if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) return false;
+    if (e instanceof ProviderApiError && (e.status === 404 || e.status === 410)) return false;
     throw e;
   }
 }
@@ -291,17 +291,17 @@ export async function decideMeetingChange(stores: Stores, data: DataDeps, p: { i
   if (!ev?.eventId) return { error: "Nie znam wpisu tego spotkania w kalendarzu. Zmień termin w kalendarzu sam." };
   const account = await stores.accounts.get(m.accountId);
   if (!account) return { error: "Konto tego spotkania nie jest już podłączone." };
-  let token: string;
+  let calendar: CalendarProvider;
   try {
-    token = await accessTokenFor(data, account);
+    ({ calendar } = await openAccount(data, account));
   } catch (e) {
     if (e instanceof NeedsReconnectError) return { error: `Konto „${account.label}” trzeba podłączyć ponownie.` };
     throw e;
   }
   try {
-    await patchEvent(data.fetcher, token, ev.calendarId, ev.eventId, { start: new Date(m.change.start), end: new Date(m.change.end) }, true);
+    await calendar.patchEvent(ev.calendarId, ev.eventId, { start: new Date(m.change.start), end: new Date(m.change.end) }, true);
   } catch (e) {
-    if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) return { error: "Tego wpisu nie ma już w Twoim kalendarzu." };
+    if (e instanceof ProviderApiError && (e.status === 404 || e.status === 410)) return { error: "Tego wpisu nie ma już w Twoim kalendarzu." };
     throw e;
   }
   await stores.meetings.update(m.id, { booked: { start: m.change.start, end: m.change.end }, change: null, updatedAt: p.now });

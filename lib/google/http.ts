@@ -1,15 +1,10 @@
+import { ProviderApiError } from "../providers/types";
 import { calendarChanged } from "./calendar-cache";
 /** Błąd wywołania API Google. Treść odpowiedzi nie jest zachowywana (może zawierać dane). */
-export class GoogleApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly api: string,
-  ) {
-    super(`google-api-${api}-${status}`);
+export class GoogleApiError extends ProviderApiError {
+  constructor(status: number, api: string) {
+    super(status, api, "google");
     this.name = "GoogleApiError";
-  }
-  get code() {
-    return this.status;
   }
 }
 

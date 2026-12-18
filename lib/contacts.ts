@@ -1,7 +1,5 @@
-import { accessTokenFor } from "./accounts/access";
 import type { Deps } from "./data/preview";
-import { listAttendees } from "./google/calendar";
-import { listMessageAddresses } from "./google/gmail";
+import { openAccount } from "./providers";
 import { errorFields, log } from "./log";
 import type { Stores } from "./store/types";
 
@@ -56,11 +54,11 @@ export async function contactList(deps: { stores: Stores; data: Deps }, now: Dat
       .filter((a) => a.status === "ok" && !a.metadataOnly)
       .map(async (a) => {
         try {
-          const token = await accessTokenFor(deps.data, a);
+          const { mail, calendar } = await openAccount(deps.data, a);
           const [sent, got, ...cals] = await Promise.all([
-            listMessageAddresses(deps.data.fetcher, token, "in:sent newer_than:365d", 100),
-            listMessageAddresses(deps.data.fetcher, token, "in:inbox newer_than:90d -category:promotions -category:social -category:updates -category:forums", 60),
-            ...a.calendars.filter((c) => c.selected).map((c) => listAttendees(deps.data.fetcher, token, c.id, from, to)),
+            mail.searchAddresses({ folder: "sent", newerThanDays: 365 }, 100),
+            mail.searchAddresses({ folder: "inbox", skip: ["promotions", "social", "updates", "forums"], newerThanDays: 90 }, 60),
+            ...a.calendars.filter((c) => c.selected).map((c) => calendar.listAttendees(c.id, from, to)),
           ]);
           for (const s of sent) entries.push({ email: s.address, name: s.name, weight: 2 });
           for (const s of got) entries.push({ email: s.address, name: s.name, weight: 1 });

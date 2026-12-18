@@ -453,6 +453,15 @@ Wycofanie: 1) wyłącz klucze w usłudze: `gcloud run services update brief --re
 - Wejście wprost na adres run.app (z pominięciem domeny): env `DIRECT_ACCESS` = `allow` | `log` | `block`. Domyślnie `log` na produkcji (wpis `direct.request` w logach), `allow` na run.app (środowisko testowe). `/api/tick` i `/api/internal/*` są zawsze wyjęte. Po kilku dniach bez nieoczekiwanych wpisów `direct.request` z `xfh: true` przełączamy na `block`.
 - Każda zmiana sposobu przechowywania danych jest opisywana w `/prywatnosc`.
 
+## Wtyczki poczty i kalendarza (etap 3)
+
+- Kontrakty: `lib/providers/types.ts` (`MailProvider`, `CalendarProvider`, neutralne typy, `MailQuery`, `capabilities`, `ProviderApiError`).
+- Konto otwiera się przez `openAccount(deps, account)` z `lib/providers`: token, potem poczta i kalendarz dostawcy konta. Reszta aplikacji nie importuje API Google wprost (pilnuje tego test „granica wtyczek”).
+- Wtyczka Google: `lib/providers/google.ts` opakowuje kod z `lib/google` bez zmiany działania. `gmailQuery()` tłumaczy `MailQuery` na zapytanie Gmaila.
+- `AccountRecord.provider`: brak pola = Google, więc konta sprzed etapu 3 działają bez migracji.
+- Wysyłka maili zostaje w jednym pliku: `lib/meeting/send-mail.ts` (dla każdego dostawcy osobna gałąź).
+- Nowa wtyczka (Outlook, IMAP) musi przejść `tests/contract/provider-contract.ts`.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |

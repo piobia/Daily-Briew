@@ -74,6 +74,8 @@ export type CalendarChoice = { id: string; name: string; primary: boolean; selec
 
 export type AccountRecord = {
   id: string;
+  /** Dostawca poczty i kalendarza (etap 3). Brak: Google (konta sprzed etapu 3, bez migracji). */
+  provider?: "google";
   email: string;
   googleSub: string;
   label: string;

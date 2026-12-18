@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { buildRule, DAYS, describeRepeat } from "./recurrence";
 import { z } from "zod";
-import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
+import { NeedsReconnectError } from "../accounts/access";
 import type { Deps as DataDeps } from "../data/preview";
 import { isExcluded } from "../data/filters";
-import { getEvent, listEvents } from "../google/calendar";
 import { getConfig } from "../config";
-import { getThreadLatest, listLabels, listMessages, parseFrom } from "../google/gmail";
+import { parseFrom } from "../google/gmail";
 import { SCOPE } from "../accounts/connect";
-import { GoogleApiError } from "../google/http";
+import { openAccount } from "../providers";
+import { ProviderApiError, type MailMeta, type OpenedAccount } from "../providers/types";
 import { zonedTime } from "../time";
 import type { AccountRecord, ActionTool, PendingActionRecord, Settings, Stores } from "../store/types";
 import { addNotes, archiveDone, editNote, MAX_NOTE_CHARS, MAX_NOTES_PER_ADD, setNoteArchived, setNoteDone, sortNotes } from "../notes";
@@ -294,9 +294,10 @@ function selectedAccounts(ctx: ToolContext, alias?: string): AccountRecord[] | s
   return ctx.aliases.accounts.map((x) => x.account);
 }
 
-async function token(ctx: ToolContext, account: AccountRecord): Promise<string | ToolOutput> {
+/** Konto otwarte do pracy albo komunikat dla modelu (konto do ponownego podłączenia). */
+async function open(ctx: ToolContext, account: AccountRecord): Promise<OpenedAccount | ToolOutput> {
   try {
-    return await accessTokenFor(ctx.data, account);
+    return await openAccount(ctx.data, account);
   } catch (e) {
     if (e instanceof NeedsReconnectError) return err(`Konto „${account.label}” trzeba podłączyć ponownie w ustawieniach.`);
     throw e;
@@ -307,9 +308,9 @@ async function token(ctx: ToolContext, account: AccountRecord): Promise<string |
 export async function eventsFor(ctx: ToolContext, accounts: AccountRecord[], from: Date, to: Date) {
   const lists = await Promise.all(
     accounts.map(async (a) => {
-      const t = await token(ctx, a);
-      if (typeof t !== "string") return [];
-      const perCal = await Promise.all(a.calendars.filter((c) => c.selected).map((c) => listEvents(ctx.data.fetcher, t, c.id, from, to)));
+      const t = await open(ctx, a);
+      if ("content" in t) return [];
+      const perCal = await Promise.all(a.calendars.filter((c) => c.selected).map((c) => t.calendar.listEvents(c.id, from, to)));
       return perCal.flat().map((ev) => ({ ev, accountId: a.id }));
     }),
   );
@@ -441,11 +442,11 @@ function accountById(ctx: ToolContext, id: string): AccountRecord | null {
 async function loadMail(ctx: ToolContext, m: MailRefC) {
   const account = accountById(ctx, m.accountId);
   if (!account) return err("To konto nie jest już podłączone.");
-  const t = await token(ctx, account);
-  if (typeof t !== "string") return t;
-  const msg = await getThreadLatest(ctx.data.fetcher, t, m.threadId);
+  const t = await open(ctx, account);
+  if ("content" in t) return t;
+  const msg = await t.mail.getThreadLatest(m.threadId);
   if (!msg) return err("Nie znalazłem tego maila.");
-  const labels = await listLabels(ctx.data.fetcher, t);
+  const labels = await t.mail.listLabels();
   if (isExcluded(msg, ctx.settings.exclusions, new Map(labels.map((l) => [l.id, l.name])))) {
     return err("Ten mail jest na liście wykluczeń. Nie mogę go odczytać ani na niego odpowiedzieć.");
   }
@@ -757,10 +758,10 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     if ("error" in guests) return err(guests.error);
     const account = accountById(ctx, r.accountId);
     if (!account) return err("To konto nie jest już podłączone.");
-    const t = await token(ctx, account);
-    if (typeof t !== "string") return t;
-    const current = await getEvent(ctx.data.fetcher, t, r.calendarId, r.eventId).catch((e) => {
-      if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) return null;
+    const t = await open(ctx, account);
+    if ("content" in t) return t;
+    const current = await t.calendar.getEvent(r.calendarId, r.eventId).catch((e) => {
+      if (e instanceof ProviderApiError && (e.status === 404 || e.status === 410)) return null;
       throw e;
     });
     if (!current) return err("To wydarzenie już nie istnieje.");
@@ -804,10 +805,10 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     if (typeof r === "string") return err(r);
     const account = accountById(ctx, r.accountId);
     if (!account) return err("To konto nie jest już podłączone.");
-    const t = await token(ctx, account);
-    if (typeof t !== "string") return t;
-    const current = await getEvent(ctx.data.fetcher, t, r.calendarId, r.eventId).catch((e) => {
-      if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) return null;
+    const t = await open(ctx, account);
+    if ("content" in t) return t;
+    const current = await t.calendar.getEvent(r.calendarId, r.eventId).catch((e) => {
+      if (e instanceof ProviderApiError && (e.status === 404 || e.status === 410)) return null;
       throw e;
     });
     if (!current) return err("To wydarzenie już nie istnieje.");
@@ -864,15 +865,15 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     if (typeof accounts === "string") return err(accounts);
     const reviewed = new Set(ctx.refs.reviewed ?? []);
     const problems: string[] = [];
-    type Candidate = { account: AccountRecord; token: string; threadId: string; date: Date };
+    type Candidate = { account: AccountRecord; opened: OpenedAccount; threadId: string; date: Date };
     const candidates: Candidate[] = [];
     for (const account of accounts) {
-      const t = await token(ctx, account);
-      if (typeof t !== "string") {
+      const t = await open(ctx, account);
+      if ("content" in t) {
         problems.push(t.content);
         continue;
       }
-      const [list, labels] = await Promise.all([listMessages(ctx.data.fetcher, t, "in:inbox", REVIEW_WINDOW), listLabels(ctx.data.fetcher, t)]);
+      const [list, labels] = await Promise.all([t.mail.search({ folder: "inbox" }, REVIEW_WINDOW), t.mail.listLabels()]);
       const names = new Map(labels.map((l) => [l.id, l.name]));
       const seen = new Set<string>();
       for (const m of list) {
@@ -881,7 +882,7 @@ const handlers: { [N in ToolName]: Handler<N> } = {
         // Wykluczone maile odpadają tu, zanim cokolwiek z nich trafi do modelu.
         if (isExcluded(m, ctx.settings.exclusions, names)) continue;
         if (reviewed.has(`${account.id}:${m.threadId}`)) continue;
-        candidates.push({ account, token: t, threadId: m.threadId, date: m.date });
+        candidates.push({ account, opened: t, threadId: m.threadId, date: m.date });
       }
     }
     candidates.sort((a, b) => b.date.getTime() - a.date.getTime());
@@ -890,9 +891,9 @@ const handlers: { [N in ToolName]: Handler<N> } = {
       return { content: `W skrzynce odbiorczej nie ma więcej maili do przeglądu.${problems.length ? ` ${problems.join(" ")}` : ""}` };
     }
     ctx.refs.reviewed = [...(ctx.refs.reviewed ?? []), `${next.account.id}:${next.threadId}`].slice(-200);
-    const msg = await getThreadLatest(ctx.data.fetcher, next.token, next.threadId, REVIEW_TEXT_CHARS);
+    const msg = await next.opened.mail.getThreadLatest(next.threadId, REVIEW_TEXT_CHARS);
     if (!msg) return err("Ten mail zniknął ze skrzynki. Weź następny.");
-    const labels = await listLabels(ctx.data.fetcher, next.token);
+    const labels = await next.opened.mail.listLabels();
     if (isExcluded(msg, ctx.settings.exclusions, new Map(labels.map((l) => [l.id, l.name])))) return err("Ten wątek jest wykluczony. Weź następny.");
     const r = mailRef(ctx.refs, { accountId: next.account.id, threadId: next.threadId, subject: msg.subject, from: senderOf(msg.from) });
     const header = `Od: ${senderOf(msg.from)}\nTemat: ${msg.subject}\nData: ${plRange(msg.date, msg.date).split(",").slice(0, 2).join(",")}\nKonto: ${next.account.label}`;
@@ -920,15 +921,15 @@ const handlers: { [N in ToolName]: Handler<N> } = {
     const accounts = selectedAccounts(ctx, i.account);
     if (typeof accounts === "string") return err(accounts);
     const problems: string[] = [];
-    type Hit = { account: AccountRecord; m: Awaited<ReturnType<typeof listMessages>>[number] };
+    type Hit = { account: AccountRecord; m: MailMeta };
     const hits: Hit[] = [];
     for (const account of accounts) {
-      const t = await token(ctx, account);
-      if (typeof t !== "string") {
+      const t = await open(ctx, account);
+      if ("content" in t) {
         problems.push(t.content);
         continue;
       }
-      const [list, labels] = await Promise.all([listMessages(ctx.data.fetcher, t, i.query, SEARCH_MAX), listLabels(ctx.data.fetcher, t)]);
+      const [list, labels] = await Promise.all([t.mail.search({ text: i.query }, SEARCH_MAX), t.mail.listLabels()]);
       const names = new Map(labels.map((l) => [l.id, l.name]));
       const seen = new Set<string>();
       for (const m of list) {
@@ -992,7 +993,7 @@ export async function runTool(ctx: ToolContext, name: string, input: unknown): P
   try {
     return await (handlers[n] as Handler<ToolName>)(ctx, parsed.data as never);
   } catch (e) {
-    if (e instanceof GoogleApiError) return err(`Google odpowiedziało błędem ${e.status}. Spróbuj później.`);
+    if (e instanceof ProviderApiError) return err(`Google odpowiedziało błędem ${e.status}. Spróbuj później.`);
     throw e;
   }
 }

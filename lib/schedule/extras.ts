@@ -1,16 +1,9 @@
 import { createHash } from "node:crypto";
-import { accessTokenFor } from "../accounts/access";
 import { applyExclusions, isExcluded, isImportant } from "../data/filters";
 import type { Deps } from "../data/preview";
 import { mergeEvents } from "../data/schedule";
-import { listEvents } from "../google/calendar";
-import {
-  buildFollowUpQuery,
-  getThreadLastMeta,
-  listLabels,
-  listMessages,
-} from "../google/gmail";
 import { mapLimit } from "../google/http";
+import { openAccount } from "../providers";
 import { errorFields, log } from "../log";
 import { plural, sendToAll, type PushPayload, type PushSender } from "../push";
 import type { AccountRecord, Settings, Stores } from "../store/types";
@@ -60,15 +53,11 @@ async function waitingForAccount(
   now: Date,
 ): Promise<WaitingMail[]> {
   const days = settings.extras.followUp.days;
-  const token = await accessTokenFor(data, account);
-  const labels = await listLabels(data.fetcher, token);
+  const { mail } = await openAccount(data, account);
+  const labels = await mail.listLabels();
   const names = new Map(labels.map((l) => [l.id, l.name]));
-  const list = await listMessages(
-    data.fetcher,
-    token,
-    buildFollowUpQuery(days),
-    50,
-  );
+  // Skrzynka odbiorcza bez kategorii: starsze niż `days` dni, ale nie starsze niż dwa tygodnie ponad to.
+  const list = await mail.search({ folder: "inbox", skip: ["promotions", "social", "updates"], olderThanDays: days, newerThanDays: days + 14 }, 50);
   // Wykluczone odpadają od razu; zostają tylko ważne (VIP albo „ważne” w Gmailu).
   const candidates = applyExclusions(
     list,
@@ -81,7 +70,7 @@ async function waitingForAccount(
   );
   const me = account.email.toLowerCase();
   const found = await mapLimit(threadIds, 3, async (threadId) => {
-    const last = await getThreadLastMeta(data.fetcher, token, threadId);
+    const last = await mail.getThreadLastMeta(threadId);
     if (!last) return null;
     if (last.from.address === me || last.labelIds.includes("SENT")) return null; // odpowiedziałeś
     if (!last.labelIds.includes("INBOX")) return null; // zarchiwizowany
@@ -214,12 +203,12 @@ export async function runMeetingNotes(
   const groups = await Promise.all(
     accounts.map(async (a) => {
       try {
-        const token = await accessTokenFor(deps.data, a);
+        const { calendar } = await openAccount(deps.data, a);
         const cals = a.calendars.filter((c) => c.selected);
         const events = (
           await Promise.all(
             cals.map((c) =>
-              listEvents(deps.data.fetcher, token, c.id, from, to),
+              calendar.listEvents(c.id, from, to),
             ),
           )
         ).flat();

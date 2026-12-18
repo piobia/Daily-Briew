@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
+import { NeedsReconnectError } from "../accounts/access";
 import { freeSlots } from "../commands/tools";
 import type { Deps as DataDeps } from "../data/preview";
-import { deleteEvent, patchEvent, respondToEvent } from "../google/calendar";
-import { GoogleApiError } from "../google/http";
+import { openAccount } from "../providers";
+import { ProviderApiError, type OpenedAccount } from "../providers/types";
 import { errorFields, log } from "../log";
 import { sendToAll, type PushSender } from "../push";
 import { NoUserSpaceError } from "../store/hub";
@@ -149,9 +149,9 @@ export async function listInvites(stores: Stores, now: Date): Promise<InviteReco
   return (await stores.invites.list()).filter((r) => r.expireAt > now).sort((a, b) => a.start.localeCompare(b.start));
 }
 
-async function tokenFor(data: DataDeps, account: AccountRecord): Promise<string> {
+async function open(data: DataDeps, account: AccountRecord): Promise<OpenedAccount> {
   try {
-    return await accessTokenFor(data, account);
+    return await openAccount(data, account);
   } catch (e) {
     if (e instanceof NeedsReconnectError) throw new InviteError(`Konto „${account.label}” trzeba podłączyć ponownie.`);
     throw e;
@@ -178,13 +178,13 @@ async function organizerEvent(deps: InviteDeps, me: Me, r: InviteRecord, what: {
   const account = await me.stores.accounts.get(r.event.accountId);
   if (!account) throw new InviteError("Konto, w którego kalendarzu jest to spotkanie, nie jest już podłączone.");
   const data = deps.dataFor(me.stores);
-  const token = await tokenFor(data, account);
+  const { calendar } = await open(data, account);
   try {
-    if ("move" in what) await patchEvent(data.fetcher, token, r.event.calendarId, r.event.eventId, { start: new Date(what.move.start), end: new Date(what.move.end) }, true);
-    else await deleteEvent(data.fetcher, token, r.event.calendarId, r.event.eventId, true);
+    if ("move" in what) await calendar.patchEvent(r.event.calendarId, r.event.eventId, { start: new Date(what.move.start), end: new Date(what.move.end) }, true);
+    else await calendar.deleteEvent(r.event.calendarId, r.event.eventId, true);
     return true;
   } catch (e) {
-    if (e instanceof GoogleApiError && (e.status === 404 || e.status === 410)) {
+    if (e instanceof ProviderApiError && (e.status === 404 || e.status === 410)) {
       if ("move" in what) throw new InviteError("Tego wpisu nie ma już w Twoim kalendarzu.");
       return false;
     }
@@ -199,9 +199,9 @@ async function rsvp(deps: InviteDeps, me: Me, r: InviteRecord, response: "accept
     const account = (await me.stores.accounts.list()).find((a) => a.email.toLowerCase() === r.myEmail);
     if (!account) return;
     const data = deps.dataFor(me.stores);
-    const token = await accessTokenFor(data, account);
+    const { calendar } = await openAccount(data, account);
     const cal = account.calendars.find((c) => c.primary)?.id ?? "primary";
-    await respondToEvent(data.fetcher, token, cal, r.eventId, response);
+    await calendar.respondToEvent(cal, r.eventId, response);
   } catch (err) {
     log("WARNING", "invite.rsvp.error", errorFields(err));
   }

@@ -1,5 +1,5 @@
 import type { BriefRecord, MailRef } from "../brief/types";
-import type { CalEvent } from "../google/calendar";
+import type { CalEvent } from "../providers/types";
 import { parseFrom } from "../google/gmail";
 import { isExcluded } from "../data/filters";
 import type { AccountRecord, Settings } from "../store/types";

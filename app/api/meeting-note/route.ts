@@ -2,10 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { NeedsReconnectError } from "@/lib/accounts/access";
 import { dataDeps, noteCall } from "@/lib/deps";
-import { GoogleApiError } from "@/lib/google/http";
 import { jsonError, requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
 import { meetingNote } from "@/lib/meeting/note";
+import { ProviderApiError } from "@/lib/providers/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof NeedsReconnectError)
       return jsonError(409, "needs-reconnect");
-    if (err instanceof GoogleApiError && err.status === 404)
+    if (err instanceof ProviderApiError && err.status === 404)
       return jsonError(404, "not-found");
     log("WARNING", "meeting.note-error", errorFields(err));
     return jsonError(502, "note-failed");

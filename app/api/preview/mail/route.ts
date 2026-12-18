@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { accessTokenFor, NeedsReconnectError } from "@/lib/accounts/access";
+import { NeedsReconnectError } from "@/lib/accounts/access";
 import { isExcluded } from "@/lib/data/filters";
 import { dataDeps } from "@/lib/deps";
-import { getMessageWithText, listLabels } from "@/lib/google/gmail";
-import { GoogleApiError } from "@/lib/google/http";
 import { jsonError, requireSession } from "@/lib/guard";
 import { errorFields, log } from "@/lib/log";
+import { openAccount } from "@/lib/providers";
+import { ProviderApiError } from "@/lib/providers/types";
 
 export const dynamic = "force-dynamic";
 
@@ -24,13 +24,13 @@ export async function GET(req: NextRequest) {
   if (account.metadataOnly) return jsonError(403, "metadata-only");
   try {
     const deps = dataDeps(g.cfg, g.stores);
-    const token = await accessTokenFor(deps, account);
-    const [settings, labels, msg] = await Promise.all([g.stores.settings.get(), listLabels(deps.fetcher, token), getMessageWithText(deps.fetcher, token, id)]);
+    const { mail } = await openAccount(deps, account);
+    const [settings, labels, msg] = await Promise.all([g.stores.settings.get(), mail.listLabels(), mail.getMessageWithText(id)]);
     if (isExcluded(msg, settings.exclusions, new Map(labels.map((l) => [l.id, l.name])))) return jsonError(403, "excluded");
     return NextResponse.json({ text: msg.text ?? "" }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     if (err instanceof NeedsReconnectError) return jsonError(409, "needs-reconnect");
-    if (err instanceof GoogleApiError) return jsonError(err.status === 404 ? 404 : 502, "google-error");
+    if (err instanceof ProviderApiError) return jsonError(err.status === 404 ? 404 : 502, "google-error");
     log("ERROR", "preview-mail.error", errorFields(err));
     return jsonError(500, "failed");
   }

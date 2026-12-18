@@ -1,15 +1,16 @@
-import { accessTokenFor, NeedsReconnectError } from "../accounts/access";
-import type { GoogleOAuth } from "../auth/google";
-import type { Kms } from "../crypto/kms";
-import { listEvents, type CalEvent } from "../google/calendar";
-import { buildGmailQuery, getMessageText, listLabels, listMessages, type MailMeta } from "../google/gmail";
-import { GoogleApiError, mapLimit, type Fetcher } from "../google/http";
+import { NeedsReconnectError } from "../accounts/access";
+import { mapLimit } from "../google/http";
+import { openAccount, type ProviderDeps } from "../providers";
+import { ProviderApiError, type CalEvent, type MailCategory, type MailMeta } from "../providers/types";
 import { calendarWindow } from "../time";
-import type { AccountRecord, AccountStore, Settings } from "../store/types";
+import type { AccountRecord, Settings } from "../store/types";
 import { applyExclusions, isImportant } from "./filters";
 import { findConflicts, findShortGaps, mergeEvents } from "./schedule";
 
-export type Deps = { kms: Kms; google: GoogleOAuth; accounts: AccountStore; fetcher: Fetcher };
+export type Deps = ProviderDeps;
+
+/** Kategorie pomijane w briefie (tam, gdzie dostawca je ma). */
+export const BRIEF_SKIP: MailCategory[] = ["promotions", "social", "updates"];
 
 export type PreviewMail = Omit<MailMeta, "labelIds"> & {
   accountId: string;
@@ -41,11 +42,11 @@ export async function fetchAccountData(
 ): Promise<AccountData> {
   const base = { accountId: account.id, mails: [], excludedCount: 0, events: [] };
   try {
-    const token = await accessTokenFor(deps, account);
-    const labels = window.mailsFrom ? await listLabels(deps.fetcher, token) : [];
+    const { mail, calendar } = await openAccount(deps, account);
+    const labels = window.mailsFrom ? await mail.listLabels() : [];
     const labelNames = new Map(labels.map((l) => [l.id, l.name]));
     const all = window.mailsFrom
-      ? await listMessages(deps.fetcher, token, buildGmailQuery({ after: window.mailsFrom, labels: account.gmailLabels }), opts.maxMails)
+      ? await mail.search({ folder: "inbox", orLabels: account.gmailLabels, skip: BRIEF_SKIP, after: window.mailsFrom }, opts.maxMails)
       : [];
     const { kept, excludedCount } = applyExclusions(all, settings.exclusions, labelNames);
     const mails: PreviewMail[] = kept
@@ -62,19 +63,19 @@ export async function fetchAccountData(
       // Najwyżej 10 najnowszych ważnych maili, żeby brief nie urósł ponad miarę.
       const important = mails.filter((m) => m.important).slice(0, 10);
       await mapLimit(important, 3, async (m) => {
-        m.body = await getMessageText(deps.fetcher, token, m.id).catch(() => null);
+        m.body = await mail.getMessageText(m.id).catch(() => null);
       });
     }
 
     const selected = account.calendars.filter((c) => c.selected);
     const events = (
-      await Promise.all(selected.map((c) => listEvents(deps.fetcher, token, c.id, window.calendarFrom, window.calendarTo)))
+      await Promise.all(selected.map((c) => calendar.listEvents(c.id, window.calendarFrom, window.calendarTo)))
     ).flat();
     return { ...base, mails, excludedCount, events, error: null };
   } catch (err) {
     if (err instanceof NeedsReconnectError) return { ...base, error: "needs_reconnect" };
-    if (err instanceof GoogleApiError && err.status === 403) return { ...base, error: "insufficient_scope" };
-    if (err instanceof GoogleApiError) return { ...base, error: "google_error" };
+    if (err instanceof ProviderApiError && err.status === 403) return { ...base, error: "insufficient_scope" };
+    if (err instanceof ProviderApiError) return { ...base, error: "google_error" };
     throw err;
   }
 }
