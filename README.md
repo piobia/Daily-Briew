@@ -495,6 +495,18 @@ Do czasu kroku 3 sekret ma wartość `PLACEHOLDER`, a przycisk „Podłącz kont
 - Microsoft przy każdym odświeżeniu daje nowy refresh token; aplikacja zapisuje go (zaszyfrowany) najwyżej raz na dobę. Konto nieużywane przez 90 dni trzeba podłączyć ponownie.
 - Odłączenie usuwa token u nas; zgodę cofasz też na account.microsoft.com → Prywatność → Aplikacje i usługi.
 
+## Zakładanie kont przez inne osoby
+
+Formularz „Załóż konto” (ekran logowania) → wniosek → Twoja akceptacja w **Ustawienia → Użytkownicy** → mail z linkiem weryfikacyjnym (ważny 7 dni, wysyłany z Twojej skrzynki Google z uprawnieniem wysyłania; bez niego panel pokazuje link do skopiowania) → osoba loguje się Google tym samym adresem, ustawia passkey i podłącza pocztę.
+
+- Domyślnie **wyłączone**: przełącznik „Przyjmowanie wniosków” i liczba miejsc (start 20) są w panelu Użytkownicy.
+- Blokada działa od razu (każde żądanie sprawdza stan konta) i wstrzymuje briefy z harmonogramu.
+- Dzienne limity kont innych niż Twoje: 3 briefy, 15 minut nagrań, 50 pytań do asystenta (`lib/quota.ts`).
+- „Moje dane” (Ustawienia): profil, pobranie danych (JSON), usunięcie konta (razem z kluczem szyfrującym).
+- Formularz chroni Cloudflare Turnstile. Wersja testowa bez własnych kluczy używa publicznych kluczy testowych Cloudflare (zawsze przechodzą).
+- Produkcja, przed otwarciem: utwórz widżet Turnstile w panelu Cloudflare dla `dailybrief.certisec.net`, wpisz `turnstile_site_key` w `infra/terraform.tfvars`, `terraform apply`, potem `npm run secrets:set -- turnstile-secret-key`.
+- Dane administratora w polityce prywatności i regulaminie: `lib/legal.ts`.
+
 ## Rozwiązywanie problemów
 
 | Objaw | Przyczyna i rozwiązanie |

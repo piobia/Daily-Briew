@@ -22,7 +22,8 @@ const SEND_CALLS = [
 ];
 /** Nazwa zakresu może się pojawić tylko w definicji zakresów i jego opisie na ekranie Konta. */
 const SCOPE_ALLOWED = new Set([SENDER, join("lib", "accounts", "connect.ts"), join("lib", "accounts", "microsoft-connect.ts"), join("components", "AccountsManager.tsx")]);
-const IMPORT_ALLOWED = new Set([SENDER, join("lib", "commands", "actions.ts")]);
+// lib/registration/mail.ts: maile o wniosku o konto (akceptacja / odmowa), decyzja z 2026-12-18.
+const IMPORT_ALLOWED = new Set([SENDER, join("lib", "commands", "actions.ts"), join("lib", "registration", "mail.ts")]);
 
 function files(p: string): string[] {
   const st = statSync(p);

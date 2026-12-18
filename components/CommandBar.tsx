@@ -437,7 +437,9 @@ export function CommandBar({
       setError(
         r.status === 409
           ? "Komendy wymagają klucza Claude."
-          : "Nie udało się. Spróbuj jeszcze raz.",
+          : r.status === 429 && r.data.error === "daily-limit"
+            ? "Na dziś limit pytań do asystenta jest wyczerpany. Wróci jutro."
+            : "Nie udało się. Spróbuj jeszcze raz.",
       );
       // Następna próba zaczyna nową rozmowę, żeby jeden błąd nie blokował kolejnych.
       if (r.status !== 409) setConversation(null);

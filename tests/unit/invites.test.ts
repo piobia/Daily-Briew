@@ -269,7 +269,7 @@ describe("osoby testowe", () => {
     expect(uid).toMatch(/^t_/);
   });
 
-  it("logowanie: na produkcji adres spoza listy jest odrzucany nawet z userFor", async () => {
+  it("logowanie: o dostępie spoza listy decyduje userFor (konto musi istnieć i być aktywne)", async () => {
     const store = hub.global.sessions;
     for (const env of ["production", "test"] as const) {
       const cfg = testConfig({ APP_ENV: env });
@@ -277,7 +277,10 @@ describe("osoby testowe", () => {
       const s = await createSession(store, cfg, { stage: "pre", oauth: { state: "st", nonce: "n", verifier: "v", purpose: "login", createdAt: new Date() } });
       const g = { ...google, exchangeCode: async () => ({ idToken: "x" }), verifyIdToken: async () => ({ email: "jan@gmail.com", email_verified: true, nonce: "n" }) };
       const r = await finishLogin({ store, cfg, google: g as typeof google, userFor: async () => ({ uid: "t_jan", requirePasskey: true }) }, { hash: s.hash, session: s.record, code: "c", state: "st" });
-      expect(r.kind).toBe(env === "test" ? "ok" : "forbidden");
+      expect(r.kind).toBe("ok");
+      const s2 = await createSession(store, cfg, { stage: "pre", oauth: { state: "st", nonce: "n", verifier: "v", purpose: "login", createdAt: new Date() } });
+      const denied = await finishLogin({ store, cfg, google: g as typeof google, userFor: async () => ({ denied: "none" }) }, { hash: s2.hash, session: s2.record, code: "c", state: "st" });
+      expect(denied).toEqual({ kind: "forbidden", reason: "none" });
     }
   });
 });

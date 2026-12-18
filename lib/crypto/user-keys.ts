@@ -14,6 +14,8 @@ export interface UserKeyStore {
   get(uid: string): Promise<UserKeyRecord | null>;
   /** Tworzy tylko, gdy klucza nie ma. false = ktoś inny zdążył pierwszy. */
   create(uid: string, rec: UserKeyRecord): Promise<boolean>;
+  /** Usunięcie konta: bez klucza tokeny tej osoby są nie do odczytania. */
+  delete(uid: string): Promise<void>;
 }
 
 export class FirestoreUserKeyStore implements UserKeyStore {
@@ -33,6 +35,9 @@ export class FirestoreUserKeyStore implements UserKeyStore {
       throw e;
     }
   }
+  async delete(uid: string) {
+    await this.db.collection("userKeys").doc(uid).delete();
+  }
 }
 
 export class MemoryUserKeyStore implements UserKeyStore {
@@ -44,6 +49,9 @@ export class MemoryUserKeyStore implements UserKeyStore {
     if (this.data.has(uid)) return false;
     this.data.set(uid, rec);
     return true;
+  }
+  async delete(uid: string) {
+    this.data.delete(uid);
   }
 }
 
@@ -74,6 +82,13 @@ export class UserKeyring {
     if (key.length !== 32) throw new Error("user-key-length");
     this.cache.set(uid, { key, until: now + CACHE_MS });
     return key;
+  }
+
+  /** Kryptograficzne usunięcie przy kasowaniu konta: klucz znika z bazy i z pamięci. */
+  async destroy(uid: string): Promise<void> {
+    this.cache.get(uid)?.key.fill(0);
+    this.cache.delete(uid);
+    await this.store.delete(uid);
   }
 }
 

@@ -34,7 +34,13 @@ export function BriefNow() {
     const id = r.data.briefId;
     if (!id) {
       // Generowanie w żądaniu mogło przekroczyć 60 s Hostingu; brief i tak powstaje.
-      setState(r.status === 504 ? "To trwa dłużej niż zwykle. Za chwilę zajrzyj do historii." : "Nie udało się uruchomić briefu. Spróbuj ponownie za minutę.");
+      setState(
+        r.status === 429 && (r.data as { error?: string }).error === "daily-limit"
+          ? "Na dziś limit briefów jest wyczerpany. Wróci jutro."
+          : r.status === 504
+            ? "To trwa dłużej niż zwykle. Za chwilę zajrzyj do historii."
+            : "Nie udało się uruchomić briefu. Spróbuj ponownie za minutę.",
+      );
       setBusy(false);
       return;
     }

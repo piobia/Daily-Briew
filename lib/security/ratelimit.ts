@@ -17,6 +17,8 @@ export const LIMITS = {
   ai: { max: 600, windowSec: 3600 },
   /** Strony publiczne (link do spotkania): po adresie IP i osobno po tokenie linku. */
   public: { max: 60, windowSec: 600 },
+  /** Wysyłanie wniosku o konto: po adresie IP (do tego Turnstile). */
+  register: { max: 5, windowSec: 3600 },
   /** Generowanie briefu i nagrania. */
   generate: { max: 20, windowSec: 3600 },
 } as const;

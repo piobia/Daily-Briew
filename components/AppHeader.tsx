@@ -6,7 +6,7 @@ import { SpeedControl } from "@/components/SpeedControl";
 import { ThemeControl } from "@/components/ThemeControl";
 
 /** Strony bez zalogowanej sesji: bez zębatki i strzałki. */
-const PUBLIC = ["/login", "/passkey", "/prywatnosc", "/spotkanie/"];
+const PUBLIC = ["/login", "/passkey", "/prywatnosc", "/regulamin", "/rejestracja", "/spotkanie/"];
 
 const iconBtn =
   "grid h-10 w-10 place-items-center rounded-full text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100";
@@ -17,7 +17,7 @@ export function AppHeader() {
   const isPublic = PUBLIC.some((p) => path.startsWith(p));
   const back = !isPublic && path !== "/" ? (path.startsWith("/ustawienia/") || SETTINGS_CHILDREN.includes(path) ? "/ustawienia" : "/") : null;
   // Ekrany logowania mają własne, większe logo.
-  if (path.startsWith("/login") || path.startsWith("/passkey")) return null;
+  if (path.startsWith("/login") || path.startsWith("/passkey") || path.startsWith("/rejestracja")) return null;
   return (
     <header className="relative mb-8 flex h-12 items-center justify-between">
       <div className="flex items-center gap-1">

@@ -3,7 +3,8 @@ import { ipLimited, storesForSession } from "@/lib/guard";
 import { finishConnect } from "@/lib/accounts/connect";
 import { googleOAuth } from "@/lib/auth/google";
 import { kmsForUser } from "@/lib/crypto";
-import { finishLogin } from "@/lib/auth/login-flow";
+import { finishLogin, type DenyReason, type UserForResult } from "@/lib/auth/login-flow";
+import { decideLogin } from "@/lib/registration";
 import { getConfig } from "@/lib/config";
 import { simplePage, withClearedCookie, withSessionCookie } from "@/lib/http";
 import { errorFields, log } from "@/lib/log";
@@ -13,6 +14,12 @@ import { getHub } from "@/lib/store";
 import { resolveUid } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
+
+const FORBIDDEN: Record<DenyReason, string> = {
+  none: `<p>To konto Google nie ma jeszcze konta w Daily Brief.</p><p><a href="/rejestracja">Załóż konto</a> · <a href="/login">Zaloguj się innym kontem</a></p>`,
+  blocked: `<p>To konto zostało zablokowane. Jeśli to pomyłka, napisz do administratora aplikacji.</p><p><a href="/login">Zaloguj się innym kontem</a></p>`,
+  invited: `<p>Twoje konto czeka na potwierdzenie. Otwórz link z maila o akceptacji wniosku i zaloguj się tym samym kontem Google, na które składałeś wniosek. Link jest ważny 7 dni.</p><p><a href="/login">Zaloguj się innym kontem</a></p>`,
+};
 
 export async function POST(req: NextRequest) {
   const limited = await ipLimited(req);
@@ -56,9 +63,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const userFor = async (email: string) => {
+    const userFor = async (email: string, verify: { uid: string; tokenHash: string } | null): Promise<UserForResult> => {
       const uid = await resolveUid(hub.global, cfg, { uid: null, email });
-      if (!uid) return null;
+      if (!uid) return { denied: "none" };
+      const decision = await decideLogin(hub.global, await hub.global.users.get(uid), email, verify);
+      if (!decision.ok) return { denied: decision.reason };
       const { requirePasskey } = await (await hub.forUser(uid)).settings.get();
       return { uid, requirePasskey };
     };
@@ -72,11 +81,8 @@ export async function POST(req: NextRequest) {
       return withSessionCookie(NextResponse.redirect(`${cfg.appOrigin}/passkey`, 303), cfg, result.cookieId, cfg.preAuthMs);
     }
     if (result.kind === "forbidden") {
-      log("WARNING", "login.forbidden");
-      return withClearedCookie(
-        simplePage(403, "Brak dostępu", `<p>To konto Google nie ma dostępu do tej aplikacji.</p><p><a href="/login">Zaloguj się innym kontem</a></p>`),
-        cfg,
-      );
+      log("WARNING", "login.forbidden", { reason: result.reason });
+      return withClearedCookie(simplePage(403, "Brak dostępu", FORBIDDEN[result.reason ?? "none"]), cfg);
     }
     log("WARNING", "login.invalid", { reason: result.reason });
     return withClearedCookie(NextResponse.redirect(`${cfg.appOrigin}/login?blad=sesja`, 303), cfg);

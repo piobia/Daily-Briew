@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { ADMIN, ADMIN_LINE } from "@/lib/legal";
+import { DAILY_LIMITS } from "@/lib/quota";
 
 export const metadata: Metadata = { title: "Polityka prywatności · Daily Brief" };
 
@@ -6,15 +8,52 @@ export const metadata: Metadata = { title: "Polityka prywatności · Daily Brief
 export default function PrivacyPage() {
   return (
     <article className="mt-10 space-y-4 leading-relaxed">
-      <h1 className="text-2xl font-semibold">Polityka prywatności i warunki korzystania</h1>
+      <h1 className="text-2xl font-semibold">Polityka prywatności</h1>
       <p>
-        Daily Brief to aplikacja prowadzona przez właściciela domeny certisec.net. Obecnie logowanie jest możliwe tylko z
-        kont Google z zamkniętej listy dozwolonych.
+        Daily Brief to aplikacja, która przygotowuje podsumowanie dnia z poczty i kalendarza. Konto można założyć przez
+        formularz rejestracji; działa ono dopiero po akceptacji wniosku przez administratora i potwierdzeniu adresu linkiem
+        z maila. Zasady korzystania opisuje <a className="underline" href="/regulamin">regulamin</a>.
       </p>
 
-      <h2 className="text-xl font-semibold">Jakie dane są przetwarzane</h2>
+      <h2 className="text-xl font-semibold">Administrator danych</h2>
+      <p>
+        Administratorem danych osobowych jest {ADMIN_LINE}. Kontakt we wszystkich sprawach dotyczących danych:{" "}
+        <a className="underline" href={`mailto:${ADMIN.email}`}>{ADMIN.email}</a>.
+      </p>
+
+      <h2 className="text-xl font-semibold">Dane z formularza rejestracji</h2>
       <ul className="list-disc space-y-1 pl-6">
-        <li>Adres e-mail konta Google, do zalogowania i sprawdzenia, czy konto jest na liście dozwolonych.</li>
+        <li>
+          Wniosek o konto zawiera: imię, nazwisko, adres e-mail konta Google, a jeśli zostaną podane, także telefon, nazwę firmy
+          i krótki opis, do czego ma służyć aplikacja. Zapisujemy też datę wniosku oraz wersję zaakceptowanej polityki
+          prywatności i regulaminu.
+        </li>
+        <li>Z aplikacji mogą korzystać osoby, które ukończyły 16 lat.</li>
+        <li>
+          Cel: rozpatrzenie wniosku, kontakt w sprawie konta (mail o akceptacji z linkiem weryfikacyjnym albo o odmowie)
+          i prowadzenie konta. Podstawa prawna: podjęcie działań na żądanie osoby przed zawarciem umowy i wykonanie umowy
+          o świadczenie usługi (art. 6 ust. 1 lit. b RODO) oraz zgoda wyrażona w formularzu (art. 6 ust. 1 lit. a RODO),
+          którą można w każdej chwili cofnąć, usuwając konto.
+        </li>
+        <li>
+          Formularz jest chroniony usługą Cloudflare Turnstile, która sprawdza, czy wniosek wysyła człowiek. Cloudflare
+          przetwarza przy tym adres IP i podstawowe informacje o przeglądarce. Aplikacja nie zapisuje adresu IP: do limitu
+          prób przechowuje najdłużej przez godzinę tylko jego skrót (hash).
+        </li>
+        <li>
+          Wniosek, którego administrator nie rozpatrzy, jest usuwany automatycznie po 30 dniach. Odrzucony wniosek jest
+          usuwany od razu. Po akceptacji dane z wniosku przechodzą do profilu konta i są przechowywane do czasu usunięcia konta.
+          Link weryfikacyjny jest ważny 7 dni; przechowywany jest wyłącznie jego skrót.
+        </li>
+        <li>
+          Administrator widzi w panelu użytkowników dane z wniosku lub profilu, stan konta, datę ostatniej aktywności
+          i dzienne liczniki zużycia. Nie widzi treści poczty, kalendarza, briefów ani notatek innych osób.
+        </li>
+      </ul>
+
+      <h2 className="text-xl font-semibold">Jakie dane są przetwarzane podczas korzystania z aplikacji</h2>
+      <ul className="list-disc space-y-1 pl-6">
+        <li>Adres e-mail konta Google, do zalogowania i sprawdzenia, czy konto jest aktywne.</li>
         <li>
           Po podłączeniu skrzynki aplikacja prosi tylko o odczyt poczty Gmail i dostęp do Kalendarza Google. Służą one do
           przygotowania podsumowania dnia i do odpowiedzi asystenta.
@@ -67,6 +106,11 @@ export default function PrivacyPage() {
           z pominięciem domeny aplikacji zapisywane są tylko dwa pierwsze człony adresu.
         </li>
         <li>
+          Dzienne liczniki zużycia (liczba briefów, minut nagrań i pytań do asystenta, potrzebne do limitów:{" "}
+          {DAILY_LIMITS.briefs} briefy, {DAILY_LIMITS.audioSeconds / 60} minut nagrań, {DAILY_LIMITS.questions} pytań dziennie)
+          zawierają same liczby i są usuwane po 30 dniach. Data ostatniej aktywności jest przechowywana razem z profilem.
+        </li>
+        <li>
           Baza danych ma kopie zapasowe przechowywane 14 dni, potrzebne do odtworzenia danych po awarii. Usunięte dane
           znikają z kopii najpóźniej po tym czasie.
         </li>
@@ -89,8 +133,11 @@ export default function PrivacyPage() {
         Do przygotowania podsumowania, odpowiedzi asystenta i wyszukiwania wydarzeń w nowych mailach (raz na godzinę w ciągu
         dnia, z pominięciem kont ustawionych na „tylko temat i nadawca”) potrzebne fragmenty danych są przekazywane do
         Anthropic (Claude API). Tekst do odczytania trafia do Speechify (synteza mowy), a nagrania poleceń głosowych do Google Cloud
-        Speech-to-Text. Powiadomienia są dostarczane przez usługę powiadomień przeglądarki. Wiadomości wykluczone przez
-        użytkownika nie są przekazywane żadnej usłudze zewnętrznej.
+        Speech-to-Text. Powiadomienia są dostarczane przez usługę powiadomień przeglądarki. Formularz rejestracji chroni
+        Cloudflare Turnstile. Maile o akceptacji lub odrzuceniu wniosku są wysyłane przez Gmail ze skrzynki administratora.
+        Wiadomości wykluczone przez użytkownika nie są przekazywane żadnej usłudze zewnętrznej. Część tych dostawców
+        (Anthropic, Speechify, Cloudflare) może przetwarzać dane poza Europejskim Obszarem Gospodarczym, na podstawie
+        standardowych klauzul umownych lub decyzji Komisji Europejskiej o odpowiednim stopniu ochrony.
       </p>
       <p>
         Wykorzystanie danych otrzymanych z interfejsów API Google jest zgodne z{" "}
@@ -102,15 +149,28 @@ export default function PrivacyPage() {
         modeli.
       </p>
 
-      <h2 className="text-xl font-semibold">Usunięcie danych</h2>
-      <p>
-        W ustawieniach jest przycisk „Usuń wszystkie dane”, który usuwa dane użytkownika z aplikacji. Dostęp do konta
-        Google można też w każdej chwili cofnąć na stronie myaccount.google.com/permissions, a dostęp do konta Microsoft na
-        stronie account.microsoft.com (Prywatność, Aplikacje i usługi). Odłączenie konta Microsoft w aplikacji usuwa jego
-        zaszyfrowany token. Kontakt w sprawie danych:
-        właściciel domeny certisec.net.
-      </p>
-      <p className="text-sm opacity-70">Ostatnia zmiana: 18 grudnia 2026 r. (konta Microsoft)</p>
+      <h2 className="text-xl font-semibold">Twoje prawa, pobranie i usunięcie danych</h2>
+      <ul className="list-disc space-y-1 pl-6">
+        <li>
+          Masz prawo dostępu do swoich danych, ich sprostowania, usunięcia, ograniczenia przetwarzania, przeniesienia,
+          wniesienia sprzeciwu oraz cofnięcia zgody w dowolnym momencie (bez wpływu na wcześniejsze przetwarzanie).
+        </li>
+        <li>
+          W Ustawieniach → Moje dane możesz poprawić dane profilu, pobrać plik ze wszystkimi swoimi danymi oraz usunąć konto.
+          Usunięcie konta odłącza skrzynki z cofnięciem dostępu, kasuje wszystkie dane i osobisty klucz szyfrujący; z kopii
+          zapasowych dane znikają najpóźniej po 14 dniach.
+        </li>
+        <li>
+          Dostęp aplikacji do konta Google można też w każdej chwili cofnąć na stronie myaccount.google.com/permissions, a do
+          konta Microsoft na stronie account.microsoft.com (Prywatność, Aplikacje i usługi). Odłączenie konta Microsoft
+          w aplikacji usuwa jego zaszyfrowany token.
+        </li>
+        <li>
+          W sprawach danych napisz na <a className="underline" href={`mailto:${ADMIN.email}`}>{ADMIN.email}</a>. Masz też prawo
+          złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych (ul. Stawki 2, 00-193 Warszawa).
+        </li>
+      </ul>
+      <p className="text-sm opacity-70">Ostatnia zmiana: 18 grudnia 2026 r. (wersja 2026-12-18)</p>
     </article>
   );
 }

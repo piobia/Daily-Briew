@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createRun, manualRunId, runGeneration } from "@/lib/brief/generate";
 import { briefEnqueue, generateDeps } from "@/lib/deps";
 import { jsonError, requireSession } from "@/lib/guard";
+import { quotaFor } from "@/lib/quota";
+import { getHub } from "@/lib/store";
 import { errorFields, log } from "@/lib/log";
 import { QueueUnavailableError } from "@/lib/tasks";
 
@@ -15,6 +17,7 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest) {
   const g = await requireSession(req, { stages: ["full"], limit: "generate" });
   if (!g.ok) return g.response;
+  if (!(await quotaFor(getHub().global, g.uid).check("briefs"))) return jsonError(429, "daily-limit");
   const now = new Date();
   const run = await createRun(g.stores, { runId: manualRunId(now), trigger: "manual", now });
   if (!run.created) return NextResponse.json({ briefId: run.briefId, queued: true, duplicate: true }, { status: 202 });

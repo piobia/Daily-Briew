@@ -22,6 +22,14 @@ import {
   type MeetingIndexStore,
   type UserRecord,
   type UserStore,
+  type RegistrationConfig,
+  type RegistrationConfigStore,
+  type RegistrationRecord,
+  type RegistrationStore,
+  type UsageKind,
+  type UsageRecord,
+  type UsageStore,
+  emptyUsage,
   type PushStore,
   type RateLimitStore,
   type PushSubscriptionRecord,
@@ -114,6 +122,11 @@ class FirestorePasskeyStore implements GlobalPasskeyStore {
   }
   async listFor(uid: string, includeLegacy: boolean) {
     return (await this.list()).filter((p) => p.uid === uid || (includeLegacy && !p.uid));
+  }
+  async deleteFor(uid: string) {
+    const snap = await this.col().where("uid", "==", uid).get();
+    await Promise.all(snap.docs.map((d) => d.ref.delete()));
+    return snap.size;
   }
 }
 
@@ -393,6 +406,83 @@ class FirestoreUserStore implements UserStore {
   async put(rec: UserRecord) {
     await this.col().doc(rec.id).set(rec);
   }
+  async update(id: string, patch: Partial<UserRecord>) {
+    const { id: _id, ...rest } = patch;
+    void _id;
+    await this.col().doc(id).set(rest, { merge: true });
+  }
+  async deleteAll(id: string) {
+    // Dokument użytkownika razem ze wszystkimi podkolekcjami (briefy, konta, notatki…).
+    await this.db.recursiveDelete(this.col().doc(id));
+  }
+}
+
+/** registrations/{skrót adresu}: wnioski o konto. TTL Firestore kasuje nierozpatrzone (expireAt). */
+class FirestoreRegistrationStore implements RegistrationStore {
+  constructor(private db: Firestore) {}
+  private col() {
+    return this.db.collection("registrations");
+  }
+  async list() {
+    const snap = await this.col().orderBy("createdAt").get();
+    return snap.docs.map((d) => revive<RegistrationRecord>(d.data()));
+  }
+  async get(id: string) {
+    const snap = await this.col().doc(id).get();
+    return snap.exists ? revive<RegistrationRecord>(snap.data()) : null;
+  }
+  async create(rec: RegistrationRecord) {
+    try {
+      await this.col().doc(rec.id).create(rec);
+      return true;
+    } catch (err) {
+      if ((err as { code?: number }).code === ALREADY_EXISTS) return false;
+      throw err;
+    }
+  }
+  async delete(id: string) {
+    await this.col().doc(id).delete();
+  }
+}
+
+class FirestoreRegistrationConfigStore implements RegistrationConfigStore {
+  constructor(private db: Firestore) {}
+  async get() {
+    const snap = await this.db.collection("meta").doc("registration").get();
+    if (!snap.exists) return null;
+    const d = snap.data()!;
+    return { open: d.open === true, maxUsers: typeof d.maxUsers === "number" ? d.maxUsers : 0 };
+  }
+  async put(c: RegistrationConfig) {
+    await this.db.collection("meta").doc("registration").set({ open: c.open, maxUsers: c.maxUsers, updatedAt: new Date() });
+  }
+}
+
+/** usage/{uid}_{dzień}: dzienne liczniki zużycia; TTL Firestore kasuje stare (expireAt). */
+class FirestoreUsageStore implements UsageStore {
+  constructor(private db: Firestore) {}
+  private ref(uid: string, day: string) {
+    return this.db.collection("usage").doc(`${uid}_${day}`);
+  }
+  private static read(d: Record<string, unknown> | undefined): UsageRecord {
+    const u = emptyUsage();
+    for (const k of Object.keys(u) as UsageKind[]) if (typeof d?.[k] === "number") u[k] = d[k] as number;
+    return u;
+  }
+  async get(uid: string, day: string) {
+    const snap = await this.ref(uid, day).get();
+    return FirestoreUsageStore.read(snap.data());
+  }
+  async add(uid: string, day: string, kind: UsageKind, amount: number, expireAt: Date) {
+    const ref = this.ref(uid, day);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const u = FirestoreUsageStore.read(snap.data());
+      u[kind] += amount;
+      tx.set(ref, { ...u, expireAt });
+      return u;
+    });
+  }
 }
 
 class FirestoreMeetingIndexStore implements MeetingIndexStore {
@@ -450,6 +540,9 @@ export function firestoreGlobalStores(db: Firestore): GlobalStores {
     users: new FirestoreUserStore(db),
     meetingIndex: new FirestoreMeetingIndexStore(db),
     layout: new FirestoreLayoutStore(db),
+    registrations: new FirestoreRegistrationStore(db),
+    registrationConfig: new FirestoreRegistrationConfigStore(db),
+    usage: new FirestoreUsageStore(db),
   };
 }
 

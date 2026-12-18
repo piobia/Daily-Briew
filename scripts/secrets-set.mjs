@@ -9,6 +9,7 @@ const ALL = {
   "speechify-api-key": "Klucz Speechify API (panel Speechify → API keys)",
   "vapid-private-key": "Klucze VAPID jako JSON (lepiej użyj npm run vapid:init, który je wygeneruje)",
   "microsoft-oauth-client-secret": "Wartość (Value) sekretu klienta aplikacji Microsoft Entra (Certificates & secrets → Client secrets)",
+  "turnstile-secret-key": "Klucz tajny Cloudflare Turnstile (panel Cloudflare → Turnstile → Twój widżet → Secret Key)",
 };
 
 const project = arg("project") ?? tfvar("project_id");
@@ -20,7 +21,7 @@ const test = process.argv.includes("--test");
 // W teście osobne są tylko sekret klienta OAuth i klucze VAPID; klucze Claude i Speechify są wspólne.
 const TEST_OWN = new Set(["google-oauth-client-secret", "vapid-private-key"]);
 const names = process.argv.slice(2).filter((a) => !a.startsWith("--") && a !== project);
-const selected = names.length ? names : test ? [...TEST_OWN] : Object.keys(ALL);
+const selected = names.length ? names : test ? [...TEST_OWN] : Object.keys(ALL).filter((n) => n !== "turnstile-secret-key");
 const service = test ? "brief-test" : "brief";
 // Sekret Microsoft jest wspólny dla produkcji i testu: po zmianie przeładowujemy obie usługi.
 const services = selected.includes("microsoft-oauth-client-secret") ? ["brief", "brief-test"] : [service];

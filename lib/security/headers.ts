@@ -25,6 +25,8 @@ export function pageCsp(nonce: string, isDev: boolean): string {
     "media-src 'self' blob:",
     "font-src 'self'",
     "connect-src 'self'",
+    // Cloudflare Turnstile (formularz rejestracji) działa w ramce z challenges.cloudflare.com.
+    "frame-src https://challenges.cloudflare.com",
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",

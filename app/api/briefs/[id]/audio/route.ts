@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { generateAudio } from "@/lib/audio/generate";
 import { audioDeps } from "@/lib/deps";
 import { jsonError, requireSession } from "@/lib/guard";
+import { quotaFor } from "@/lib/quota";
+import { getHub } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -22,6 +24,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // Nagrywanie w toku (inne żądanie): nie zaczynamy drugiego, chyba że utknęło.
   if (current?.status === "pending" && Date.now() - new Date(current.updatedAt).getTime() < 3 * 60_000) return jsonError(409, "audio-pending");
   const settings = await g.stores.settings.get();
-  const audio = await generateAudio(g.stores, deps, id, lang === "en" ? settings.voiceIdEn : settings.voiceId, lang);
+  const audio = await generateAudio(g.stores, deps, id, lang === "en" ? settings.voiceIdEn : settings.voiceId, lang, quotaFor(getHub().global, g.uid));
   return NextResponse.json({ audio });
 }

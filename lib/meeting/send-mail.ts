@@ -10,6 +10,10 @@ import type { OpenedAccount } from "../providers/types";
  * cancel_request, cancel_meeting, remind_meeting) z treścią z szablonu albo poprawioną przez
  * użytkownika na ekranie przed potwierdzeniem. Test no-email-send pilnuje,
  * żeby wysyłka nie pojawiła się w innym pliku.
+ *
+ * Drugi wyjątek (decyzja Piotra z 2026-12-18, zakładanie kont): po kliknięciu „Akceptuj” / „Odrzuć”
+ * w panelu Użytkownicy aplikacja wysyła ze skrzynki właściciela mail do osoby, która złożyła wniosek
+ * (sendAccountMail, wołane wyłącznie z lib/registration/mail.ts, treść z szablonu).
  */
 
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
@@ -94,4 +98,35 @@ async function sendViaGraph(fetcher: typeof fetch, token: string, p: { to: strin
       : {}),
   };
   await graphWrite(fetcher, token, "POST", "/me/sendMail", "outlook-meeting-mail", { message, saveToSentItems: true });
+}
+
+/** Mail z wersją tekstową i HTML (klient pocztowy wybiera lepszą). Treść w base64, więc polskie znaki są bezpieczne. */
+export function alternativeMime(p: { to: string; subject: string; text: string; html: string }, boundary = `a_${randomBytes(12).toString("hex")}`): string {
+  return [
+    `To: ${oneLine(p.to)}`,
+    `Subject: ${header(p.subject)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64lines(Buffer.from(p.text.replace(/\r?\n/g, "\r\n"), "utf8")),
+    `--${boundary}`,
+    "Content-Type: text/html; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64lines(Buffer.from(p.html, "utf8")),
+    `--${boundary}--`,
+    "",
+  ].join("\r\n");
+}
+
+/** Mail o wniosku o konto (akceptacja z linkiem weryfikacyjnym albo odmowa). Tylko z lib/registration/mail.ts. */
+export async function sendAccountMail(account: OpenedAccount, p: { to: string; subject: string; text: string; html: string }): Promise<void> {
+  const cred = credentialsOf(account);
+  if (account.provider !== "google" || !cred) throw new Error("send-unsupported");
+  const raw = Buffer.from(alternativeMime(p), "utf8").toString("base64url");
+  await googleWrite(cred.fetcher, cred.token, "POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "gmail-account-mail", { raw });
 }
