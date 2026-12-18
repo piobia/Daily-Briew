@@ -172,7 +172,7 @@ export async function runGeneration(deps: GenerateDeps, runId: string): Promise<
     const doneAt = now();
     await stores.briefs.update(run.briefId, {
       status: "done",
-      accounts: input.accounts.map(({ id, label, color, email }) => ({ id, label, color, email })),
+      accounts: input.accounts.map(({ id, label, color, email, provider }) => ({ id, label, color, email, ...(provider ? { provider } : {}) })),
       content: result.content,
       calendar: input.calendar,
       refs: input.refs,

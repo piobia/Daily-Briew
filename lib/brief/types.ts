@@ -80,7 +80,7 @@ export type BriefRecord = {
   /** mailsFrom = null: brief bez maili (sam kalendarz). Dla „new_mail” każde konto liczy od swojego poprzedniego briefu. */
   window: { mailsFrom: Date | null; calendarFrom: Date; calendarTo: Date };
   /** Etykiety kont z chwili generowania (np. a1 → „Prywatne”). */
-  accounts: { id: string; label: string; color: string; email: string }[];
+  accounts: { id: string; label: string; color: string; email: string; provider?: "google" | "microsoft" }[];
   content: BriefContent | null;
   calendar: CalendarView | null;
   refs: Record<string, MailRef>;

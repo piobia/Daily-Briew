@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { SCOPE } from "../accounts/connect";
+import { hasFeature } from "../accounts/features";
 import { MAX_AGENDA_TEXT } from "./agenda";
 import { buildAliases, emptyRefs } from "../commands/context";
 import { plRange } from "../commands/format";
@@ -55,7 +55,7 @@ export function ctxFor(deps: { stores: Stores; data: DataDeps }, accounts: Accou
 function senderAccount(ctx: ToolContext): AccountRecord | null {
   const own = ownAccountIds(ctx);
   const mine = ctx.aliases.accounts.map((a) => a.account).filter((a) => own.has(a.id));
-  return mine.find((a) => a.grantedScopes.includes(SCOPE.gmailSend)) ?? mine[0] ?? null;
+  return mine.find((a) => hasFeature(a, "send")) ?? mine[0] ?? null;
 }
 
 export const MAIL_FOOTER = "Wiadomość wysłana z aplikacji DailyBrief.";
@@ -157,7 +157,7 @@ export async function createMeetingRequest(
   const ctx = p.ctx ?? ctxFor(deps, await deps.stores.accounts.list(), await deps.stores.settings.get(), p.sessionHash, p.now);
   const sender = senderAccount(ctx);
   if (!sender) return { error: "Nie ma podłączonego konta, z którego można wysłać zaproszenie." };
-  if (!sender.grantedScopes.includes(SCOPE.gmailSend))
+  if (!hasFeature(sender, "send"))
     return { error: "Żeby aplikacja mogła wysłać zaproszenie, w Ustawienia → Konta przy „wysyłka zaproszeń na spotkanie” dotknij „Włącz”." };
   const onlyDays = p.onlyDays?.filter((d) => d >= p.from && d <= p.to);
   if (p.onlyDays?.length && !onlyDays?.length) return { error: "Wybrane dni są poza okresem." };

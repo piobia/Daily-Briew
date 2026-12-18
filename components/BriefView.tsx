@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BriefPlayer } from "@/components/BriefPlayer";
 import { TaskToCalendar } from "@/components/TaskToCalendar";
+import { mailWebUrl } from "@/lib/mail-link";
 import type { BriefAudio, BriefContent, CalendarView, MailRef, Script } from "@/lib/brief/types";
 import { getJson, getSession, send } from "@/lib/client/api";
 import { suggestCommand } from "@/lib/client/speech";
@@ -11,7 +12,7 @@ type Brief = {
   id: string;
   status: "queued" | "generating" | "done" | "failed";
   createdAt: string;
-  accounts: { id: string; label: string; color: string; email: string }[];
+  accounts: { id: string; label: string; color: string; email: string; provider?: string }[];
   content: BriefContent | null;
   calendar: CalendarView | null;
   refs: Record<string, MailRef>;
@@ -124,10 +125,11 @@ export function BriefView({ id, autoPlay = false, assistant }: { id: string; aut
   const Dot = ({ accountId }: { accountId: string }) => (
     <span title={accounts.get(accountId)?.label} className="mr-1 inline-block h-2.5 w-2.5 rounded-full" style={{ background: accounts.get(accountId)?.color }} />
   );
+  const mailName = (ref: string) => (accounts.get(brief.refs[ref]?.accountId ?? "")?.provider === "microsoft" ? "Outlook" : "Gmail");
   const gmail = (ref: string) => {
     const r = brief.refs[ref];
     const a = r && accounts.get(r.accountId);
-    return r && a ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(a.email)}#all/${encodeURIComponent(r.threadId)}` : null;
+    return r && a ? mailWebUrl(a, r.threadId) : null;
   };
   const notes = new Map<string, string[]>();
   for (const n of c.calendarNotes) notes.set(n.eventRef, [...(notes.get(n.eventRef) ?? []), n.note]);
@@ -203,7 +205,7 @@ export function BriefView({ id, autoPlay = false, assistant }: { id: string; aut
                 {(a.deadline.text || a.deadline.date) && <span className="text-red-700 dark:text-red-400"> · {t.deadline}: {a.deadline.text || a.deadline.date}</span>}
                 {href && (
                   <a href={href} target="_blank" rel="noopener noreferrer" className="ml-2 text-sm underline">
-                    Gmail
+                    {mailName(a.ref)}
                   </a>
                 )}
                 {!showEn && <TaskToCalendar briefId={brief.id} refName={a.ref} date={a.deadline.date} from={a.from} ask={a.ask} />}
@@ -252,7 +254,7 @@ export function BriefView({ id, autoPlay = false, assistant }: { id: string; aut
                     {it.summary}
                     {href && (
                       <a href={href} target="_blank" rel="noopener noreferrer" className="ml-2 underline">
-                        Gmail
+                        {mailName(it.ref)}
                       </a>
                     )}
                   </li>

@@ -10,9 +10,18 @@ import { describe, expect, it } from "vitest";
  */
 const ROOTS = ["app", "lib", "components", "proxy.ts"];
 const SENDER = join("lib", "meeting", "send-mail.ts");
-const SEND_CALLS = [/messages\s*\.\s*send\s*\(/, /drafts\s*\.\s*send\s*\(/, /\/messages\/send/, /\/drafts\/send/];
+const SEND_CALLS = [
+  /messages\s*\.\s*send\s*\(/,
+  /drafts\s*\.\s*send\s*\(/,
+  /\/messages\/send/,
+  /\/drafts\/send/,
+  // Microsoft Graph (etap 4): sendMail, wysłanie szkicu i odpowiedzi wysyłane od razu (reply/replyAll/forward).
+  /\/sendMail/i,
+  /\/send["'`?]/,
+  /\/(reply|replyAll|forward)["'`?/]/,
+];
 /** Nazwa zakresu może się pojawić tylko w definicji zakresów i jego opisie na ekranie Konta. */
-const SCOPE_ALLOWED = new Set([SENDER, join("lib", "accounts", "connect.ts"), join("components", "AccountsManager.tsx")]);
+const SCOPE_ALLOWED = new Set([SENDER, join("lib", "accounts", "connect.ts"), join("lib", "accounts", "microsoft-connect.ts"), join("components", "AccountsManager.tsx")]);
 // lib/registration/mail.ts: maile o wniosku o konto (akceptacja / odmowa), decyzja z 2026-12-18.
 const IMPORT_ALLOWED = new Set([SENDER, join("lib", "commands", "actions.ts"), join("lib", "registration", "mail.ts")]);
 
@@ -32,6 +41,7 @@ describe("wysyłka maili tylko w jednym miejscu", () => {
       const src = readFileSync(f, "utf8");
       for (const re of SEND_CALLS) if (re.test(src)) hits.push(`${f}: ${re}`);
       if (/gmail\.send/.test(src) && !SCOPE_ALLOWED.has(f)) hits.push(`${f}: gmail.send`);
+      if (/Mail\.Send/.test(src) && !SCOPE_ALLOWED.has(f)) hits.push(`${f}: Mail.Send`);
     }
     expect(hits).toEqual([]);
   });
@@ -41,7 +51,9 @@ describe("wysyłka maili tylko w jednym miejscu", () => {
     expect(hits).toEqual([]);
   });
 
-  it("plik wysyłki faktycznie istnieje i wysyła przez Gmail API", () => {
-    expect(readFileSync(SENDER, "utf8")).toMatch(/\/messages\/send/);
+  it("plik wysyłki faktycznie istnieje i wysyła przez Gmail API i Microsoft Graph", () => {
+    const src = readFileSync(SENDER, "utf8");
+    expect(src).toMatch(/\/messages\/send/);
+    expect(src).toMatch(/\/me\/sendMail/);
   });
 });

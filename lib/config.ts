@@ -9,6 +9,9 @@ const schema = z.object({
   ALLOWED_EMAILS: z.string().min(3),
   GOOGLE_CLIENT_ID: z.string().min(10),
   GOOGLE_CLIENT_SECRET: z.string().trim().min(1),
+  /** Etap 4: aplikacja w Microsoft Entra (konta Outlook). Puste = podłączanie Microsoft wyłączone. */
+  MICROSOFT_CLIENT_ID: z.string().trim().default(""),
+  MICROSOFT_CLIENT_SECRET: z.string().trim().default(""),
   TICK_AUDIENCE: z.string().default(""),
   INVOKER_SA_EMAIL: z.string().default(""),
   SESSION_ABSOLUTE_HOURS: z.coerce.number().positive().default(8),
@@ -53,6 +56,8 @@ export type AppConfig = {
   allowedEmails: string[];
   googleClientId: string;
   googleClientSecret: string;
+  /** null = podłączanie kont Microsoft wyłączone (brak konfiguracji). */
+  microsoft: { clientId: string; clientSecret: string } | null;
   tickAudience: string;
   invokerEmail: string;
   sessionAbsoluteMs: number;
@@ -90,6 +95,10 @@ export function parseConfig(env: Record<string, string | undefined>): AppConfig 
     allowedEmails: parseAllowlist(e.ALLOWED_EMAILS),
     googleClientId: e.GOOGLE_CLIENT_ID,
     googleClientSecret: e.GOOGLE_CLIENT_SECRET,
+    microsoft:
+      e.MICROSOFT_CLIENT_ID && e.MICROSOFT_CLIENT_SECRET && e.MICROSOFT_CLIENT_SECRET !== "PLACEHOLDER"
+        ? { clientId: e.MICROSOFT_CLIENT_ID, clientSecret: e.MICROSOFT_CLIENT_SECRET }
+        : null,
     tickAudience: e.TICK_AUDIENCE,
     invokerEmail: e.INVOKER_SA_EMAIL.toLowerCase(),
     sessionAbsoluteMs: e.SESSION_ABSOLUTE_HOURS * 3600_000,

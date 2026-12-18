@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
         label: a.label,
         color: a.color,
         email: a.email,
+        provider: a.provider ?? "google",
       })),
       ...r,
     },

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { GoogleApiError, googleWrite } from "../google/http";
+import { graphWrite, MicrosoftApiError } from "../microsoft/http";
 import { credentialsOf } from "../providers";
 import type { OpenedAccount } from "../providers/types";
 
@@ -63,10 +64,12 @@ export function mixedMime(p: { to: string; subject: string; body: string }, file
 }
 
 export async function sendMeetingMail(account: OpenedAccount, p: { to: string; subject: string; body: string }, file?: MailAttachment | null): Promise<void> {
-  // Etap 3: wysyłka zależy od dostawcy konta; dziś jest tylko Google (Gmail API).
+  // Wysyłka zależy od dostawcy konta: Gmail API albo Microsoft Graph (etap 4).
   const cred = credentialsOf(account);
-  if (account.provider !== "google" || !cred) throw new Error("send-unsupported");
+  if (!cred) throw new Error("send-unsupported");
   const { fetcher, token } = cred;
+  if (account.provider === "microsoft") return sendViaGraph(fetcher, token, p, file);
+  if (account.provider !== "google") throw new Error("send-unsupported");
   if (!file) {
     const raw = Buffer.from(plainMime(p), "utf8").toString("base64url");
     await googleWrite(fetcher, token, "POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "gmail-meeting-mail", { raw });
@@ -79,6 +82,22 @@ export async function sendMeetingMail(account: OpenedAccount, p: { to: string; s
     body: mixedMime(p, file),
   });
   if (!res.ok) throw new GoogleApiError(res.status, "gmail-meeting-mail");
+}
+
+/** Outlook przyjmuje załącznik w jednym żądaniu do 3 MB; większy wymagałby szkicu w skrzynce, więc odmawiamy. */
+export const OUTLOOK_MAX_ATTACHMENT = 3 * 1024 * 1024;
+
+async function sendViaGraph(fetcher: typeof fetch, token: string, p: { to: string; subject: string; body: string }, file?: MailAttachment | null) {
+  if (file && file.data.length > OUTLOOK_MAX_ATTACHMENT) throw new MicrosoftApiError(413, "outlook-meeting-mail");
+  const message = {
+    subject: oneLine(p.subject),
+    body: { contentType: "Text", content: p.body },
+    toRecipients: [{ emailAddress: { address: oneLine(p.to) } }],
+    ...(file
+      ? { attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: file.name.replace(/"/g, ""), contentType: oneLine(file.type), contentBytes: file.data.toString("base64") }] }
+      : {}),
+  };
+  await graphWrite(fetcher, token, "POST", "/me/sendMail", "outlook-meeting-mail", { message, saveToSentItems: true });
 }
 
 /** Mail o wniosku o konto (akceptacja z linkiem weryfikacyjnym albo odmowa). Tylko z lib/registration/mail.ts. */

@@ -6,8 +6,8 @@ export type OAuthPending = {
   state: string;
   nonce: string;
   verifier: string;
-  /** login = logowanie do aplikacji, connect = podłączenie konta danych (Gmail, Kalendarz). */
-  purpose: "login" | "connect";
+  /** login = logowanie do aplikacji, connect = podłączenie konta Google, connect-microsoft = konta Microsoft (etap 4). */
+  purpose: "login" | "connect" | "connect-microsoft";
   /** Logowanie z linku weryfikacyjnego (zaakceptowany wniosek o konto): skrót tokenu z linku. */
   verify?: { uid: string; tokenHash: string } | null;
   createdAt: Date;
@@ -77,7 +77,7 @@ export type CalendarChoice = { id: string; name: string; primary: boolean; selec
 export type AccountRecord = {
   id: string;
   /** Dostawca poczty i kalendarza (etap 3). Brak: Google (konta sprzed etapu 3, bez migracji). */
-  provider?: "google";
+  provider?: "google" | "microsoft";
   email: string;
   googleSub: string;
   label: string;

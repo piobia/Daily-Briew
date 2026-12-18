@@ -16,7 +16,7 @@ export type MailItem = PreviewMail & { ref: string; vip: boolean };
 
 export type BriefInput = {
   now: Date;
-  accounts: { id: string; key: string; label: string; color: string; email: string }[];
+  accounts: { id: string; key: string; label: string; color: string; email: string; provider?: "google" | "microsoft" }[];
   mails: MailItem[];
   events: (AccountEvent & { ref: string; conflict: boolean })[];
   calendar: CalendarView;
@@ -35,7 +35,7 @@ export function buildInput(p: {
   shortGapMinutes: number;
   isVip: (m: PreviewMail) => boolean;
 }): BriefInput {
-  const accounts = p.accounts.map((a, i) => ({ id: a.id, key: `a${i + 1}`, label: a.label, color: a.color, email: a.email }));
+  const accounts = p.accounts.map((a, i) => ({ id: a.id, key: `a${i + 1}`, label: a.label, color: a.color, email: a.email, ...(a.provider === "microsoft" ? { provider: a.provider } : {}) }));
   const mails = [...p.mails]
     .sort((a, b) => b.date.getTime() - a.date.getTime())
     .map((m, i) => ({ ...m, ref: `m${i + 1}`, vip: p.isVip(m) }));

@@ -8,6 +8,7 @@ const ALL = {
   "anthropic-api-key": "Klucz Anthropic API (console.anthropic.com)",
   "speechify-api-key": "Klucz Speechify API (panel Speechify → API keys)",
   "vapid-private-key": "Klucze VAPID jako JSON (lepiej użyj npm run vapid:init, który je wygeneruje)",
+  "microsoft-oauth-client-secret": "Wartość (Value) sekretu klienta aplikacji Microsoft Entra (Certificates & secrets → Client secrets)",
   "turnstile-secret-key": "Klucz tajny Cloudflare Turnstile (panel Cloudflare → Turnstile → Twój widżet → Secret Key)",
 };
 
@@ -22,6 +23,8 @@ const TEST_OWN = new Set(["google-oauth-client-secret", "vapid-private-key"]);
 const names = process.argv.slice(2).filter((a) => !a.startsWith("--") && a !== project);
 const selected = names.length ? names : test ? [...TEST_OWN] : Object.keys(ALL).filter((n) => n !== "turnstile-secret-key");
 const service = test ? "brief-test" : "brief";
+// Sekret Microsoft jest wspólny dla produkcji i testu: po zmianie przeładowujemy obie usługi.
+const services = selected.includes("microsoft-oauth-client-secret") ? ["brief", "brief-test"] : [service];
 
 let changed = 0;
 for (const name of selected) {
@@ -53,9 +56,11 @@ for (const name of selected) {
 
 if (changed) {
   // Nowa rewizja Cloud Run czyta najnowsze wersje sekretów.
-  const res = gcloud(
-    ["run", "services", "update", service, "--region=europe-central2", `--project=${project}`, `--update-labels=secrets-updated=${Date.now()}`],
-    { allowFail: true, quiet: true },
-  );
-  console.log(res.ok ? "Cloud Run przeładowany z nowymi sekretami." : "Cloud Run jeszcze nie istnieje albo brak uprawnień: sekrety zadziałają przy następnym wdrożeniu.");
+  for (const svc of services) {
+    const res = gcloud(
+      ["run", "services", "update", svc, "--region=europe-central2", `--project=${project}`, `--update-labels=secrets-updated=${Date.now()}`],
+      { allowFail: true, quiet: true },
+    );
+    console.log(res.ok ? `Cloud Run (${svc}) przeładowany z nowymi sekretami.` : `Cloud Run (${svc}) jeszcze nie istnieje albo brak uprawnień: sekrety zadziałają przy następnym wdrożeniu.`);
+  }
 }

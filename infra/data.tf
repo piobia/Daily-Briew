@@ -80,8 +80,9 @@ resource "google_kms_crypto_key_iam_member" "runtime_kms" {
 # Terraform tworzy sekrety z wartością zastępczą. Prawdziwe wartości dodajesz
 # poleceniem `npm run secrets:set`, więc nigdy nie trafiają do stanu Terraformu.
 locals {
+  # microsoft-oauth-client-secret: etap 4 (Outlook). PLACEHOLDER = podłączanie kont Microsoft wyłączone.
   # turnstile-secret-key: formularz rejestracji (Cloudflare Turnstile). PLACEHOLDER = wnioski nieprzyjmowane.
-  secrets = ["google-oauth-client-secret", "anthropic-api-key", "speechify-api-key", "vapid-private-key", "turnstile-secret-key"]
+  secrets = ["google-oauth-client-secret", "anthropic-api-key", "speechify-api-key", "vapid-private-key", "microsoft-oauth-client-secret", "turnstile-secret-key"]
 }
 
 resource "google_secret_manager_secret" "s" {
